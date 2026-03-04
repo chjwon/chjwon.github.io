@@ -22,6 +22,7 @@ export interface Publication {
   venue: string;
   acceptance?: string;
   award?: string;
+  awardLink?: string;
   status: 'published' | 'under_review';
   link?: string;
   // accentColor: string;
@@ -144,6 +145,7 @@ export const portfolio: PortfolioData = {
       authors: 'Choi J., Chen Y., Frías J. Castillo J., Gel Y.',
       venue: 'PAKDD 2024',
       award: 'Best Paper — ASA Statistical Graphics 2024',
+      awardLink: 'https://community.amstat.org/jointscsg-section/awards/student-paper-competition#:~:text=Jae%20Choi',
       status: 'published',
       link: 'https://link.springer.com/chapter/10.1007/978-981-97-2253-2_33', // Add paper URL here
     },

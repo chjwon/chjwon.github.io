@@ -211,7 +211,13 @@ function PubRow({ pub, index, dimmed = false }: { pub: Publication; index: numbe
               paddingBottom: '1px',
             }}
           >
-            {pub.award}
+            {pub.awardLink ? (
+              <a href={pub.awardLink} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>
+                {pub.award}
+              </a>
+            ) : (
+              pub.award
+            )}
           </span>
         )}
       </div>

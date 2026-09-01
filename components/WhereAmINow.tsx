@@ -35,7 +35,7 @@ export default function WhereAmINow() {
         boxSizing: 'border-box',
       }}
     >
-      <SectionLabel index="05" title="Where Am I Now" />
+      <SectionLabel index="06" title="Where Am I Now" />
 
       {/* Statement line */}
       <p

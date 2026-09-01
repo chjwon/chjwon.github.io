@@ -8,23 +8,27 @@ const NAV_LINKS = [
   { label: 'Education', href: '#education' },
   { label: 'Research', href: '#research' },
   { label: 'Others', href: '#others' },
+  { label: 'Playground', href: '#playground' },
   { label: 'Now', href: '#where-am-i-now' },
 ]
+
+export type Theme = 'dark' | 'light' | 'glass'
+const THEMES: Theme[] = ['dark', 'light', 'glass']
 
 export default function NavBar() {
   const [activeSection, setActiveSection] = useState('home')
   const [menuOpen, setMenuOpen] = useState(false)
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark')
+  const [theme, setTheme] = useState<Theme>('dark')
 
   /* Sync theme state with whatever the anti-flash script set */
   useEffect(() => {
     const current = document.documentElement.getAttribute('data-theme')
-    if (current === 'light') setTheme('light')
+    if (current === 'light' || current === 'glass') setTheme(current)
   }, [])
 
   /* IntersectionObserver for active section */
   useEffect(() => {
-    const sectionIds = ['home', 'education', 'research', 'others', 'where-am-i-now']
+    const sectionIds = ['home', 'education', 'research', 'others', 'playground', 'where-am-i-now']
     const observers: IntersectionObserver[] = []
     sectionIds.forEach((id) => {
       const el = document.getElementById(id)
@@ -45,8 +49,8 @@ export default function NavBar() {
     setMenuOpen(false)
   }
 
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark'
+  const applyTheme = (next: Theme) => {
+    if (next === theme) return
     setTheme(next)
     /* Add transition class for smooth palette switch, remove after animation */
     document.documentElement.classList.add('theme-transition')
@@ -54,6 +58,48 @@ export default function NavBar() {
     try { localStorage.setItem('theme', next) } catch { /* ignore */ }
     setTimeout(() => document.documentElement.classList.remove('theme-transition'), 400)
   }
+
+  /* Segmented theme control, shared by desktop and mobile */
+  const themeSegment = (
+    <div
+      style={{
+        display: 'flex',
+        border: '1px solid var(--border)',
+        borderRadius: '2px',
+        overflow: 'hidden',
+      }}
+      role="group"
+      aria-label="Theme"
+    >
+      {THEMES.map((t) => {
+        const isActive = theme === t
+        return (
+          <button
+            key={t}
+            onClick={() => applyTheme(t)}
+            style={{
+              padding: '5px 8px',
+              background: isActive ? 'var(--hover-bg)' : 'none',
+              border: 'none',
+              cursor: 'pointer',
+              fontSize: '0.62rem',
+              fontFamily: 'var(--font-geist-mono), monospace',
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+              color: isActive ? 'var(--text-primary)' : 'var(--text-ghost)',
+              transition: 'color 0.2s, background 0.2s',
+            }}
+            onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.color = 'var(--text-muted)' }}
+            onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.color = 'var(--text-ghost)' }}
+            aria-pressed={isActive}
+            aria-label={`Switch to ${t} mode`}
+          >
+            {t}
+          </button>
+        )
+      })}
+    </div>
+  )
 
   const initials = portfolio.name.split(' ').map((n) => n[0]).join('')
 
@@ -129,57 +175,13 @@ export default function NavBar() {
             )
           })}
 
-          {/* Theme toggle button */}
-          <button
-            onClick={toggleTheme}
-            style={{
-              marginLeft: '8px',
-              padding: '5px 10px',
-              background: 'none',
-              border: '1px solid var(--border)',
-              cursor: 'pointer',
-              fontSize: '0.62rem',
-              fontFamily: 'var(--font-geist-mono), monospace',
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              color: 'var(--text-ghost)',
-              transition: 'color 0.2s, border-color 0.2s',
-              borderRadius: '2px',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.color = 'var(--text-muted)'
-              e.currentTarget.style.borderColor = 'var(--text-faint)'
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.color = 'var(--text-ghost)'
-              e.currentTarget.style.borderColor = 'var(--border)'
-            }}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-          >
-            {theme === 'dark' ? 'light' : 'dark'}
-          </button>
+          {/* Theme segmented control */}
+          <div style={{ marginLeft: '8px' }}>{themeSegment}</div>
         </div>
 
         {/* Mobile: theme toggle + hamburger */}
         <div style={{ display: 'none', alignItems: 'center', gap: '12px' }} className="nav-mobile-btn">
-          <button
-            onClick={toggleTheme}
-            style={{
-              background: 'none',
-              border: '1px solid var(--border)',
-              cursor: 'pointer',
-              fontSize: '0.62rem',
-              fontFamily: 'var(--font-geist-mono), monospace',
-              letterSpacing: '0.08em',
-              textTransform: 'uppercase',
-              color: 'var(--text-ghost)',
-              padding: '4px 8px',
-              borderRadius: '2px',
-            }}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-          >
-            {theme === 'dark' ? 'light' : 'dark'}
-          </button>
+          {themeSegment}
           <button
             onClick={() => setMenuOpen(!menuOpen)}
             style={{

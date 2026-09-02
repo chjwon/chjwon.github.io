@@ -262,7 +262,7 @@ export const portfolio: PortfolioData = {
     department: 'Department of Computer Science',
     lab: 'Laboratory for Machine Learning, Health and Biomedicine',
     advisor: 'Prof. Ruishan Liu',
-    status: 'Ph.D. Student (Year 1)',
+    status: 'Ph.D. Student (Year 2)',
     startYear: '2025',
   },
 };

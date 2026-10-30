@@ -126,6 +126,13 @@ export const portfolio: PortfolioData = {
   // status: 'published' | 'under_review'
   publications: [
     {
+      title: 'Keep Your Boundaries: From Finite Elements to Simplicial Convolution',
+      authors: 'Choi J., Chen Y., Xia K., Rondon I., Gel Y.',
+      venue: 'Transactions on Machine Learning Research (TMLR) 2026',
+      status: 'published',
+      link: 'https://openreview.net/forum?id=NlA5gRc6f7',
+    },
+    {
       title: 'MemeInterpret: Towards an All-in-One Dataset for Meme Understanding',
       authors: 'Park J., Nguyen K., Park J., Kim J., Lee J., Choi J., et al.',
       venue: 'EMNLP 2025 Findings',
@@ -158,11 +165,11 @@ export const portfolio: PortfolioData = {
     },
 
     {
-      title: 'Keep Your Boundaries: From Finite Elements to Simplicial Convolution',
-      authors: 'Choi J., Chen Y., Xia K., Rondon I., Gel Y.',
-      venue: 'Under Review',
+      title: 'PIT-GCL: Protein Interaction using Topological Graph Contrastive Learning',
+      authors: 'Choi J., Hong R., Liang A., Wader M., Zeng B., Tang P., Liu L., Liu R.',
+      venue: 'arXiv preprint 2610.04850',
       status: 'under_review',
-      link: '', // Add paper URL here
+      link: 'https://arxiv.org/abs/2610.04850',
     },
     {
       title: 'DKTM: Dynamic Keyword-based Topic Modeling for Lifelong Learning',
@@ -238,7 +245,7 @@ export const portfolio: PortfolioData = {
   hobbies: [
     {
       name: 'USC Overwatch Team Varsity',
-      description: 'Flex dps player on the Overwatch team at USC, since 2025.',
+      description: 'Flex dps player on the Overwatch team at USC, Fall 2025 – Spring 2026. Tank player on the Overwatch team at USC, Fall 2026 – present.',
       icon: '🎮',
     },
     {

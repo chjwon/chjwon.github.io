@@ -38,7 +38,7 @@ export default function Others() {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))',
             gap: '1px',
             background: 'var(--grid-gap)',
             border: '1px solid var(--grid-gap)',
@@ -147,7 +147,7 @@ export default function Others() {
               key={hobby.name}
               style={{
                 display: 'grid',
-                gridTemplateColumns: '200px 1fr',
+                gridTemplateColumns: 'var(--resume-columns, 200px 1fr)',
                 gap: '24px',
                 padding: '16px 0',
                 borderTop: i === 0 ? '1px solid var(--border)' : '1px solid var(--border-subtle)',

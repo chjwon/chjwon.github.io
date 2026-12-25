@@ -1,0 +1,195 @@
+.home {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 1120px;
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: calc(60px + clamp(32px, 5vh, 80px)) 32px clamp(32px, 6vh, 72px);
+  background: var(--bg);
+}
+
+.metadata,
+.details,
+.interests,
+.links,
+.links a {
+  display: flex;
+  align-items: center;
+}
+
+.metadata,
+.details {
+  justify-content: space-between;
+  gap: 20px;
+  color: color-mix(in srgb, var(--text) 68%, var(--bg));
+  font: 400 0.7rem / 1.6 var(--font-geist-mono), monospace;
+  letter-spacing: 0.055em;
+}
+
+.metadata {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 22px;
+}
+
+.metadata span:first-child {
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.metadata span:last-child {
+  text-align: right;
+}
+
+.stage {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 46% 54%;
+  align-items: center;
+  padding-block: clamp(22px, 3vh, 64px);
+}
+
+.intro h1 {
+  color: var(--text-primary);
+  font-size: clamp(3.5rem, 9.25vw, 7rem);
+  font-weight: 650;
+  letter-spacing: -0.056em;
+  line-height: 0.95;
+}
+
+.title {
+  margin-top: clamp(24px, 4vh, 40px);
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.bio {
+  max-width: 430px;
+  margin-top: 12px;
+  color: color-mix(in srgb, var(--text) 74%, var(--bg));
+  font-size: 0.925rem;
+  line-height: 1.7;
+}
+
+.art {
+  position: relative;
+  width: min(100%, max(410px, 61svh));
+  aspect-ratio: 1;
+  justify-self: center;
+  background: radial-gradient(closest-side, rgb(29 156 218 / 9%), transparent);
+}
+
+/* Thin degree marks frame the moving sculpture, independent of its camera. */
+@supports (mask-image: radial-gradient(black, transparent)) {
+  .art::before,
+  .art::after {
+    content: '';
+    position: absolute;
+    inset: 2%;
+    border-radius: 50%;
+    background: repeating-conic-gradient(from -0.13deg, currentColor 0deg 0.26deg, transparent 0.26deg 5deg);
+    mask-image: radial-gradient(closest-side, transparent 98.5%, black 98.6%);
+    pointer-events: none;
+    opacity: 0.18;
+  }
+
+  .art::after {
+    background: repeating-conic-gradient(from -0.14deg, currentColor 0deg 0.28deg, transparent 0.28deg 90deg);
+    mask-image: radial-gradient(closest-side, transparent 95.8%, black 95.9%);
+    opacity: 0.34;
+  }
+}
+
+.art canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: pan-y pinch-zoom;
+}
+
+.motion {
+  position: absolute;
+  bottom: 2%;
+  right: 2%;
+  display: grid;
+  place-content: center;
+  width: 34px;
+  height: 34px;
+  cursor: pointer;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.motion:hover,
+.motion:focus-visible,
+.links a:hover,
+.links a:focus-visible {
+  color: var(--text-primary);
+  border-color: currentColor;
+}
+
+.details {
+  border-top: 1px solid var(--border);
+  padding-top: 22px;
+  flex-wrap: wrap;
+  text-transform: uppercase;
+}
+
+.interests {
+  flex-wrap: wrap;
+  gap: 5px 14px;
+}
+
+.interests li + li::before {
+  content: '·';
+  margin-right: 14px;
+}
+
+.links {
+  gap: 20px;
+  color: var(--text);
+}
+
+.links a {
+  gap: 3px;
+  padding-block: 6px;
+}
+
+@media (max-width: 730px) {
+  .home {
+    padding: 88px 24px 32px;
+  }
+
+  .metadata,
+  .details {
+    font-size: 0.64rem;
+    letter-spacing: 0.03em;
+  }
+
+  .metadata { padding-bottom: 15px; }
+
+  .stage {
+    grid-template-columns: 100%;
+    gap: 18px;
+    padding-block: 10px 28px;
+  }
+
+  .art {
+    grid-row: 1;
+    width: min(90%, 37svh, 380px);
+    min-width: min(100%, 220px);
+  }
+
+  .intro h1 { font-size: min(13.5vw, 5.5rem); }
+  .title { margin-top: 16px; }
+  .bio { max-width: none; font-size: 0.875rem; }
+  .details { padding-top: 18px; }
+  .links { width: 100%; justify-content: space-between; gap: 4px; }
+  .interests { column-gap: 12px; }
+  .interests li::before,
+  .interests li + li::before { content: '·'; margin-right: 5px; }
+}

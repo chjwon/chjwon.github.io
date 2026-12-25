@@ -35,7 +35,7 @@ export default function WhereAmINow() {
         boxSizing: 'border-box',
       }}
     >
-      <SectionLabel index="06" title="Where Am I Now" />
+      <SectionLabel index="08" title="Where Am I Now" />
 
       {/* Statement line */}
       <p
@@ -59,7 +59,7 @@ export default function WhereAmINow() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
           gap: '64px',
         }}
       >
@@ -70,7 +70,7 @@ export default function WhereAmINow() {
               key={field.label}
               style={{
                 display: 'grid',
-                gridTemplateColumns: '120px 1fr',
+                gridTemplateColumns: 'min(32%, 120px) minmax(0, 1fr)',
                 gap: '16px',
                 padding: '12px 0',
                 borderTop: i === 0 ? '1px solid var(--border)' : '1px solid var(--border-subtle)',

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { SectionLabel } from './Education'
+import SimplicialPlayground from './SimplicialPlayground'
+import ProteinMedicine from './ProteinMedicine'
 
 type RepStyle = 'cartoon' | 'stick' | 'sphere'
 
@@ -34,7 +36,50 @@ function styleSpec(rep: RepStyle): object {
   }
 }
 
+const views = [
+  ['complex', 'Simplicial Complex'],
+  ['molecule', 'Molecular Viewer'],
+  ['medicine', 'Protein Medicine'],
+] as const
+
 export default function Playground() {
+  const [view, setView] = useState<typeof views[number][0]>('complex')
+
+  useEffect(() => {
+    function visit() {
+      if (window.location.hash === '#protein-medicine') setView('medicine')
+    }
+    visit()
+    window.addEventListener('hashchange', visit)
+    return () => window.removeEventListener('hashchange', visit)
+  }, [])
+
+  return (
+    <section id="playground" style={{ background: 'var(--bg)', padding: '100px 32px', maxWidth: '1120px', margin: '0 auto' }}>
+      <SectionLabel index="05" title="Playground" />
+      <div id="protein-medicine" role="group" aria-label="Playground" style={{
+        display: 'flex', gap: 'clamp(10px, 3vw, 36px)', margin: '-20px 0 28px', borderBottom: '1px solid var(--border)',
+        scrollMarginTop: 100,
+      }}>
+        {views.map(([id, label]) => (
+          <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)} style={{
+            fontFamily: 'var(--font-geist-mono), monospace', letterSpacing: '.05em', fontSize: 'clamp(.63rem, 2.6vw, .74rem)',
+            textTransform: 'uppercase', background: 'none', border: 'none', cursor: 'pointer', padding: '10px 0 14px',
+            borderBottom: view === id ? '2px solid var(--accent)' : '2px solid transparent',
+            color: view === id ? 'var(--text-primary)' : 'var(--text-faint)',
+          }}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div hidden={view !== 'complex'}><SimplicialPlayground /></div>
+      <div hidden={view !== 'molecule'}><MolecularViewer active={view === 'molecule'} /></div>
+      {view === 'medicine' && <ProteinMedicine />}
+    </section>
+  )
+}
+
+function MolecularViewer({ active }: { active: boolean }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<GLViewer | null>(null)
   const [loading, setLoading] = useState(false)
@@ -50,6 +95,13 @@ export default function Playground() {
       viewerRef.current = null
     }
   }, [])
+
+  useEffect(() => {
+    const viewer = viewerRef.current
+    if (!viewer) return
+    if (active) viewer.resize()
+    viewer.spin(active && spinning)
+  }, [active, spinning, structureName])
 
   const applyStyle = (viewer: GLViewer, style: RepStyle) => {
     viewer.setStyle({}, styleSpec(style))
@@ -78,7 +130,6 @@ export default function Playground() {
       applyStyle(viewer, rep)
       viewer.zoomTo()
       viewer.render()
-      viewer.spin(spinning)
       setStructureName(name)
     } catch (e) {
       setError(`Failed to load structure: ${e instanceof Error ? e.message : String(e)}`)
@@ -130,7 +181,6 @@ export default function Playground() {
   const toggleSpin = () => {
     const next = !spinning
     setSpinning(next)
-    viewerRef.current?.spin(next)
   }
 
   const controlButton = (label: string, isActive: boolean, onClick: () => void) => (
@@ -156,19 +206,7 @@ export default function Playground() {
   )
 
   return (
-    <section
-      id="playground"
-      style={{
-        background: 'var(--bg)',
-        padding: '120px 32px',
-        maxWidth: '1120px',
-        margin: '0 auto',
-        width: '100%',
-        boxSizing: 'border-box',
-      }}
-    >
-      <SectionLabel index="05" title="Playground" />
-
+    <>
       <p
         style={{
           fontSize: '0.85rem',
@@ -320,6 +358,6 @@ export default function Playground() {
           </p>
         ) : null}
       </div>
-    </section>
+    </>
   )
 }

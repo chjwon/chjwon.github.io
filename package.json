@@ -8,12 +8,16 @@
     "start": "next start",
     "lint": "next lint",
     "export": "next build",
-    "deploy": "next build && gh-pages -d out"
+    "deploy": "next build && gh-pages -d out",
+    "activity": "node scripts/activity.mjs",
+    "activity:schedule": "node scripts/activity-schedule.mjs",
+    "test:activity": "node --test scripts/*.test.mjs && python3 -B -m unittest discover -s scripts"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
     "3dmol": "^2.5.5",
     "framer-motion": "^12.23.12",
+    "geist": "1.10.0",
     "lucide-react": "^0.539.0",
     "next": "15.4.6",
     "react": "19.1.0",
@@ -27,6 +31,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "autoprefixer": "^10.4.21",
+    "ccusage": "20.1.4",
     "eslint": "^9",
     "eslint-config-next": "15.4.6",
     "gh-pages": "^6.3.0",

@@ -92,14 +92,13 @@ export const portfolio: PortfolioData = {
   linkedin: 'https://www.linkedin.com/in/jae-won-choi/',
   googleScholar: 'https://scholar.google.com/citations?user=4s95lKgAAAAJ&hl=ko',
 
-  bio: 'I am a Ph.D. student in Computer Science at the University of Southern California. My research focuses on geometric deep learning, graph neural networks, and physics-informed machine learning, with applications in computational biology.',
+  bio: 'At USC, I use AI to design protein binders from scratch. My research also explores how AI can help discover new drugs and develop programmable therapeutics.',
 
   // ── Research Interests ──────────────────────────────────────
   researchInterests: [
-    'Machine Learning',
-    'Graph Neural Networks',
-    'Physics-Informed ML',
-    'Computational Biology',
+    'De Novo Binder Design',
+    'AI for Drug Discovery',
+    'Programmable Therapeutics',
   ],
 
   // ── Education ───────────────────────────────────────────────

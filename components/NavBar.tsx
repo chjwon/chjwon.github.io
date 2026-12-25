@@ -9,6 +9,8 @@ const NAV_LINKS = [
   { label: 'Research', href: '#research' },
   { label: 'Others', href: '#others' },
   { label: 'Playground', href: '#playground' },
+  { label: 'AI Activity', href: '#activity' },
+  { label: 'Games', href: '#games' },
   { label: 'Now', href: '#where-am-i-now' },
 ]
 
@@ -26,28 +28,30 @@ export default function NavBar() {
     if (current === 'light' || current === 'glass') setTheme(current)
   }, [])
 
-  /* IntersectionObserver for active section */
+  // Track the section under the header even when the content spans several screens.
   useEffect(() => {
-    const sectionIds = ['home', 'education', 'research', 'others', 'playground', 'where-am-i-now']
-    const observers: IntersectionObserver[] = []
-    sectionIds.forEach((id) => {
-      const el = document.getElementById(id)
-      if (!el) return
-      const obs = new IntersectionObserver(
-        ([entry]) => { if (entry.isIntersecting) setActiveSection(id) },
-        { threshold: 0.25 }
-      )
-      obs.observe(el)
-      observers.push(obs)
-    })
-    return () => observers.forEach((o) => o.disconnect())
+    const sections = NAV_LINKS.map(({ href }) => document.querySelector(href))
+    const update = () => {
+      const cutoff = Math.min(220, window.innerHeight * 0.35)
+      let id = 'home'
+      for (const section of sections) {
+        if (section && section.getBoundingClientRect().top <= cutoff) id = section.id
+      }
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) {
+        id = 'where-am-i-now'
+      }
+      setActiveSection(id)
+    }
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
   }, [])
 
-  const handleNavClick = (e: React.MouseEvent<HTMLAnchorElement>, href: string) => {
-    e.preventDefault()
-    document.getElementById(href.replace('#', ''))?.scrollIntoView({ behavior: 'smooth' })
-    setMenuOpen(false)
-  }
+  const handleNavClick = () => setMenuOpen(false)
 
   const applyTheme = (next: Theme) => {
     if (next === theme) return
@@ -131,7 +135,7 @@ export default function NavBar() {
         {/* Name / Initials */}
         <a
           href="#home"
-          onClick={(e) => handleNavClick(e, '#home')}
+          onClick={handleNavClick}
           style={{
             fontSize: '0.8rem',
             fontWeight: 600,
@@ -156,9 +160,10 @@ export default function NavBar() {
               <a
                 key={href}
                 href={href}
-                onClick={(e) => handleNavClick(e, href)}
+                aria-current={isActive ? 'location' : undefined}
+                onClick={handleNavClick}
                 style={{
-                  padding: '6px 12px',
+                  padding: '8px 10px',
                   fontSize: '0.72rem',
                   fontWeight: 500,
                   letterSpacing: '0.06em',
@@ -196,6 +201,7 @@ export default function NavBar() {
               padding: '4px',
             }}
             aria-label="Toggle menu"
+            aria-expanded={menuOpen}
           >
             {menuOpen ? 'close' : 'menu'}
           </button>
@@ -210,6 +216,8 @@ export default function NavBar() {
             background: 'var(--nav-mobile-bg)',
             borderTop: '1px solid var(--border)',
             padding: '16px 32px 24px',
+            maxHeight: 'calc(100dvh - 60px)',
+            overflowY: 'auto',
           }}
         >
           {NAV_LINKS.map(({ label, href }) => {
@@ -219,7 +227,8 @@ export default function NavBar() {
               <a
                 key={href}
                 href={href}
-                onClick={(e) => handleNavClick(e, href)}
+                aria-current={isActive ? 'location' : undefined}
+                onClick={handleNavClick}
                 style={{
                   display: 'block',
                   padding: '12px 0',
@@ -239,11 +248,11 @@ export default function NavBar() {
       )}
 
       <style>{`
-        @media (max-width: 640px) {
+        @media (max-width: 960px) {
           .nav-desktop { display: none !important; }
           .nav-mobile-btn { display: flex !important; }
         }
-        @media (min-width: 641px) {
+        @media (min-width: 961px) {
           .nav-mobile-menu { display: none !important; }
         }
       `}</style>

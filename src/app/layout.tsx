@@ -1,22 +1,13 @@
 import type { Metadata } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
+import { GeistSans as geistSans } from 'geist/font/sans'
+import { GeistMono as geistMono } from 'geist/font/mono'
 import './globals.css'
-
-const geistSans = Geist({
-  variable: '--font-geist-sans',
-  subsets: ['latin'],
-})
-
-const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
-  subsets: ['latin'],
-})
 
 export const metadata: Metadata = {
   title: 'Jae Won Choi — Ph.D. Student in CS',
   description:
-    'Personal portfolio of Jae Won Choi, Ph.D. student in Computer Science at USC. Research in machine learning, graph neural networks, and computational biology.',
-  keywords: ['machine learning', 'graph neural networks', 'computational biology', 'USC', 'PhD'],
+    'Personal portfolio of Jae Won Choi, Ph.D. student in Computer Science at USC. Research in de novo binder design, AI for drug discovery, and programmable therapeutics.',
+  keywords: ['de novo binder design', 'AI for drug discovery', 'programmable therapeutics', 'USC', 'PhD'],
   authors: [{ name: 'Jae Won Choi' }],
   openGraph: {
     title: 'Jae Won Choi — Ph.D. Student in CS',
@@ -31,7 +22,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning style={{ scrollBehavior: 'smooth' }}>
+    <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
         {/* Anti-flash: read saved theme before first paint */}
         <script

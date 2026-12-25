@@ -25,7 +25,7 @@ export default function Education() {
             key={edu.institution}
             style={{
               display: 'grid',
-              gridTemplateColumns: '1fr auto',
+              gridTemplateColumns: 'var(--resume-columns, 1fr auto)',
               gap: '24px',
               alignItems: 'start',
               padding: '32px 0',

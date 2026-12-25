@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Image from 'next/image'
 import { portfolio, type Publication, type Experience } from '../data/portfolio'
 import { SectionLabel } from './Education'
 
@@ -138,19 +139,17 @@ export default function Research() {
 
 function PubRow({ pub, index, dimmed = false }: { pub: Publication; index: number; dimmed?: boolean }) {
   return (
-    <div
+    <div className="publication-row"
       style={{
         display: 'grid',
-        gridTemplateColumns: '32px 1fr auto',
-        gap: '16px',
         padding: '20px 0',
         borderTop: '1px solid var(--border-subtle)',
         alignItems: 'start',
-        opacity: dimmed ? 0.5 : 1,
+        opacity: dimmed ? 0.85 : 1,
         transition: 'opacity 0.2s',
       }}
       onMouseEnter={(e) => { e.currentTarget.style.opacity = '1' }}
-      onMouseLeave={(e) => { e.currentTarget.style.opacity = dimmed ? '0.5' : '1' }}
+      onMouseLeave={(e) => { e.currentTarget.style.opacity = dimmed ? '0.85' : '1' }}
     >
       {/* Index */}
       <span
@@ -223,7 +222,7 @@ function PubRow({ pub, index, dimmed = false }: { pub: Publication; index: numbe
       </div>
 
       {/* Venue + acceptance */}
-      <div style={{ textAlign: 'right', minWidth: '80px' }}>
+      <div className="publication-venue">
         <span
           style={{
             fontFamily: 'var(--font-geist-mono), monospace',
@@ -231,7 +230,6 @@ function PubRow({ pub, index, dimmed = false }: { pub: Publication; index: numbe
             color: 'var(--text-faint)',
             display: 'block',
             marginBottom: pub.acceptance ? '4px' : '0',
-            whiteSpace: 'nowrap',
           }}
         >
           {pub.venue}
@@ -270,7 +268,9 @@ function OrgLogo({ logo, abbreviation }: { logo: string; abbreviation: string })
     )
   }
   return (
-    <img
+    <Image
+      width={72}
+      height={28}
       src={logo}
       alt={abbreviation}
       onError={() => setImgFailed(true)}
@@ -291,7 +291,7 @@ function ExpRow({ exp, isFirst }: { exp: Experience; isFirst: boolean }) {
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: '1fr auto',
+        gridTemplateColumns: 'var(--resume-columns, 1fr auto)',
         gap: '24px',
         padding: '28px 0',
         borderTop: isFirst ? '1px solid var(--border)' : '1px solid var(--border-subtle)',

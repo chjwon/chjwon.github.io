@@ -42,3 +42,8 @@ next-env.d.ts
 
 .claude/
 .omc/
+
+# Machine-local activity history, scheduler state and preview
+/.local/
+/public/ai-activity.json
+/public/ai-activity.json.*.tmp

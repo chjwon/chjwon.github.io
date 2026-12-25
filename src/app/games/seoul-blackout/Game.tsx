@@ -238,6 +238,11 @@ export default function Game({ cover }: { cover: string }) {
             <Flashlight />
           </button>
         )}
+        {!range && chapter === 4 && (
+          <button data-action="jump" aria-label={l('Jump', '점프')}>
+            {l('JUMP', '점프')}
+          </button>
+        )}
         <button hidden={range} data-action="pause" aria-label={l('Pause', '일시정지')}>
           <Pause />
         </button>
@@ -398,10 +403,15 @@ export default function Game({ cover }: { cover: string }) {
                             'The rescue bus was destroyed. Stay close and press E to repair it.',
                             '구조 버스가 파괴되었습니다. 차량 가까이에서 수리하세요.',
                           )
-                        : l(
-                            'Break line of sight. Sidestep amber divers and take cover from blue sniper beams.',
-                            '주황색 돌격기는 옆으로 피하고 파란 조준선이 보이면 엄폐하세요.',
-                          )
+                        : chapter === 4
+                          ? l(
+                              'Keep moving through missile strikes. Jump as the blue wave reaches you.',
+                              '미사일이 떨어질 때는 계속 이동하세요. 푸른 충격파가 다가오면 점프하세요.',
+                            )
+                          : l(
+                              'Break line of sight. Sidestep amber divers and take cover from blue sniper beams.',
+                              '주황색 돌격기는 옆으로 피하고 파란 조준선이 보이면 엄폐하세요.',
+                            )
                       : stage.mission[language]}
                 </p>
                 {board && (

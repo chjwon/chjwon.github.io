@@ -1,8 +1,11 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import { speaker, conversation, openings, type Line } from './story'
 import { chapters } from './chapters'
+import { drawRoute } from './route-map'
 import {
   clamp,
+  transformationLength,
+  phaseThresholds,
   distance,
   evacuationRoute,
   logbook,
@@ -251,7 +254,7 @@ export function createHud(canvas: HTMLCanvasElement) {
               : lang('Disable relay ', '전력 장치 차단  ')) + relay
           : m.boss
             ? lang('Destroy command drone', '지휘 드론 격추')
-            : lang('Extract', '탈출 지점으로 이동')
+            : lang('Signal bus 07 at the north end', '북단에서 07호에 신호 보내기')
       if (m.boss) {
         const by = margin + 84
         const bw = Math.min(350, w * 0.54)
@@ -265,7 +268,7 @@ export function createHud(canvas: HTMLCanvasElement) {
               ? lang('SHIELDED', '보호막 가동')
               : 'WARDEN') +
             '    ' +
-            Math.ceil(100 * hp) +
+            Math.max(1, Math.round(100 * hp)) +
             '%',
           x,
           by - 13,
@@ -274,8 +277,30 @@ export function createHud(canvas: HTMLCanvasElement) {
           'center',
           'mono',
         )
-        for (const fraction of [1 / 3, 2 / 3]) rect(x + bw * (fraction - 0.5) - 1, by - 1, 2, 7, '#151211')
-        if (m.inBlastZone) {
+        for (const fraction of phaseThresholds) rect(x + bw * (fraction - 0.5) - 1, by - 1, 2, 7, '#151211')
+        const jump = m.waveETA
+        const missile = m.missileETA
+        if (jump < 1.4 || (!m.inBlastZone && (jump < 3.8 || m.waveCharge > 0 || m.missiles.length))) {
+          const pulse = jump < 1.4 || (!m.missiles.length && (jump < 3.8 || m.waveCharge > 0))
+          const color = pulse ? '#83f4ff' : missile < Infinity ? '#ff8562' : gold
+          const urgent = pulse ? jump < 0.48 : missile < 0.68
+          const action = pulse
+            ? (jump < 0.48 ? lang('JUMP NOW', '지금 점프') : lang('SHOCKWAVE', '충격파 접근')) +
+              (touch ? (jump < 0.48 ? '' : lang('   /   JUMP', '   /   점프')) : '   /   SPACE')
+            : missile < Infinity
+              ? lang('MISSILES   /   MOVE', '미사일   /   이동하세요')
+              : lang('SALVO   /   KEEP MOVING', '연속 폭격   /   계속 이동')
+          const length = pulse ? jump : missile
+          const long = Number.isFinite(length)
+          const width = Math.min(300, w - 48)
+          const cy = y - 65
+          rect(x - width / 2, cy - 15, width, 31, urgent ? '#080d0ffc' : '#06131edd')
+          text(action, x - (long ? 24 : 0), cy, urgent ? 17 : 15, color, 'center')
+          if (long) {
+            text(Math.max(0, length).toFixed(1) + 's', x + width / 2 - 9, cy, 14, white, 'right', 'mono')
+            rect(x - width / 2, cy + 15, width * clamp(length / (pulse ? 1.4 : 1.55)), 3, color)
+          }
+        } else if (m.inBlastZone) {
           const evade =
             m.barrage === 'cross'
               ? lang('BARRAGE   /   MOVE FORWARD OR BACK', '횡대 폭격   /   앞뒤로 회피')
@@ -344,6 +369,10 @@ export function createHud(canvas: HTMLCanvasElement) {
       if (chapter === 1 && m.routed) {
         if (!m.logRead) ping(logbook, mint, 4)
         if (!m.recovered) ping(radio, mint, 4)
+      }
+      for (const shot of m.missiles) {
+        if (shot.track && shot.progress < 0) continue
+        ping(shot.at, shot.progress > 0.65 ? red : gold, 7)
       }
       ping(m.destination, gold, 6)
       ctx.restore()
@@ -459,7 +488,7 @@ export function createHud(canvas: HTMLCanvasElement) {
         'left',
         'mono',
       )
-    if (!transmission && m.noticeTime > 0 && m.aim < 0.6 && !near) {
+    if (!transmission && m.noticeTime > 0 && m.aim < 0.6 && !near && !m.missiles.length && m.waveZ === null) {
       ctx.globalAlpha = clamp(m.noticeTime * 3)
       const msg =
         m.notice === 'bridge' && m.rebootPylon >= 0
@@ -571,6 +600,25 @@ export function createHud(canvas: HTMLCanvasElement) {
       small = w < 740 || h < 535,
       margin = small ? 17 : 33
     ctx.clearRect(0, 0, w, h)
+    if (m.transforming) {
+      ctx.save()
+      const t = m.collapseAge
+      const bar = Math.max(27, h * 0.065)
+      rect(0, 0, w, bar, '#03070b')
+      rect(0, h - bar, w, bar, '#03070b')
+      text('PHASE 03   /   ' + lang('WARDEN', '지휘 드론'), margin, bar * 0.5, 14, gold)
+      text(lang('STRUCTURAL FAILURE', '교량 붕괴 경보'), w - margin, bar * 0.5, 14, '#ff8156', 'right')
+      subtitles(
+        ['driver', 'The bridge! Keep one lane open for 07!', '다리가 무너져요! 한 차로만이라도 지켜 주세요!'],
+        ko,
+        true,
+        touch,
+      )
+      const f = clamp(1 - Math.min(t, Math.abs(t - 1.85), transformationLength - t) * 10)
+      if (f > 0) rect(0, 0, w, h, 'rgba(2,5,8,' + f + ')')
+      ctx.restore()
+      return
+    }
     const shade = ctx.createRadialGradient(x, y, h * 0.27, x, y, Math.max(x, y) * 1.22)
     shade.addColorStop(0, 'transparent')
     shade.addColorStop(
@@ -644,7 +692,8 @@ export function createHud(canvas: HTMLCanvasElement) {
                   : near === 'stairs'
                     ? key + lang('  Go upstairs', '  지상으로 이동')
                     : near === 'evacuate'
-                      ? key + lang('  Extract', '  탈출')
+                      ? key +
+                        (m.chapter === 4 ? lang('  Signal bus 07', '  07호에 출발 신호') : lang('  Extract', '  탈출'))
                       : near === 'radio'
                         ? key + lang('  Relay distress call', '  구조 신호 발신')
                         : near === 'board'
@@ -743,6 +792,7 @@ export function createHud(canvas: HTMLCanvasElement) {
     text(chapters[chapter].hour + '   KST', w - x, bar / 2, 14, dim, 'right', 'mono')
     rect(x, h - bar / 2, Math.min(w * 0.3, 168), 2, '#65747d')
     rect(x, h - bar / 2, Math.min(w * 0.3, 168) * t, 2, gold)
+    if (chapter === 1 && Math.floor(beat) === 4) drawRoute(ctx, w, h, beat - 4, ko)
     if (lineData) subtitles(lineData, ko, true, touch)
     text(
       touch ? (ko ? '탭으로 건너뛰기' : 'TAP TO SKIP') : ko ? 'SPACE  건너뛰기' : 'SPACE  SKIP',

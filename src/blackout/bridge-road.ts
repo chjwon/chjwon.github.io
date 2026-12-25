@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { artwork, canvas, sequence } from './bridge-mesh'
-import type { Mission } from './mission'
+import { collapseCover, collapseHits, type Mission } from './mission'
 import { visibility, type SunUniforms } from './bridge-sun'
 
 function markings(cover: number[][]) {
@@ -111,6 +111,8 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture, 
         boss: { value: new T.Vector3() },
         relays: { value: new T.Vector2() },
         muzzle: { value: 0 },
+        collapse: { value: new T.Vector2(-1, -1) },
+        ruins: { value: collapseCover.map(([x, z, w, , d]) => new T.Vector4(x, z, w * 0.5, d * 0.5)) },
       },
       vertexShader: `
         uniform mat4 textureMatrix;
@@ -132,6 +134,8 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture, 
         uniform vec3 boss;
         uniform float muzzle;uniform vec2 relays;
         uniform bool mirror;
+        uniform vec2 collapse;
+        uniform vec4 ruins[2];
         uniform sampler2D tDiffuse,weather,paint;
         void main(){
           vec2 p=world.xz;
@@ -180,6 +184,25 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture, 
           color*=(1.-.66*shade*sun)*(1.-.49*under);
           color+=vec3(.21,.043,.012)*under*.33;
           color+=muzzle*vec3(.37,.166,.075)*exp(-length(p-cameraPosition.xz)*.73);
+          // The dynamic trusses are not in the dawn shadow atlas. Scorch
+          // and split the wet asphalt only when a section actually lands.
+          for (int i=0;i<2;i++) {
+            float age=collapse[i];
+            if(age<0.) continue;
+            vec2 delta=p-ruins[i].xy;
+            vec2 ext=ruins[i].zw;
+            float edge=length(max(abs(delta)-ext,vec2(0.)));
+            float scorch=1.-smoothstep(.1,1.72,edge+(grit-.5)*1.38);
+            vec2 fall=delta+vec2(1.13,-2.4);
+            float shade=length(max(abs(fall)-ext-vec2(.26,2.),vec2(0.)));
+            color*=1.-.29*(1.-smoothstep(.0,.8,shade));
+            color=mix(color,vec3(.026,.019,.013)*grit,scorch*.88);
+            float r=length(delta);
+            float angle=atan(delta.y,delta.x+.00001);
+            float fault=abs(sin(angle*13.+r*.48+n.g*.98+g.g*.42));
+            color*=1.-.91*(1.-smoothstep(.025,.136,fault))*scorch;
+            color+=vec3(1.75,.31,.04)*exp(-age*5.-edge*.71)*(.34+grit);
+          }
           color*=.5+.5*smoothstep(0.,1.3,10.3-abs(p.x));
           color=mix(color,vec3(.25,.145,.11),1.-exp(-.000071*dot(world-cameraPosition,world-cameraPosition)));
           gl_FragColor=vec4(color,1.);
@@ -199,6 +222,7 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture, 
     update(m: Mission) {
       uniforms.relays.value.set(Number(m.pylonOnline(0)), Number(m.pylonOnline(1)))
       uniforms.muzzle.value = m.flash
+      uniforms.collapse.value.set(m.collapseAge - collapseHits[0], m.collapseAge - collapseHits[1])
       const carrier = m.boss ?? m.wreck?.body
       if (carrier) uniforms.boss.value.copy(carrier)
       else uniforms.boss.value.set(300, 0, 300)

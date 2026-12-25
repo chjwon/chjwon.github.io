@@ -159,6 +159,7 @@ test('an undefended player dies and later input cannot restart a finished missio
 function follow(m, x, z, fight, step) {
   const p = m.player
   const keys = controls()
+  keys.jump = m.waveETA < 0.36 && m.waveETA > 0.12
   const target = fight && m.targets.find((e) => (e !== m.boss || m.power === 2) && m.canSee(p, e))
   if (target) {
     const yaw = Math.atan2(target.x - p.x, p.z - target.z) - m.yaw
@@ -167,7 +168,8 @@ function follow(m, x, z, fight, step) {
     const delta = Math.atan2(Math.sin(yaw), Math.cos(yaw))
     m.yaw += turn(delta)
     m.pitch += turn(pitch)
-    keys.aim = true
+    // Keep full movement speed to break an artillery lock or dodge a rocket.
+    keys.aim = !(m.inBlastZone || m.missileETA < 1.2)
     keys.fire = Math.hypot(delta, pitch) < 0.015
   } else if (m.ammo < magazine / 2) keys.reload = true
   const dx = x - p.x,
@@ -438,7 +440,15 @@ for (const level of ['recruit', 'standard', 'veteran']) {
     for (const [x, z] of path.slice(1, 3)) route(m, x, z)
     route(m, -3, 7, () => m.bossPhase === 2)
     assert.equal(m.rebootPylon, 1)
-    for (const [x, z] of path.slice(3)) route(m, x, z)
+    assert.ok(m.collapseAge >= 0)
+    // The east span now blocks the original approach. Follow the intact seam.
+    for (const [x, z] of [
+      [-2, 0],
+      [0, -3.6],
+      [7, -3.6],
+      [7, -6],
+    ])
+      route(m, x, z)
     assert.equal(m.power, 2)
     for (let k = 0; k < 10 && m.boss; k++) route(m, k % 2 ? 6 : 0, -10)
     assert.equal(m.boss, null)
@@ -999,6 +1009,7 @@ test('backup relays intercept overkill, heal and shield the Warden exactly once 
     assert.equal(m.rebootPylon, i)
     assert(m.pylonOnline(i))
     assert(!m.pylonOnline(1 - i))
+    if (i === 1) advance(m, 4.3)
     const hp = boss.hp
     m.hurt(boss, 200, true)
     assert.equal(boss.hp, hp)
@@ -1010,7 +1021,7 @@ test('backup relays intercept overkill, heal and shield the Warden exactly once 
     assert.equal(m.rebootPylon, -1)
     assert.equal(m.power, 2)
     assert(!m.pylonOnline(i))
-    assert(boss.target)
+    assert(boss.target || m.missiles.length || m.waveCharge > 0)
   }
   m.hurt(boss, boss.maxHp, true)
   assert.equal(m.boss, null)
@@ -1043,4 +1054,118 @@ test('the station lift blocks gunfire, walking and a charging drone but leaves t
   assert(m.player.z > -5.15)
   assert(enemy.z < -9.65)
   assert.equal(m.hp, 100)
+})
+
+// Enter through the same HP thresholds as a live weapon hit.
+function woundedWarden(phase) {
+  const m = new Mission('standard', 4)
+  for (let i = 1; i <= phase; i++) {
+    m.power = 2
+    m.hurt(m.boss, m.boss.maxHp, true)
+    assert.equal(m.boss.hp, Math.round(m.boss.maxHp * (i === 1 ? 0.66 : 0.33)))
+  }
+  m.enemies = []
+  return m
+}
+
+test('missiles lock in sequence, respect the indicated radius, and reward moving after lock', () => {
+  for (const dodge of [false, true]) {
+    const m = woundedWarden(1)
+    m.player = point(0, 1.64, 10)
+    advance(m, 0.5)
+    assert.equal(m.missiles.length, 5)
+    assert(m.missiles[0].progress > 0 && m.missiles[1].progress < 0)
+    const landing = { ...m.missiles[0].at }
+    assert(m.missileETA > 1.3)
+    advance(m, 1.2, { forward: +dodge })
+    assert.deepEqual(m.missiles[0].at, landing)
+    assert.equal(m.hp, 100)
+    if (dodge) {
+      assert(m.missiles[3].at.z < landing.z)
+      assert(m.missileETA > 1 && m.missileETA < 1.55)
+    }
+    advance(m, 0.3, { forward: +dodge })
+    assert.equal(m.hp, dodge ? 100 : 76)
+    assert.equal(m.missiles.length, 4)
+    assert.equal(countSound(m, 'blast'), 1)
+  }
+})
+test('the transformation suspends control and combat, cancels the salvo and installs permanent collision', () => {
+  const m = woundedWarden(1)
+  advance(m, 0.5)
+  assert(m.missiles.length)
+  m.power = 2
+  m.hurt(m.boss, m.boss.maxHp, true)
+  assert(m.transforming)
+  assert.equal(m.missiles.length, 0)
+  const pos = point(1, 1.64, 14)
+  m.player = { ...pos }
+  const a = point(5, 1.62, 2),
+    b = point(5, 1.62, -3)
+  const c = point(-6, 1.62, -8),
+    d = point(-6, 1.62, -13)
+  assert(m.canSee(a, b) && m.canSee(c, d))
+  const hp = m.boss.hp
+  advance(m, 2.8, { fire: true, forward: 1, interact: true, jump: true })
+  assert(!m.canSee(a, b) && m.canSee(c, d))
+  advance(m, 1.3, { fire: true, right: 1, grenade: true })
+  assert.deepEqual(m.player, pos)
+  assert.equal(m.shots, 0)
+  assert.equal(m.hp, 100)
+  assert.equal(m.boss.hp, hp)
+  assert.equal(m.power, 1)
+  assert(!m.canSee(c, d))
+  assert.equal(countSound(m, 'unfold'), 1)
+  assert.equal(countSound(m, 'rupture'), 1)
+  advance(m, 0.3)
+  assert(!m.transforming && m.waveCharge > 0)
+  m.player = { ...a }
+  advance(m, 0.5, { forward: 1 })
+  assert(m.player.z > 1.7)
+  assert(m.canSee(point(0, 1.6, 2), point(0, 1.6, -4)))
+  const retry = new Mission('standard', 4)
+  assert(retry.canSee(a, b) && retry.canSee(c, d))
+  assert.equal(retry.collapseAge, -1)
+})
+test('a falling span releases a player underneath it without pushing them over the railing', () => {
+  for (const [x, z] of [
+    [9.4, 0],
+    [2.3, 1.35],
+    [-9.4, -10],
+    [-4.9, -8.31],
+  ]) {
+    const m = woundedWarden(2)
+    m.player = point(x, 1.64, z)
+    advance(m, 4.3)
+    assert.equal(m.hp, 100)
+    assert(Math.abs(m.player.x) < 9.5)
+    const { x: px, z: pz } = m.player
+    assert(px <= 1.37 || Math.abs(pz) >= 1.73)
+    assert(px >= -3.97 || Math.abs(pz + 10) >= 2.13)
+    advance(m, 0.2)
+    assert.equal(m.player.x, px)
+    assert.equal(m.player.z, pz)
+  }
+})
+test('the shockwave hits grounded players once, can be jumped, and despawns on defeat', () => {
+  for (const jumping of [true, false]) {
+    const m = woundedWarden(2)
+    m.player = point(0, 1.64, -16.6)
+    advance(m, 4.4)
+    m.enemies = []
+    m.boss.cooldown = 15
+    while (m.waveETA > 0.34 && m.time < 8) m.tick(controls(), dt)
+    assert(m.waveETA > 0.3 && m.waveETA <= 0.34)
+    advance(m, 0.55, { jump: jumping })
+    assert.equal(m.hp, jumping ? 100 : 68)
+    assert.equal(countSound(m, 'surge'), 1)
+    assert(m.waveZ !== null)
+    m.power = 2
+    m.hurt(m.boss, m.boss.maxHp, true)
+    assert.equal(m.waveZ, null)
+    assert.equal(m.missiles.length, 0)
+    assert.equal(m.boss, null)
+    advance(m, 5)
+    assert.equal(countSound(m, 'pain'), Number(!jumping))
+  }
 })

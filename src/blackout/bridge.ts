@@ -1,5 +1,10 @@
 import * as T from 'three'
-import type { Mission } from './mission'
+import { busAtBridge, type Mission } from './mission'
+import { createCollapse } from './bridge-collapse'
+import { createAttacks } from './bridge-attacks'
+import { Geometry, Lights } from './boulevard-mesh'
+import { streetAtlas } from './boulevard-art'
+import { rescue } from './boulevard-vehicles'
 import { Batch, artwork, canvas, lamps, finish, sequence } from './bridge-mesh'
 import { createDawn, makeWeather } from './bridge-sky'
 import { road } from './bridge-road'
@@ -74,18 +79,24 @@ function arch(b: Batch, lit: Batch, beacons: Batch) {
           z = (n * 6 + 48) * end
         b.beam([x, height(k), z], [x, height(k + 6), z + 6 * end], 0.96, 1.09, steel)
         b.box(x, height(k) * 0.5, z, 0.36, height(k), 0.47, steel)
-        if (n % 2 === 0) b.box(x * 0.5, height(k) + 0.36, z, Math.abs(x), 0.49, 0.66, steel)
+        if (n > 0 && n % 2 === 0) b.box(x * 0.5, height(k) + 0.36, z, Math.abs(x), 0.49, 0.66, steel)
       }
     }
   }
   // Riveted overhead lattice.
   for (let z = -36; z <= 36; z += 12) {
     const h = height(z)
+    // Two chords are rendered separately so the real span loses its web
+    // when those sections fall into the lanes below.
+    const first = z === -12 ? 3 : 0
+    const last = z === 0 ? 7 : 12
+    const mid = -10.8 + 0.9 * (first + last)
+    const length = 1.8 * (last - first)
     for (const y of [h, h + 1.38]) {
-      b.box(0, y, z, 21.7, 0.33, 0.56, paint)
-      b.box(0, y - 0.18, z, 21.8, 0.054, 0.677, pale)
+      b.box(mid, y, z, length + 0.1, 0.33, 0.56, paint)
+      b.box(mid, y - 0.18, z, length + 0.2, 0.054, 0.677, pale)
     }
-    for (let j = 0; j < 12; j++) {
+    for (let j = first; j < last; j++) {
       const x = -10.8 + 1.8 * j
       b.beam([x, h + (j % 2 ? 1.34 : 0), z], [x + 1.8, h + (j % 2 ? 0 : 1.34), z], 0.18, 0.271, steel)
     }
@@ -486,11 +497,36 @@ export function createBridge(scene: T.Scene, cover: number[][]) {
   const span = new T.Mesh(truss, weatheredPaint(weather, sun.uniforms))
   const deck = road(scene, cover, weather, sun.uniforms)
   scene.add(span, lights.mesh(lamps(1.35)), warning)
+  const collapse = createCollapse(scene, weather)
+  const attacks = createAttacks(scene)
   const carrier = createCarrier(scene)
+  // Same vehicle and passengers the player escorted here. Park it behind
+  // the starting line, then frame it on the far bank after extraction.
+  const hull = new Geometry(),
+    lights07 = new Lights()
+  rescue(hull, lights07)
+  for (const s of [-1, 1]) for (const z of [-2.195, 2.186]) hull.wheel(s * 1.233, 0.452, z, s)
+  const clock = { value: 0 }
+  let travel = 0
+  const bus = new T.Group()
+  const paint = new T.MeshBasicMaterial({ map: streetAtlas(sequence(420)), vertexColors: true, side: T.DoubleSide })
+  bus.add(hull.mesh(paint), lights07.mesh(clock))
+  bus.position.copy(busAtBridge)
+  scene.add(bus)
   const barrage = createBarrage(scene)
   return {
     setReflections: deck.setReflections,
     update(m: Mission, dt: number, camera: T.PerspectiveCamera) {
+      clock.value += dt
+      if (m.status === 'won') {
+        travel = Math.min(7.35, travel + dt * 1.8)
+        bus.position.set(1.6, 0, -39 - travel)
+      } else {
+        bus.position.copy(busAtBridge)
+        travel = 0
+      }
+      attacks(m)
+      collapse(m)
       dawn.update(m.time)
       barrage(m)
       deck.update(m)

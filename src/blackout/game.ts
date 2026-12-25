@@ -1,6 +1,6 @@
 import { WebGLRenderer } from 'three'
 import { createWorld } from './world'
-import { introSeconds } from './story'
+import { introSeconds, openings } from './story'
 import { createHud } from './hud'
 import {
   clamp,
@@ -142,9 +142,10 @@ export function createGame(
       const prev = intro
       intro = skip ? 1 : Math.min(1, intro + dt / introSeconds(m.chapter))
       if (!skip) {
-        if (m.chapter === 1 && prev < 0.213 && intro >= 0.213) audio.play('blackout', 0, 0)
-        if (m.chapter === 1 && prev < 0.32 && intro >= 0.32) audio.play('emergency', 0, 0)
-        if (prev < 0.405 && intro >= 0.405) audio.play('radio', 0, 0)
+        const beat = openings[m.chapter].length
+        if (m.chapter === 1 && prev * beat < 1.065 && intro * beat >= 1.065) audio.play('blackout', 0, 0)
+        if (m.chapter === 1 && prev * beat < 1.6 && intro * beat >= 1.6) audio.play('emergency', 0, 0)
+        if (prev * beat < 2.025 && intro * beat >= 2.025) audio.play('radio', 0, 0)
         if (prev < 0.925 && intro >= 0.925) audio.play('ready', 0, 0)
       }
       if (intro < 1) {
@@ -155,6 +156,7 @@ export function createGame(
       }
       canvas.removeAttribute('data-intro')
     }
+    const inCut = m.transforming
     const previousWeapon = m.weapon
     const fire = i.fire
     i.press = trigger
@@ -164,6 +166,10 @@ export function createGame(
     const n = Math.ceil(dt * 100)
     for (let step = 0; step < n; step++) m.tick(i, dt / n)
     i.fire = fire
+    if (inCut !== m.transforming) {
+      canvas.toggleAttribute('data-intro', m.transforming)
+      resetInput()
+    }
     if (previousWeapon !== m.weapon) onWeapon?.(m.weapon)
     for (const e of m.events)
       if (e.type === 'sound') {
@@ -244,7 +250,7 @@ export function createGame(
     frame = requestAnimationFrame(loop)
   }
   function look(dx: number, dy: number) {
-    if (intro < 1) return
+    if (intro < 1 || m.transforming) return
     const sensitivity = (touch ? 0.0044 : 0.0022) * settings.sensitivity * (1 - 0.58 * m.aim)
     m.yaw += dx * sensitivity
     m.pitch = clamp(m.pitch - dy * sensitivity, -1.45, 1.45)
@@ -288,7 +294,7 @@ export function createGame(
         return
       }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault()
-      if (e.repeat) return
+      if (e.repeat || m.transforming) return
       if (intro < 1) {
         if (['Space', 'KeyF', 'KeyE'].includes(e.code)) consumeSkip()
         return
@@ -351,6 +357,7 @@ export function createGame(
     'mousedown',
     (e) => {
       if (!running || touch) return
+      if (m.transforming) return
       if (e.button === 0) {
         if (consumeSkip()) return
         if (locked) {
@@ -407,8 +414,11 @@ export function createGame(
     'pointerdown',
     (e) => {
       if (!running || !touch || !(e.target instanceof HTMLElement)) return
-      if (e.target.dataset.action !== 'pause' && consumeSkip()) return
+      if (e.target.dataset.action !== 'pause' && (m.transforming || consumeSkip())) return
       switch (e.target.dataset.action) {
+        case 'jump':
+          i.jump = true
+          return
         case 'torch':
           i.light = true
           return

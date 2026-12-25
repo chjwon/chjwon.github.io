@@ -231,6 +231,34 @@ function effect(name: Sound): Clip {
         .metal(0.024, 0.148, 2670)
         .metal(0.087, 0.087, 1756)
         .noise(0.157, 0.34, 0.18, 125, 2640, 0.105)
+    case 'ignition': {
+      const clip = new Clip(2.35)
+      for (let i = 0; i < 5; i++) {
+        const t = i * 0.36
+        clip.metal(t, 0.19, 740).sweep(t, 0.46, 0.28, 145, 490, 0.027).noise(t, 0.78, 0.57, 120, 3010, 0.042, 0.066)
+      }
+      return clip
+    }
+    case 'unfold': {
+      const clip = new Clip(2.15).noise(0, 1.96, 0.46, 40, 510, 0.08, 0.91).sweep(0.23, 1.5, 0.19, 68, 207, 0.18, 0.55)
+      for (const t of [0.08, 0.41, 0.76, 1.12, 1.52])
+        clip
+          .metal(t, 0.58, 380 + t * 143)
+          .sweep(t, 0.21, 0.3, 218, 59)
+          .noise(t, 0.47, 0.46, 1460, 4860, 0.04)
+      return clip
+    }
+    case 'rupture': {
+      const clip = new Clip(2.3).sweep(0, 0.69, 0.35, 1280, 98, 0.016).noise(0.06, 2.15, 0.91, 45, 152, 0.21, 0.49)
+      for (let i = 0; i < 15; i++) clip.metal(0.23 + 0.118 * i, 0.26 - i * 0.012, 620 + random() * 460)
+      return clip
+    }
+    case 'surge':
+      return new Clip(1.8)
+        .sweep(0, 1.26, 0.18, 80, 1200, 0.14, 0.85)
+        .sweep(0.032, 1.22, 0.16, 95, 1240, 0.19, 0.81)
+        .noise(0.6, 0.95, 0.44, 370, 4800, 0.539)
+        .noise(1.21, 0.53, 0.73, 42, 420)
     case 'blast': {
       const boom = new Clip(1.82)
         .noise(0, 0.142, 1, 350, 7800)

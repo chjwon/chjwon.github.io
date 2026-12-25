@@ -344,7 +344,24 @@ export type Enemy = Point & {
   yaw: number
   radius: number
 }
+// Shared by the physics, the bridge rig and the close-up camera.
+export const collapseCover = [
+  [5.85, 0, 8.3, 2.3, 2.8],
+  [-7.15, -10, 5.7, 1.95, 3.6],
+]
+export const collapseHits = [2.65, 2.95]
+export const phaseThresholds = [0.66, 0.33] as const
+export const transformationLength = 4.25
+export const busAtBridge = point(2.95, 0, 44.25)
+export const waveSpeed = 16
+export const waveClearance = 0.34
+type Missile = { track: boolean; side: number; from: Point; at: Point; progress: number; radius: number }
+
 export type Sound =
+  | 'ignition'
+  | 'unfold'
+  | 'rupture'
+  | 'surge'
   | 'blackout'
   | 'emergency'
   | 'ready'
@@ -421,6 +438,32 @@ export class Mission {
   busHP = 100
   repairs = 3
   bossPhase = 0
+  collapseAge = -1
+  get transforming() {
+    return this.collapseAge >= 0 && this.collapseAge < transformationLength
+  }
+  readonly missiles: Missile[] = []
+  private missileHit = -Infinity
+  private nextMissiles = Infinity
+  private nextPulse = Infinity
+  waveCharge = 0
+  waveZ: number | null = null
+  private wavePassed = false
+  get waveETA() {
+    return this.waveZ === null || this.wavePassed ? Infinity : (this.player.z - this.waveZ) / waveSpeed
+  }
+  get missileETA() {
+    let soon = Infinity
+    for (const rocket of this.missiles) {
+      if (rocket.track && rocket.progress < 0) continue
+      if (Math.hypot(this.player.x - rocket.at.x, this.player.z - rocket.at.z) < rocket.radius)
+        soon = Math.min(soon, (1 - rocket.progress) * this.flightTime)
+    }
+    return soon
+  }
+  private get flightTime() {
+    return 1.55 * this.config.delay
+  }
   barrage: 'strike' | 'cross' | 'line' = 'strike'
   readonly flankingBlasts: Point[] = []
   private volleys = 0
@@ -579,6 +622,7 @@ export class Mission {
         ...nodes.map((n) => box(n.x, n.z, 1.14, 1.85, 0.82)),
       ]
       if (chapter === 3) this.playerCover.push(this.busBox)
+      if (chapter === 4) this.playerCover.push(box(busAtBridge.x, busAtBridge.z, 2.6, 3.05, 7))
       this.airCover = this.playerCover.filter((b) => b.y2 > 1.95)
       this.walls = [
         ...this.playerCover,
@@ -941,8 +985,170 @@ export class Mission {
     this.boss.charge = 0
     this.boss.cooldown = cooldown
   }
+  private dropOrdnance() {
+    this.missiles.length = 0
+    this.waveCharge = 0
+    this.waveZ = null
+    this.nextMissiles = this.nextPulse = Infinity
+  }
+  private launcher(b: Enemy, side: number) {
+    const x = side * (this.bossPhase === 1 ? 1.85 : 2.13)
+    const z = this.bossPhase === 1 ? 0.53 : 0.61
+    return point(
+      b.x + x * Math.cos(b.yaw) + z * Math.sin(b.yaw),
+      b.y + (this.bossPhase === 1 ? 1.78 : 2.14),
+      b.z - x * Math.sin(b.yaw) + z * Math.cos(b.yaw),
+    )
+  }
+  private startSalvo(b: Enemy) {
+    // The side impacts fence off two escape lanes. Later shots lock the
+    // player's new position only when they leave the launch rails.
+    const count = this.difficulty === 'recruit' ? 4 : this.bossPhase === 2 || this.difficulty === 'veteran' ? 6 : 5
+    for (let i = 0; i < count; i++) {
+      const p = this.player
+      const side = i % 2 === 0 ? 1 : -1
+      const dx = i === 1 || i === 2 ? side * 5 : 0
+      const at = point(clamp(p.x + dx, -9.5, 9.5), 0.06, p.z)
+      const from = this.launcher(b, side)
+      this.missiles.push({
+        track: i >= 3,
+        side,
+        from,
+        at,
+        progress: -i * 0.24,
+        radius: this.bossPhase === 1 ? 2.65 : 2.95,
+      })
+    }
+    this.sound('ignition')
+    b.flash = 1
+    // Don't add a simultaneous lock-on while the player is avoiding rockets.
+    b.cooldown = this.flightTime * (1 + (count - 1) * 0.24) + 0.25
+    this.nextMissiles = this.time + (this.bossPhase === 1 ? 7.2 : 8.1) * this.config.delay
+  }
+  private ordnance(dt: number, b: Enemy) {
+    if (!b.target && !this.missiles.length && this.time >= this.nextPulse && !this.waveCharge && this.waveZ === null) {
+      this.waveCharge = 0.001
+      this.sound('surge')
+      this.nextPulse = this.time + 9.5 * this.config.delay
+      b.cooldown = Math.max(b.cooldown, 1.75)
+    } else if (
+      this.time >= this.nextMissiles &&
+      !b.target &&
+      !this.waveCharge &&
+      this.waveETA > 1.1 &&
+      !this.missiles.length
+    ) {
+      this.startSalvo(b)
+    }
+    const p = this.player
+    for (let i = this.missiles.length - 1; i >= 0; i--) {
+      const missile = this.missiles[i]
+      const { at, from } = missile
+      const before = missile.progress
+      missile.progress += dt / this.flightTime
+      if (before < 0 && missile.progress >= 0) {
+        Object.assign(from, this.launcher(b, missile.side))
+        if (missile.track) {
+          at.x = p.x
+          at.z = p.z
+        }
+        b.flash = 1
+      }
+      if (missile.progress < 1) continue
+      this.missiles.splice(i, 1)
+      this.events.push({ type: 'burst', at, size: 2.05 })
+      this.sound('blast', at)
+      if (this.time - this.missileHit > 0.65 && Math.hypot(p.x - at.x, p.z - at.z) < missile.radius) {
+        this.damagePlayer(this.bossPhase === 2 ? 29 : 24, at)
+        this.missileHit = this.time
+      }
+    }
+    if (this.waveCharge) {
+      this.waveCharge += dt / 1.25
+      if (this.waveCharge >= 1) {
+        this.waveCharge = 0
+        this.waveZ = -49
+        this.wavePassed = false
+        b.flash = 1
+        this.sound('laser')
+      }
+    }
+    if (this.waveZ !== null) {
+      this.waveZ += dt * waveSpeed
+      if (!this.wavePassed && this.waveZ >= p.z - 0.85) {
+        this.wavePassed = true
+        if (this.height < waveClearance) this.damagePlayer(32, b)
+        else this.sound('swing')
+      }
+      if (this.waveZ > 50) this.waveZ = null
+    }
+  }
+  private dropSpan(index: number) {
+    const [x, z, w, h, d] = collapseCover[index]
+    const rubble = box(x, z, w, h, d)
+    this.playerCover.push(rubble)
+    this.walls.push(rubble)
+    this.airCover.push(rubble)
+    // A runner underneath the falling truss is swept to the nearest free
+    // edge. Never resume inside debris, inside a barrier, or over the rail.
+    const displace = (p: Point, r: number, blocks: Box[]) => {
+      const overlaps = (b: Box, x: number, z: number) => x > b.x1 - r && x < b.x2 + r && z > b.z1 - r && z < b.z2 + r
+      if (!overlaps(rubble, p.x, p.z)) return
+      const a = r + 0.05
+      const exits = [
+        [p.x, rubble.z1 - a],
+        [p.x, rubble.z2 + a],
+        [rubble.x1 - a, p.z],
+        [rubble.x2 + a, p.z],
+        [0, z],
+      ]
+      exits.sort(([ax, az], [bx, bz]) => Math.hypot(ax - p.x, az - p.z) - Math.hypot(bx - p.x, bz - p.z))
+      for (const [nx, nz] of exits) {
+        if (Math.abs(nx) > this.area.halfWidth - r - 0.18 || blocks.some((other) => overlaps(other, nx, nz))) continue
+        p.x = nx
+        p.z = nz
+        return
+      }
+    }
+    displace(this.player, 0.33, this.playerCover)
+    for (const e of this.enemies) displace(e, e.radius, this.airCover)
+    const at = point(x, 1, z)
+    this.events.push({ type: 'burst', at, size: 3.2 })
+    this.sound('blast', at)
+  }
+  private transform(dt: number) {
+    const b = this.boss!
+    const t0 = this.collapseAge
+    const t = (this.collapseAge += dt)
+    b.x = ease(b.x, 0, 4, dt)
+    b.y = ease(b.y, 5.1, 4, dt)
+    b.z = ease(b.z, -19, 4, dt)
+    b.yaw = ease(b.yaw, 0, 4, dt)
+    b.damage = Math.max(0, b.damage - 5 * dt)
+    b.flash = clamp(1 - Math.abs(t - 1.93) * 4)
+    if (t0 < 1.82 && t >= 1.82) this.sound('rupture')
+    for (let j = 0; j < collapseHits.length; j++) if (t0 < collapseHits[j] && t >= collapseHits[j]) this.dropSpan(j)
+    if (!this.transforming) {
+      this.nextPulse = this.time
+      this.nextMissiles = this.time + 4
+      this.sound('ready')
+    }
+  }
   private rebootShield() {
     this.bossPhase++
+    if (this.bossPhase === 1) {
+      this.nextMissiles = this.time + 0.35
+    } else {
+      this.dropOrdnance()
+      this.collapseAge = 0
+      this.aim = this.kick = this.flash = this.pain = this.buffered = 0
+      for (const e of this.enemies) {
+        e.charge = 0
+        e.target = null
+        e.cooldown = Math.max(1.4, e.cooldown)
+      }
+      this.sound('unfold')
+    }
     this.power = 1
     this.cancelBarrage(1.4)
     this.sound('alarm')
@@ -980,8 +1186,9 @@ export class Mission {
     b.damage = Math.max(0, b.damage - dt * 6)
     b.flash = Math.max(0, b.flash - dt * 9)
     const phase = this.bossPhase
+    if (phase) this.ordnance(dt, b)
     if (this.rebootPylon >= 0) {
-      const cap = Math.ceil(b.maxHp * ((3 - phase) / 3 + 0.06))
+      const cap = Math.round(b.maxHp * (phaseThresholds[phase - 1] + 0.06))
       b.hp = Math.min(cap, b.hp + b.maxHp * 0.008 * dt)
     }
     if (!b.target) {
@@ -992,7 +1199,7 @@ export class Mission {
       b.y = ease(b.y, 4.8 + (0.7 + phase * 0.42) * Math.cos(t * 1.83), 3.5, dt)
       b.z = ease(b.z, -27 + phase * 3.2 + Math.sin(0.4 * t) * (3 + phase), 1.8, dt)
       b.cooldown -= dt
-      if (b.cooldown <= 0) {
+      if (b.cooldown <= 0 && !this.missiles.length && !this.waveCharge && this.waveETA > 1.35) {
         b.target = point(p.x, 0.04, p.z)
         b.charge = 0.001
         const salvo = this.volleys++
@@ -1063,7 +1270,7 @@ export class Mission {
     }
     enemy.hp -= amount
     if (enemy === this.boss && this.bossPhase < 2) {
-      const threshold = Math.ceil(enemy.maxHp * ((2 - this.bossPhase) / 3))
+      const threshold = Math.round(enemy.maxHp * phaseThresholds[this.bossPhase])
       if (enemy.hp <= threshold && enemy.hp + amount > threshold) {
         enemy.hp = threshold
         this.rebootShield()
@@ -1081,6 +1288,7 @@ export class Mission {
       this.events.push({ type: 'burst', at: enemy, size: 1.3 })
       if (enemy === this.boss) {
         this.cancelBarrage(0)
+        this.dropOrdnance()
         this.wreck = { body: { ...enemy, target: null }, age: 0 }
         this.boss = null
         for (const drone of this.enemies) this.events.push({ type: 'burst', at: drone, size: 1.3 })
@@ -1443,6 +1651,13 @@ export class Mission {
     this.time += dt
     this.noticeTime = Math.max(0, this.noticeTime - dt)
     this.pointsTime = Math.max(0, this.pointsTime - dt)
+    if (this.transforming) {
+      this.transform(dt)
+      i.select = null
+      i.press = i.thrust = i.light = i.interact = i.jump = i.grenade = i.reload = false
+      return
+    }
+    if (this.collapseAge >= 0) this.collapseAge += dt
     if (i.select) this.selected = i.select
     const canAim =
       this.weapon !== 'knife' && this.ready === 1 && this.weapon === this.selected && !this.reload && !this.toss
@@ -1510,7 +1725,7 @@ export class Mission {
     if (this.status === 'playing') {
       this.mission(dt)
       this.weapons(i, dt)
-      this.drones(dt)
+      if (!this.transforming) this.drones(dt)
       if (this.hp <= 0 || this.busHP <= 0) {
         this.status = 'lost'
         this.sound('lost')

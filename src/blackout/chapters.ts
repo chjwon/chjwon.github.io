@@ -6,20 +6,20 @@ export const chapters = {
     title: ['Haejin Station', '해진역'],
     hour: '23:58',
     mission: [
-      'You’re Han Seojin, the night signal technician. Get the last train running. Three people are trapped at Dongho Station.',
-      '당신은 야간 신호 담당자 한서진입니다. 동호역에 갇힌 세 사람을 구하려면 해진역의 막차를 움직여야 합니다.',
+      'You’re Han Seojin, night signal technician. Your father is trapped at Dongho. Restart the last train and get him to the only hospital still operating, across Hangang Bridge.',
+      '야간 신호 담당자 한서진. 마중 나온 아버지가 동호역에 갇혔습니다. 막차를 복구하세요. 수술 가능한 병원은 한강대교 건너편에 한 곳뿐입니다.',
     ],
     complete: [
-      'The train reached Dongho. A medic is calling from a sealed shelter below Exit 4.',
-      '막차가 동호역에 도착했습니다. 4번 출구 아래 잠긴 대피소에서 구급대원의 무전이 들립니다.',
+      'You reach Dongho. Your father and another patient are trapped with medic Yunji in the west shelter.',
+      '막차가 동호역에 도착했습니다. 아버지와 다른 부상자 한 명, 구급대원 윤지가 서쪽 대피소에 갇혀 있습니다.',
     ],
   },
   2: {
     title: ['Underground Mall', '지하상가'],
     hour: '00:26',
     mission: [
-      'Restore the shelter release circuit. Lead medic Yunji and her two patients through the dark to bus 07 at Exit 4.',
-      '대피소의 잠금 회로를 복구하세요. 구급대원 윤지와 환자 두 명을 4번 출구의 구조 버스 07호까지 안내해야 합니다.',
+      'Free your father, another patient and medic Yunji from the west shelter. Guide them to bus 07 at Exit 4.',
+      '서쪽 대피소에서 아버지와 다른 환자, 구급대원 윤지를 구하세요. 4번 출구에서 구조 버스 07호가 기다립니다.',
     ],
     complete: [
       'Three aboard. Bus 07 is carrying the patients to a field hospital across the Han. The patrol drones have its signal.',
@@ -30,8 +30,8 @@ export const chapters = {
     title: ['Gangnam-daero', '강남대로'],
     hour: '02:14',
     mission: [
-      'Keep rescue bus 07 moving. The patients from Dongho need the field hospital across the river.',
-      '동호역에서 구한 환자들이 강 건너 병원으로 가고 있습니다. 매복을 돌파하고 구조 버스 07호를 지키세요.',
+      'Your father’s pulse is fading. Escort bus 07 to the last open crossing before the drones cut it off.',
+      '아버지의 맥박이 약해지고 있습니다. 드론이 유일한 대피로를 막기 전에 07호를 한강대교까지 호위하세요.',
     ],
     complete: [
       'The bus is under cover at the bridge. One command drone controls every patrol on the crossing.',
@@ -42,12 +42,12 @@ export const chapters = {
     title: ['Hangang Bridge', '한강대교'],
     hour: '05:42',
     mission: [
-      'Open the crossing for bus 07. Overload any shield relay that comes back online and bring down the Warden.',
-      '07호가 다리를 건널 수 있게 지휘 드론을 격추하세요. 다시 켜진 보호막 장치는 과부하로 파괴할 수 있습니다.',
+      'Your father and another patient need emergency surgery. Hold the last crossing for bus 07. Destroy the Warden and signal from the north end.',
+      '아버지와 다른 환자의 수술팀이 강 건너에서 기다립니다. 07호가 건널 마지막 다리를 지키세요. 지휘기를 격추한 뒤 북단에서 신호를 보내세요.',
     ],
     complete: [
-      '“Seojin, both patients are in surgery. The man from the shelter asked me to thank the person who held the light.”  — Yunji, 06:03',
-      '“서진 씨, 두 분 다 수술실에 들어갔어요. 아저씨가 꼭 전해 달래요. 그때 끝까지 불을 비춰 줘서 고맙다고.”  — 윤지, 06시 03분',
+      '“Both patients are out of surgery. Your dad just woke up. He wants to know if you took the umbrella.”  — Yunji, 08:12',
+      '“두 분 다 수술 잘 끝났어요. 아버님이 방금 눈을 뜨셨는데, 서진 씨 우산 챙겼냐고 물으시네요.”  — 윤지, 08시 12분',
     ],
   },
 }

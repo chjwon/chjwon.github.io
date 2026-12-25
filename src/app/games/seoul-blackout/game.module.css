@@ -406,6 +406,14 @@
     height: 34px;
     border-radius: 50%;
   }
+  .touch [data-action='jump'] {
+    bottom: calc(20% + 103px);
+    left: calc(8% + 19px);
+    font-size: 12px;
+    font-weight: 800;
+    background: #0a4354c7;
+    border-color: #89deeeaa;
+  }
   .touch [data-action='pause'] {
     right: 15px;
     top: 11px;

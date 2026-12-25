@@ -235,6 +235,15 @@ function walker(index: number) {
       ])
       b.oval(0, -0.3, 0.013, 0.04, 0.078, 0.048, medic ? webbing : skin)
       b.oval(-side * 0.026, -0.285, 0.046, 0.018, 0.043, 0.014, medic ? webbing : skin)
+      if (elder && side === 1) {
+        // The folded umbrella follows the father's right wrist.
+        const yellow = 0xfab925
+        b.part(new T.CylinderGeometry(0.054, 0.013, 0.52, 10), yellow, 0, -0.64, 0.01)
+        b.part(new T.CylinderGeometry(0.048, 0.048, 0.034, 10), 0x9b581c, 0, -0.526, 0.01)
+        b.part(new T.CylinderGeometry(0.012, 0.012, 0.18, 9), 0x483926, 0, -0.32, 0.01)
+        b.part(new T.CylinderGeometry(0.009, 0.009, 0.057, 9), webbing, 0, -0.926, 0.01)
+        b.part(new T.TorusGeometry(0.036, 0.012, 6, 12, Math.PI), 0x774524, 0.036, -0.235, 0.01)
+      }
     })
     return { side, thigh, shin, foot, arm, forearm }
   })

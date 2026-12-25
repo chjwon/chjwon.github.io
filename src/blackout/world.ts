@@ -1,6 +1,6 @@
 import * as T from 'three'
-import { direct } from './director'
-import { introSeconds } from './story'
+import { direct, directCollapse } from './director'
+import { introSeconds, openings } from './story'
 import { createMissionProps } from './mission-props'
 import { createEvacuees } from './evacuees'
 import { createBridge } from './bridge'
@@ -315,7 +315,9 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
   }
   function render(m: Mission, dt: number, swayX: number, swayY: number, intro = 1) {
     const smooth = T.MathUtils.smoothstep
-    const grid = chapter === 1 && intro > 0.2 ? Math.min(1, 0.2 + (intro - 0.2) * 2.65) : intro
+    const stationBeat = intro * openings[1].length
+    const grid =
+      chapter === 1 ? Math.min(1, stationBeat < 1 ? stationBeat * 0.2 : 0.2 + (stationBeat - 1) * 0.53) : intro
     const dark = chapter !== 1 ? 0 : smooth(grid, 0.21, 0.39) * (1 - smooth(grid, 0.5, 0.66))
     const now = m.time + intro * introSeconds(chapter)
     const settle = reduceMotion ? 0 : 1 - smooth(intro, 0.68, 1)
@@ -336,6 +338,7 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
       else camera.rotation.z += (m.strike === 0 ? 1 : -1) * 0.026 * follow * Math.sin((m.slash - 0.36) * 6)
     }
     if (intro < 1) direct(camera, chapter, intro, reduceMotion)
+    if (m.transforming) directCollapse(camera, m, reduceMotion)
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     for (const e of m.events) fx.add(e)
@@ -414,14 +417,14 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
       fx.blast,
     )
     renderer.clearDepth()
-    if (intro > 0.85) renderer.render(weapon.scene, weapon.camera)
+    if (intro > 0.85 && !m.transforming) renderer.render(weapon.scene, weapon.camera)
   }
   // Let the train leave the station, then close the campaign on the sunrise.
   function departure(m: Mission, t: number, dt: number) {
     if (chapter === 4) {
-      camera.position.set(-2.5 + t * 0.54, 2.4 + t * 0.61, -40 - t * 1.36)
-      camera.fov = 56 - 1.7 * t
-      camera.rotation.set(0.06 - t * 0.014, -0.055 - t * 0.031, 0, 'YXZ')
+      camera.position.set(-1.65 + t * 0.45, 1.38 + t * 0.35, -32 - t * 1.1)
+      camera.fov = 58 - 1.5 * t
+      camera.lookAt(-0.5, 1.65, -39 - t * 1.8)
       camera.updateProjectionMatrix()
       camera.updateMatrixWorld()
       environment?.update(m, dt, camera)

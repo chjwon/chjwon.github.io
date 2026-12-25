@@ -2,6 +2,7 @@ import type { Chapter, Mission } from './mission'
 
 const speakers = {
   signal: ['HAN SEOJIN  /  SIGNALS', '한서진  ·  신호반'],
+  dad: ['HAN JEONGHO  /  DAD', '한정호  ·  아버지'],
   control: ['EUNCHAE  /  CONTROL', '은채  ·  관제실'],
   medic: ['YUNJI  /  MEDIC', '윤지  ·  구급대원'],
   driver: ['MINJAE  /  BUS 07', '민재  ·  구조 07호'],
@@ -15,79 +16,89 @@ export const openings: Record<Chapter, Line[]> = {
   1: [
     [
       'signal',
-      'Control, Han Seojin here. Finishing my night check on the last train signal at Haejin.',
-      '관제실, 여기는 신호반 한서진. 해진역 막차 신호 점검 마칩니다.',
+      'Dad, it’s Seojin. One last signal check at Haejin and I’m off. See you at Dongho.',
+      '아빠, 나 서진이야. 해진역 막차 신호만 보고 퇴근할게. 동호역에서 봐.',
     ],
     [
       'control',
-      'Seojin, the grid just went down. Patrol drones lost their ID feed. They’re firing on everyone!',
-      '서진 씨, 서울 전역 정전이에요. 순찰 드론이 사람을 구별 못 해요. 다들 피해요!',
+      'Seojin! The grid is down. Patrol drones lost their ID feed. They’re firing on civilians!',
+      '서진 씨! 서울 전역 정전이에요. 식별망이 끊겨서 순찰 드론이 사람한테 쏴요!',
     ],
     [
       'medic',
-      'This is Yunji, a medic. I’m trapped with two patients under Dongho Station.',
-      '구급대원 윤지입니다. 동호역 지하에 환자 두 분과 갇혔어요. 들리세요?',
+      'This is Yunji, a medic at Dongho. Two people are hurt. One has your number, Seojin.',
+      '동호역 구급대원 윤지입니다. 부상자가 두 분인데, 한 분이 서진 씨를 찾아요.',
+    ],
+    [
+      'dad',
+      'Seojin? I came to meet you. It was raining and you’d left your umbrella at home.',
+      '서진아, 아빠야. 비가 오는데 네가 우산을 두고 갔길래… 마중 나왔지.',
     ],
     [
       'driver',
-      'Bus 07 here. I can get to Exit 4, but the stairs are sealed from inside.',
-      '구조 07호입니다. 4번 출구까지 갈 수 있는데, 안에서 열어 줘야 해요.',
+      'Bus 07 here. Both need surgery. Hangang Bridge is the last way to the field hospital.',
+      '구조 07호입니다. 두 분 다 수술이 급해요. 야전병원까지 남은 길은 한강대교뿐입니다.',
     ],
     [
       'signal',
-      'I can bring the last train through the tunnel. Yunji, keep your radio on.',
-      '제가 막차를 살려서 터널로 갈게요. 윤지 씨, 무전기 끄지 마세요.',
+      'Dad, stay with Yunji. I’ll get the last train running. We’re crossing that bridge together.',
+      '아빠, 윤지 씨랑 같이 있어. 내가 막차 살려서 갈게. 우리 같이 다리 건너자.',
     ],
   ],
   2: [
     [
       'signal',
-      'Dongho Station. Yunji, I’m in the shopping arcade. Where are you?',
-      '동호역 도착했어요. 윤지 씨, 지금 상가 안인데 어디 계세요?',
+      'Yunji, I made it to Dongho. Is my dad still awake? Where are you?',
+      '윤지 씨, 동호역 도착했어요. 아버지 아직 의식 있으세요? 지금 어디예요?',
     ],
     [
       'medic',
-      'West shelter. The door locked when the power failed. Both fuse boxes have to come back on.',
-      '서쪽 대피소예요. 정전 때 문이 잠겼어요. 퓨즈 두 곳을 다 연결해야 열려요.',
+      'He’s awake. West shelter, under the green cross. Both fuses have to be live to open the door.',
+      '네, 계속 말 걸고 있어요. 서쪽 초록 십자가 아래예요. 퓨즈 두 곳을 연결해야 문이 열려요.',
     ],
     [
       'driver',
-      'I’m outside Exit 4. Bring them up. I’ll wait here however long it takes.',
-      '07호, 4번 출구 앞입니다. 세 분 모시고 오세요. 얼마나 걸리든 기다릴게요.',
+      '07 waiting at Exit 4. Keep your light on. I’ll signal from the street.',
+      '07호, 4번 출구 앞입니다. 손전등 켜고 올라오세요. 제가 밖에서 신호 보낼게요.',
     ],
   ],
   3: [
     [
       'medic',
-      'Seojin, the three of us made it onto 07. One patient’s pulse is getting weaker.',
-      '서진 씨, 저희 셋 다 07호에 탔어요. 한 분 맥박이 점점 약해져요.',
+      'Both patients are aboard 07. Your dad’s pulse is fading. We need that operating room.',
+      '환자 두 분 다 탔어요. 아버님 맥박이 약해지고 있어요. 빨리 수술실로 가야 해요.',
     ],
     [
       'driver',
-      'The field hospital north of the river still has power. The drones are following my beacon.',
-      '강북 야전병원엔 전기가 들어온대요. 그런데 놈들이 버스 비상등을 따라와요.',
+      'The field hospital across the Han has backup power. But the drones picked up our beacon.',
+      '강 건너 야전병원은 비상 전원이 살아 있대요. 그런데 놈들이 버스 신호를 잡았어요.',
     ],
     [
       'signal',
-      'Keep the lights on. I’ll cover you all the way to the bridge.',
-      '비상등 끄지 마세요. 한강대교까지 제가 옆에서 지킬게요.',
+      'Keep the lights on for the ambulance crew. I’ll get us to Hangang Bridge.',
+      '구급대가 찾을 수 있게 비상등 켜 두세요. 한강대교까지 제가 지킬게요.',
     ],
   ],
   4: [
     [
+      'medic',
+      'Seojin, your dad and the other patient are still on 07. The surgical team is waiting across the river.',
+      '서진 씨, 아버님과 다른 환자분은 07호에 있어요. 강 건너에서 수술팀이 기다리고 있어요.',
+    ],
+    [
       'driver',
-      '07 holding at the south ramp. The bridge is our only route to the hospital.',
-      '07호, 다리 남단에서 대기 중입니다. 병원까지 갈 길은 이 다리뿐이에요.',
+      'Every other crossing is closed. If we lose this bridge I have nowhere to take them.',
+      '다른 다리는 다 막혔어요. 여기까지 무너지면 두 분을 병원에 모실 길이 없습니다.',
     ],
     [
       'control',
-      'That’s the Warden. It’s sending the lockdown order. Two relays feed its shield.',
-      '저 지휘기가 봉쇄 명령을 보내고 있어요. 양쪽 전력 장치가 보호막을 유지해요.',
+      'The Warden is targeting the bridge. Cut both shield relays before it takes out the deck.',
+      '지휘기가 다리를 조준해요. 도로가 무너지기 전에 A와 B 전원을 끊고 보호막을 벗겨요.',
     ],
     [
       'signal',
-      'I’ll go first. When that signal drops, drive. Don’t wait for me.',
-      '제가 먼저 건널게요. 신호가 끊기면 바로 출발하세요. 저 기다리지 말고요.',
+      'Dad, I promised we’d cross together. Minjae, wait for my all-clear at the north end.',
+      '아빠, 우리 같이 건너기로 했잖아. 민재 씨, 제가 북단에서 신호 보낼 때까지 기다려요.',
     ],
   ],
 }
@@ -188,8 +199,8 @@ export function conversation() {
       ])
       cue('wait', m.routed && m.eta < 25 && m.eta > 11, [
         'medic',
-        'The man next to me is counting the seconds between trains. Can I tell him you’re coming?',
-        '옆에 계신 분이 기차 소리만 기다려요. 이제 오신다고 말씀드려도 돼요?',
+        'Your dad keeps asking if that’s the last train he can hear. What should I tell him?',
+        '아버님이 자꾸 저 소리가 막차냐고 물으세요. 뭐라고 말씀드릴까요?',
       ])
       cue(
         'train',
@@ -282,8 +293,8 @@ export function conversation() {
       )
       cue('mid', m.ambush >= 2 && m.ambush < 4, [
         'medic',
-        'He remembers your voice, Seojin. He heard you on the radio at the station.',
-        '아저씨가 서진 씨 목소리를 알아보세요. 역에서 무전으로 들으셨대요.',
+        'Your dad is holding on to that yellow umbrella. Won’t let me put it down.',
+        '아버님이 노란 우산을 꼭 쥐고 계세요. 제가 들어 드린다고 해도 안 놓으시네요.',
       ])
       cue(
         'bridge',
@@ -304,16 +315,16 @@ export function conversation() {
     } else {
       cue('start', m.power < 2 && !m.bossPhase, [
         'control',
-        'Cut the power at A and B. Watch the red impact circles on the road.',
-        'A와 B 전원을 끊어요. 바닥에 빨간 원이 뜨면 바로 벗어나세요.',
+        'Keep one lane open for 07. Cut A and B, and get out of the impact circles.',
+        '07호가 지나갈 차로를 확보해요. 붉은 폭격 지점을 피해 A와 B 전원을 끊으세요.',
       ])
       cue(
         'one',
         m.rebootPylon === 0,
         [
           'control',
-          'A just restarted on backup power! It’s repairing the Warden. Go back and overload A.',
-          'A가 예비 전원으로 재가동됐어요! 지휘기가 수리 중이에요. 돌아가서 A를 과부하시키세요.',
+          'Missiles! Keep moving. Relay A is repairing it. Overload A!',
+          '미사일이에요! 멈추지 마세요. A가 지휘기를 수리하고 있어요. 돌아가서 과부하시키세요!',
         ],
         3,
       )
@@ -322,8 +333,8 @@ export function conversation() {
         m.rebootPylon === 1,
         [
           'signal',
-          'B is back online. I’ll burn out its last backup.',
-          'B도 다시 켜졌어요. 마지막 예비 회로까지 끊고 올게요.',
+          'The centre lane held! I’ll cut through the wreckage and overload B.',
+          '가운데 차로는 살아 있어요! 잔해 사이로 들어가 B를 과부하시킬게요.',
         ],
         4,
       )
@@ -332,8 +343,8 @@ export function conversation() {
         !m.boss,
         [
           'driver',
-          'The patrols went dark. 07 is crossing now. We saved you a seat.',
-          '순찰기 불이 다 꺼졌어요. 07호 진입합니다. 서진 씨 자리도 비워 뒀어요.',
+          'The Warden is down! Signal from the north end so I can bring 07 across.',
+          '지휘기가 멈췄어요! 북단에서 신호 주세요. 바로 07호 출발시킬게요.',
         ],
         5,
       )

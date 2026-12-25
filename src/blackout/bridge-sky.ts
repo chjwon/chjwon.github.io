@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { sunDirection } from './bridge-sun'
 import { artwork, canvas, sequence } from './bridge-mesh'
 
 // Tileable multiscale grain. Independent channels drive wet pavement,
@@ -138,7 +139,7 @@ function skyline() {
 export function createDawn(scene: T.Scene, weather: T.DataTexture) {
   const city = skyline()
   const mat = new T.ShaderMaterial({
-    uniforms: { city: { value: city }, weather: { value: weather }, time: { value: 0 } },
+    uniforms: { sun: { value: sunDirection }, city: { value: city }, weather: { value: weather }, time: { value: 0 } },
     side: T.BackSide,
     depthWrite: false,
     vertexShader: `
@@ -152,31 +153,51 @@ export function createDawn(scene: T.Scene, weather: T.DataTexture) {
       varying vec3 direction;
       uniform sampler2D city,weather;
       uniform float time;
-      const vec3 sun=vec3(.383,.161,-.909);
+      uniform vec3 sun;
+      // Four-octave cloud thickness with a second sample toward the sun.
+      // Banked edges transmit amber light, while deep cores scatter blue.
+      float column(vec2 uv){
+        vec2 r=mat2(.82,-.572,.572,.82)*uv;
+        vec3 first=texture2D(weather,uv).bgr;
+        float grain=texture2D(weather,r*3.33).b;
+        float fine=texture2D(weather,uv*8.41).b;
+        return .644*first.r+.233*grain+.096*fine+.027*first.g;
+      }
       vec3 dawn(vec3 d){
         float h=max(.0,d.y);
         float r=distance(d,sun);
-        float light=exp(-r*2.4);
-        vec3 low=mix(vec3(.84,.53,.405),vec3(1.,.695,.349),light);
-        vec3 high=mix(vec3(.28,.565,.64),vec3(.045,.142,.254),smoothstep(.26,.93,h));
-        vec3 sky=mix(low,high,smoothstep(.08,.54,h));
-        // Perspective cloud deck. The offset sample catches the sunlit underside.
-        vec2 p=.177*d.xz/(.065+h)+vec2(.0009,-.0003)*time;
-        p.y*=1.58;
-        float n=texture2D(weather,p).b+.235*texture2D(weather,p*3.3).b;
-        float shade=texture2D(weather,p+vec2(.003,-.009)).b;
-        n+=.079*(texture2D(weather,p*8.4).b-.5);
-        float cloud=smoothstep(.523,.787,n)*smoothstep(.025,.215,h);
-        vec3 underside=mix(vec3(.075,.182,.294),vec3(.596,.434,.415),light);
-        underside+=vec3(1.,.54,.28)*max(.0,n-.134-shade)*2.75;
-        sky=mix(sky,underside,cloud*.85);
-        sky+=vec3(1.,.493,.166)*(.72*exp(-r*6.)+.61*exp(-r*22.))*(1.-cloud*.82);
-        sky+=vec3(1.,.99,.74)*(1.-smoothstep(.018,.021,r))*(1.-cloud);
+        float light=exp(-r*1.84);
+        vec3 low=mix(vec3(.773,.401,.315),vec3(1.12,.702,.347),light);
+        vec3 high=mix(vec3(.247,.522,.634),vec3(.039,.133,.265),smoothstep(.24,.94,h));
+        vec3 sky=mix(low,high,smoothstep(.056,.56,h));
+        float path=1./(.063+h);
+        vec2 uv=.174*d.xz*path+time*vec2(.00084,-.00035);
+        uv.y*=1.68;
+        vec2 toward=vec2(.012,-.027);
+        float n=column(uv);
+        float bulk=smoothstep(.423,.601,n);
+        float cloud=bulk*smoothstep(.075,.239,h);
+        float shade=column(uv+toward);
+        float thin=1.-smoothstep(.42,.62,shade);
+        float fire=pow(max(0.,1.-r*.69),2.6);
+        vec3 streaks=texture2D(weather,uv*vec2(.8,3.2)+vec2(.02,time*.0007)).bgr;
+        float wisps=smoothstep(.517,.719,streaks.x+.048*streaks.y)*smoothstep(.07,.208,h);
+        sky+=vec3(.92,.532,.398)*wisps*(.081+.19*light);
+        vec3 underside=mix(vec3(.065,.141,.238),vec3(.68,.34,.28),light);
+        underside+=vec3(.67,.414,.328)*thin*(.21+.37*light);
+        underside+=vec3(1.,.536,.217)*max(.0,n-shade)*(.57+fire*2.);
+        underside+=vec3(1.33,.63,.22)*(1.-bulk)*fire*.74;
+        sky=mix(sky,underside,cloud*.916);
+        sky+=vec3(1.,.43,.138)*(.845*exp(-r*6.9)+.44*exp(-r*26.))*(1.-cloud*.76);
+        sky+=vec3(1.,.95,.72)*(1.-smoothstep(.019,.021,r))*(1.-cloud);
         vec3 linear=pow(sky,vec3(2.2));
         if(h<.576){
           vec2 coord=vec2(.5+atan(d.x,-d.z)/6.2831853,h*1.697);
           vec4 b=texture2D(city,coord);
-          linear=mix(linear,b.rgb+vec3(.41,.141,.046)*exp(-r*5.7)+vec3(.018,.021,.031)*(.4+h*2.5),b.a);
+          float haze=exp(-r*4.6);
+          vec3 cityColor=b.rgb+vec3(.396,.093,.035)*haze+vec3(.018,.021,.031)*(.4+h*2.5);
+          cityColor+=vec3(.122,.053,.011)*haze*exp(-h*22.);
+          linear=mix(linear,cityColor,b.a);
         }
         return linear;
       }
@@ -193,7 +214,8 @@ export function createDawn(scene: T.Scene, weather: T.DataTexture) {
           vec3 bounce=normalize(vec3(d.x+wave.x*.08,abs(-d.y+.265*wave.y),d.z+.12*wave.x));
           float glint=exp(-abs(bounce.x-sun.x)*19.)*max(0.,-d.z);
           result=dawn(bounce)*vec3(.465,.56,.657)+vec3(.004,.026,.047);
-          result+=vec3(1.,.37,.067)*glint*(.31+wave.x)*smoothstep(-.74,-.05,d.y);
+          float glitter=smoothstep(.65,.83,texture2D(weather,flows*vec2(.32,2.)).r);
+          result+=vec3(1.,.37,.067)*glint*(.31+wave.x+1.3*glitter)*smoothstep(-.74,-.05,d.y);
           result*=.49+.51*smoothstep(-.48,-.14,d.y);
         }
         gl_FragColor=vec4(result,1.);

@@ -3,6 +3,7 @@ import type { Mission } from './mission'
 import { Tile, streetAtlas } from './boulevard-art'
 import { Geometry, Lights, fire } from './boulevard-mesh'
 import { grain, asphalt } from './boulevard-road'
+import { beams, lacquer, spill } from './boulevard-lighting'
 import { barricade, sedan, rescue } from './boulevard-vehicles'
 
 const metal = 0x455666,
@@ -207,44 +208,13 @@ export function createBoulevard(scene: T.Scene, cover: number[][]) {
   const clock = { value: 0 },
     busPos = { value: 36 },
     flash = { value: 0 }
-  const base = new T.MeshBasicMaterial({ map: texture, vertexColors: true, side: T.DoubleSide })
-  const paint = base.clone()
-  // Small screen-space highlights from the upper floors and passing beacon.
-  paint.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { clock, busPos, flash })
-    shader.vertexShader =
-      'varying vec3 world;\n' +
-      shader.vertexShader.replace(
-        '#include <project_vertex>',
-        '#include <project_vertex>\nworld=(modelMatrix*vec4(position,1.)).xyz;',
-      )
-    shader.fragmentShader =
-      'varying vec3 world; uniform float clock,busPos,flash;\n' +
-      shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `
-      vec3 n=normalize(cross(dFdx(world),dFdy(world)));
-      vec3 delta=cameraPosition-world;
-      vec3 view=normalize(delta);
-      float rim=pow(1.-clamp(dot(view,n),0.,1.),3.);
-      vec3 r=reflect(-view,n);
-      float sky=smoothstep(.08,.85,r.y);
-      float stripe=smoothstep(.87,1.,sin(r.x*10.+.26*world.z));
-      float siren=.14+.86*pow(max(0.,sin(clock*13.*sign(world.x))),4.);
-      vec3 color=mix(vec3(1.,.021,.008),vec3(.019,.14,.87),step(0.,world.x));
-      vec3 deltaBus=world-vec3(0.,3.,busPos);
-      outgoingLight*=vec3(.45,.57,.68)+.16*n.y;
-      outgoingLight+=vec3(.08,.17,.26)*(.36*sky+.49*stripe*rim+.18*rim);
-      outgoingLight+=color*siren*exp(-.46*length(deltaBus))*.67;
-      outgoingLight+=vec3(.51,.26,.09)*exp(-length(delta)*.67)*flash;
-      #include <opaque_fragment>`,
-      )
-  }
   const city = new Geometry(),
     lamps = new Lights(),
     parked = new Geometry(),
     bus = new Geometry(),
     beacon = new Lights()
+  const headlights: number[][] = [],
+    taillights: number[][] = []
   const fires: [number, number, number][] = []
   district(city, lamps, random)
   traffic(city, lamps)
@@ -254,6 +224,12 @@ export function createBoulevard(scene: T.Scene, cover: number[][]) {
       const hot = [1, 4, 7, 12].includes(index)
       const color = [0x6989a7, 0x874e45, 0xe6d67c, 0x738186, 0xbac8cc][index % 5]
       sedan(parked, lamps, x, z, w, h, d, hot ? 0x454850 : color, !hot && index % 3 !== 0)
+      if (!hot && index % 3 !== 0)
+        for (const sign of [-1, 1]) {
+          const lens = x + sign * (w * 0.5 - 0.36)
+          headlights.push([lens, 0.753, z - d * 0.5 - 0.042])
+          taillights.push([lens, 0.747, z + d * 0.5 + 0.021])
+        }
       if (hot) {
         fires.push([x, 0.937, z - 1.51])
         lamps.add(x, 1.51, z - 1.616, 4.927, 0xff4203, 0.81, 4.31)
@@ -262,7 +238,23 @@ export function createBoulevard(scene: T.Scene, cover: number[][]) {
     }
   }
   rescue(bus, beacon)
-  const road = asphalt(cover, noise, random)
+  const flux = spill(fires, headlights, taillights)
+  const base = lacquer(texture, noise, flux, clock, busPos, flash, true)
+  const paint = lacquer(texture, noise, flux, clock, busPos, flash, false)
+  const road = asphalt(cover, noise, random, flux)
+  const poles: number[][] = []
+  for (let z = -74; z <= 86; z += 16) for (const side of [-1, 1]) poles.push([side * 11.02, 7.928, z])
+  const fore = beams(
+    [
+      [-0.941, 0.843, -3.5],
+      [0.941, 0.843, -3.5],
+    ],
+    true,
+    clock,
+    noise,
+  )
+  const stranded = beams(headlights, true, clock, noise)
+  const shafts = beams(poles, false, clock, noise)
   const coach = new T.Group()
   const strobe = beacon.mesh(clock)
   const distress = fire([[0, 1.5, -3.3]], clock, noise)
@@ -275,7 +267,7 @@ export function createBoulevard(scene: T.Scene, cover: number[][]) {
   front.position.set(0, 0.452, -2.195)
   const rear = front.clone()
   rear.position.z = 2.186
-  coach.add(bus.mesh(paint), strobe, distress, front, rear)
+  coach.add(bus.mesh(paint), fore, strobe, distress, front, rear)
   const street = new T.Group()
   const smoke = fire(fires, clock, noise)
   const gloss = lamps.mesh(clock)
@@ -283,7 +275,7 @@ export function createBoulevard(scene: T.Scene, cover: number[][]) {
   const ambient = new T.HemisphereLight(0xc1d9ff, 0x682d25, 1.33)
   const key = new T.DirectionalLight(0xaaaaff, 1.97)
   key.position.set(2, 5, 6)
-  street.add(city.mesh(base), parked.mesh(paint), coach, smoke, gloss, ambient, key)
+  street.add(city.mesh(base), shafts, stranded, parked.mesh(paint), coach, smoke, gloss, ambient, key)
   // Distant haze and low, moving storm clouds follow the camera.
   const sky = new T.Mesh(
     new T.SphereGeometry(165, 24, 12),
@@ -341,6 +333,10 @@ export function createBoulevard(scene: T.Scene, cover: number[][]) {
       street.traverse((o) => {
         if (o instanceof T.Mesh && o !== rear) o.geometry.dispose()
       })
+      fore.material.dispose()
+      shafts.material.dispose()
+      stranded.material.dispose()
+      flux.dispose()
       texture.dispose()
       noise.dispose()
       base.dispose()

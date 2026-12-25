@@ -482,7 +482,7 @@ export function createMall(scene: T.Scene, cover: number[][]) {
         vec3 ray=p-eye;
         float z=length(ray);
         float alignment=dot(normalize(ray),direction);
-        opacity=(state.x*.47+state.y*.32)*smoothstep(.923,.986,alignment)
+        opacity=(.04+(state.x*.64+state.y*.32)*smoothstep(.923,.986,alignment))
           *smoothstep(.33,2.,z)*(1.-smoothstep(3.,13.,z));
         gl_PointSize=clamp(9./z,1.,4.);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -511,6 +511,7 @@ export function createMall(scene: T.Scene, cover: number[][]) {
       bank.y = m.power >= 2 ? Math.min(1, bank.y + dt * 1.4) : 0
       ceilingLight.intensity = 1.3 + (bank.x + bank.y) * 0.26
       door = m.power === 2 && m.eta <= 1.3 ? Math.min(1, door + dt * 0.88) : 0
+      uniforms.door.value = T.MathUtils.smoothstep(door, 0, 1)
       const offset = 0.996 + T.MathUtils.smoothstep(door, 0, 1) * 2.03
       left.position.set(-offset, 0, -43.136)
       right.position.set(offset, 0, -43.136)

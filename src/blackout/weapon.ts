@@ -1,8 +1,17 @@
 import * as THREE from 'three'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { batch, texture } from './weapon-mesh'
+import type { Gun, GunParts } from './mission'
+import { coating, accessories, createReflex, muzzleLength, reflexHeight } from './weapon-parts'
+import { createPistol, createKnife, pistolModel } from './weapon-sidearms'
 
-type WeaponState = {
+export type WeaponState = {
+  parts: GunParts
+  weapon: 'rifle' | 'pistol' | 'knife'
+  slash: number
+  strike: 0 | 1 | 2
+  empty: boolean
+  tint: THREE.Color
+  rim: THREE.Color
   time: number
   dt: number
   aspect: number
@@ -29,17 +38,7 @@ const sand = 0x907c60,
   amber = 0xff9635,
   bone = 0xf3e8ce
 
-function texture(size: number, paint: (ctx: CanvasRenderingContext2D) => void) {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = size
-  paint(canvas.getContext('2d')!)
-  const map = new THREE.CanvasTexture(canvas)
-  map.colorSpace = THREE.SRGBColorSpace
-  map.anisotropy = 4
-  return map
-}
-
-function finish(fabric: boolean, illumination: THREE.IUniform<number>) {
+function finish(fabric: boolean, illumination: THREE.IUniform<number>, rim: THREE.IUniform<THREE.Color>) {
   const map = texture(256, (c) => {
     const pixels = c.createImageData(256, 256)
     for (let i = 0; i < pixels.data.length; i += 4) {
@@ -87,8 +86,9 @@ function finish(fabric: boolean, illumination: THREE.IUniform<number>) {
   if (!fabric)
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.platformLight = illumination
+      shader.uniforms.rimColor = rim
       shader.fragmentShader =
-        'uniform float platformLight;\n' +
+        'uniform float platformLight; uniform vec3 rimColor;\n' +
         shader.fragmentShader.replace(
           '#include <opaque_fragment>',
           `
@@ -98,118 +98,12 @@ function finish(fabric: boolean, illumination: THREE.IUniform<number>) {
       float tube = smoothstep(.71,.94,reflected.y) + .6*smoothstep(.88,.99,abs(reflected.x));
       vec3 hue = mix(vec3(.42,.81,1.),vec3(1.,.58,.29),smoothstep(.25,.9,reflected.x));
       float wear = smoothstep(.84,1.,sampledDiffuseColor.r);
-      outgoingLight += platformLight * (.018 * wear + (.065 * tube + .039 * rim) * hue * (.62 + wear));
+      outgoingLight += platformLight * (.018 * wear + (.065 * tube + .039 * rim) * hue * rimColor * (.62 + wear));
       #include <opaque_fragment>
       `,
         )
     }
   return mat
-}
-
-// Each moving part is batched once. Local units are millimetres, with the
-// origin centred on the eye-side aperture and the bore facing down -Z.
-function batch() {
-  const parts: THREE.BufferGeometry[] = []
-  function piece(
-    geometry: THREE.BufferGeometry,
-    tint: number,
-    x: number,
-    y: number,
-    z: number,
-    rx = 0,
-    ry = 0,
-    rz = 0,
-  ) {
-    const g = geometry.index ? geometry.toNonIndexed() : geometry
-    // Mask polished wear on the actual machined bevel, before placement.
-    const wear = geometry instanceof RoundedBoxGeometry && tint !== black
-    g.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z)
-    const pos = g.getAttribute('position'),
-      n = g.getAttribute('normal'),
-      uv = g.getAttribute('uv')
-    const color = new THREE.Color(tint)
-    const rgb = new Float32Array(pos.count * 3)
-    for (let i = 0; i < pos.count; i++) {
-      const a = Math.abs(n.getX(i)),
-        b = Math.abs(n.getY(i)),
-        d = Math.abs(n.getZ(i))
-      uv.setXY(i, (a > b && a > d ? pos.getZ(i) : pos.getX(i)) / 90, (b > d && b >= a ? pos.getZ(i) : pos.getY(i)) / 90)
-      color.toArray(rgb, i * 3)
-      if (wear && Math.max(a, b, d) < 0.94) {
-        const shine = 0.05 * (0.3 + 0.7 * Math.random())
-        for (let channel = 0; channel < 3; channel++) rgb[i * 3 + channel] += shine
-      }
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(rgb, 3))
-    parts.push(g)
-  }
-  function box(
-    tint: number,
-    x: number,
-    y: number,
-    z: number,
-    width: number,
-    height: number,
-    depth: number,
-    bevel = 0,
-    rx = 0,
-    ry = 0,
-    rz = 0,
-  ) {
-    piece(
-      bevel ? new RoundedBoxGeometry(width, height, depth, 1, bevel) : new THREE.BoxGeometry(width, height, depth),
-      tint,
-      x,
-      y,
-      z,
-      rx,
-      ry,
-      rz,
-    )
-  }
-  function cylinder(
-    tint: number,
-    x: number,
-    y: number,
-    z: number,
-    radius: number,
-    length: number,
-    axis: 'x' | 'y' | 'z' = 'z',
-    sides = 24,
-    end = radius,
-  ) {
-    piece(
-      new THREE.CylinderGeometry(radius, end, length, sides),
-      tint,
-      x,
-      y,
-      z,
-      axis === 'z' ? pi / 2 : 0,
-      0,
-      axis === 'x' ? pi / 2 : 0,
-    )
-  }
-  function bulb(
-    tint: number,
-    x: number,
-    y: number,
-    z: number,
-    width: number,
-    height: number,
-    depth: number,
-    rx = 0,
-    ry = 0,
-    rz = 0,
-  ) {
-    piece(new THREE.SphereGeometry(1, 12, 8).scale(width, height, depth), tint, x, y, z, rx, ry, rz)
-  }
-  function build(parent: THREE.Group, material: THREE.Material) {
-    const mesh = new THREE.Mesh(mergeGeometries(parts), material)
-    parent.add(mesh)
-    parts.length = 0
-    return mesh
-  }
-  return { piece, box, cylinder, bulb, build }
 }
 
 function receiver(parts: ReturnType<typeof batch>) {
@@ -220,9 +114,11 @@ function receiver(parts: ReturnType<typeof batch>) {
   box(oxide, 0, -136, -37, 45, 32, 261, 6)
   box(0x6d5c49, 0, -142, -123, 51, 66, 90, 6, 0.09)
   box(gunmetal, 0, -173, -127, 55, 14, 93, 3, 0.09)
-  box(black, 0, -192, 14, 37, 110, 51, 9, -0.29)
+  box(black, 0, -200, 17, 37, 128, 55, 9, -0.29)
+  box(oxide, 0, -259, 35, 40, 16, 58, 5, -0.23)
   cylinder(oxide, 0, -99, 167, 22, 154)
   box(oxide, 0, -108, 162, 51, 71, 120, 10)
+  box(black, 0, -102, 103, 53, 67, 14, 5)
   box(0x5d574d, 0, -81, 160, 58, 36, 116, 11)
   box(oxide, 0, -80, 95, 71, 18, 21, 4)
   // Hinged release, selector housing and an inset bolt track.
@@ -272,16 +168,57 @@ function receiver(parts: ReturnType<typeof batch>) {
   }
   cylinder(gunmetal, 0, -100, -477, 13, 87)
   cylinder(black, 0, -100, -464, 19, 17)
-  cylinder(0x333739, 0, -100, -563, 24, 128, 'z', 32)
-  cylinder(sand, 0, -100, -502, 25, 15)
-  for (let i = 0; i < 6; i++) cylinder(black, 0, -100, -523 - i * 6, 25, 3)
-  cylinder(oxide, 0, -100, -619, 25, 14)
+  // Extend the shoulder pad and the trigger group into a complete silhouette.
+  box(gunmetal, 0, -95, 271, 52, 60, 121, 9)
+  box(sand, 0, -81, 254, 59, 39, 162, 9)
+  box(oxide, 0, -91, 335, 55, 48, 52, 8)
+  box(black, 0, -129, 364, 51, 158, 33, 8, 0.08)
+  box(0x353a37, 0, -132, 378, 52, 160, 13, 4, 0.08)
+  box(black, 0, -149, 275, 44, 25, 193, 5, 0.445)
+  box(0x66645a, 0, -135, 226, 35, 17, 84, 4, -0.08)
+  box(oxide, 0, -133, 252, 19, 10, 76, 3, 0.11)
+  for (const z of [185, 196, 207]) box(black, 0, -143, z, 48, 7, 5, 1)
+  for (let i = 0; i < 4; i++) box(0x575c5f, 0, -147 - i * 9, 276 + i * 18, 45, 12, 8, 0.8, 0.44)
+  for (let i = 0; i < 13; i++) box(black, 0, -63 - i * 11, 384 - i * 0.85, 50, 5, 5, 1, 0.08)
+  // Side profiles extruded across the frame to form a radiused guard and trigger.
+  const guard = new THREE.Shape()
+  guard.moveTo(-78, -146)
+  guard.lineTo(-69, -146)
+  guard.quadraticCurveTo(-67, -185, -55, -185)
+  guard.lineTo(4, -189)
+  guard.lineTo(4, -199)
+  guard.lineTo(-59, -194)
+  guard.quadraticCurveTo(-76, -193, -78, -146)
+  parts.profile(oxide, guard, 14, 1.5)
+  const trigger = new THREE.Shape()
+  trigger.moveTo(-40, -148)
+  trigger.quadraticCurveTo(-24, -167, -42, -178)
+  trigger.bezierCurveTo(-35, -181, -15, -168, -26, -148)
+  parts.profile(0xc5813c, trigger, 9, 1)
+  for (const side of [-1, 1]) {
+    box(black, side * 29, -83, 269, 4, 17, 108, 2)
+    box(0x46484a, side * 31, -83, 266, 3, 12, 91, 1)
+    for (let i = 0; i < 7; i++) box(i === 4 ? amber : black, side * 33, -83, 239 + i * 10, 1, 8, 5, 0, -0.51)
+    box(black, side * 26, -117, 164, 2, 25, 88, 1)
+    box(0x353738, side * 27, -117, 164, 2, 18, 81, 1)
+    for (let i = 0; i < 6; i++) box(black, side * 29, -117, 133 + i * 12, 2, 11, 5, 0, -0.41)
+    for (const z of [103, 338]) {
+      cylinder(black, side * 27, -95, z, 8, 4, 'x', 16)
+      cylinder(steel, side * 29, -95, z, 5, 1, 'x', 6)
+      cylinder(oxide, side * 30, -95, z, 3, 1, 'x', 6)
+    }
+    cylinder(steel, side * 25, -159, 359, 8, 4, 'x', 16)
+    cylinder(black, side * 27, -159, 359, 5.5, 2, 'x', 16)
+    for (let i = 0; i < 10; i++) box(0x45423e, side * 18.5, -177 - 8 * i, 10 + 2.3 * i, 2, 4, 36, 0.5, -0.42)
+  }
   // Offset light on the left rail.
   box(oxide, -42, -88, -409, 23, 25, 40, 5)
   cylinder(black, -57, -88, -404, 16, 100)
   cylinder(gunmetal, -57, -88, -356, 17, 11)
   cylinder(oxide, -57, -88, -348, 13, 8)
   cylinder(sand, -57, -88, -450, 21, 32)
+  cylinder(0x435768, -57, -88, -468, 17, 5)
+  cylinder(0xdde8f2, -57, -88, -471, 10, 2)
   for (const z of [-429, -436, -459]) cylinder(oxide, -57, -88, z, 22, 4)
 }
 
@@ -395,18 +332,16 @@ function serialPlate(body: THREE.Group) {
   const map = texture(512, (c) => {
     c.fillStyle = '#151b1b'
     c.fillRect(0, 0, 512, 512)
-    c.fillStyle = '#c7cbbe'
-    c.font = 'bold 200px monospace'
-    c.fillText('AR-08', 34, 233, 435)
-    c.font = 'bold 118px monospace'
-    c.fillText('HANEUL    //    0815', 35, 429, 430)
+    c.fillStyle = '#e4e6d5'
+    c.font = 'bold 396px monospace'
+    c.fillText('AR-08', 36, 393, 430)
     c.strokeStyle = '#a1a596'
     c.lineWidth = 5
     c.strokeRect(8, 10, 496, 490)
   })
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(62, 17), new THREE.MeshPhongMaterial({ map }))
   plate.rotation.y = -pi / 2
-  plate.position.set(-28.15, -121, -34)
+  plate.position.set(-28.75, -121, -34)
   body.add(plate)
 }
 
@@ -575,7 +510,7 @@ function markings(parent: THREE.Group) {
   return print
 }
 
-function glass(parent: THREE.Group) {
+function lensGlass(parent: THREE.Group) {
   const lens = texture(512, (c) => {
     const edge = c.createRadialGradient(256, 256, 64, 256, 256, 256)
     edge.addColorStop(0, '#2362890a')
@@ -609,7 +544,10 @@ function glass(parent: THREE.Group) {
   surface.position.z = -6
   surface.renderOrder = 2
   parent.add(surface)
+  return surface
+}
 
+function crosshairs(parent: THREE.Group) {
   const map = texture(512, (c) => {
     c.translate(256, 256)
     for (let i = 0; i < 4; i++) {
@@ -641,7 +579,7 @@ function glass(parent: THREE.Group) {
   reticle.position.z = -121
   reticle.renderOrder = 1
   parent.add(reticle)
-  return { surface, reticle }
+  return reticle
 }
 
 function muzzle(parent: THREE.Group) {
@@ -692,7 +630,7 @@ function smokePuffs(body: THREE.Group) {
     return sprite
   })
   let index = 0
-  return (fire: boolean, time: number, light: number) => {
+  return (fire: boolean, time: number, light: number, muzzleZ = -676) => {
     if (fire) {
       const puff = puffs[index++ % puffs.length]
       puff.visible = true
@@ -704,12 +642,75 @@ function smokePuffs(body: THREE.Group) {
       const t = (time - puff.userData.birth) / 0.48
       puff.visible = t >= 0 && t < 1
       if (!puff.visible) continue
-      puff.position.set(t * 180 * puff.userData.wind, -95 + 175 * t, -676 - 216 * t)
+      puff.position.set(t * 180 * puff.userData.wind, -95 + 175 * t, muzzleZ - 216 * t)
       puff.material.rotation = 1.5 * t + 2 * puff.userData.wind
       puff.material.opacity = 0.45 * (1 - t) * (0.48 + 0.52 * light)
       puff.scale.setScalar(116 + 290 * t)
     }
   }
+}
+
+function rifleModel(rifle: THREE.Group, metal: THREE.Material, preview?: GunParts) {
+  const body = new THREE.Group(),
+    sight = new THREE.Group(),
+    mag = new THREE.Group()
+  rifle.add(body, sight)
+  body.position.y = -22
+  body.add(mag)
+  const parts = batch()
+  receiver(parts)
+  const paint = coating(parts.build(body, metal))
+  serialPlate(body)
+  movingBolt(parts)
+  const bolt = parts.build(body, metal)
+  if (preview?.optic !== 'reflex') {
+    optic(parts)
+    parts.build(sight, metal)
+  }
+  const reflex = createReflex(rifle, metal, 'rifle', preview)
+  magazine(parts)
+  parts.build(mag, metal)
+  const mount = accessories('rifle', body, mag, metal, preview)
+  function equip(parts: GunParts, aim = 0) {
+    mount(parts)
+    paint(parts.finish)
+    sight.visible = parts.optic === 'standard'
+    reflex(parts, aim)
+  }
+  return { body, sight, mag, bolt, equip }
+}
+
+// A workbench model contains the same meshes as the live gun, without the
+// viewmodel rig or unselected parts. Each call owns its materials and maps.
+export function createDisplayWeapon(gun: Gun, parts: GunParts): THREE.Group {
+  const root = new THREE.Group()
+  const metal = finish(false, { value: 1 }, { value: new THREE.Color(0.74, 0.94, 1.18) })
+  const anchor = (name: string, y: number, z: number) => {
+    const pin = new THREE.Object3D()
+    pin.name = name
+    pin.position.set(0, y, z)
+    root.add(pin)
+  }
+  const tip = muzzleLength[gun][parts.muzzle]
+  const dot = parts.optic === 'reflex'
+  if (gun === 'rifle') {
+    const rifle = rifleModel(root, metal, parts)
+    rifle.equip(parts)
+    if (!dot) {
+      markings(rifle.sight)
+      lensGlass(rifle.sight).material.side = THREE.DoubleSide
+    }
+    anchor('optic', dot ? reflexHeight.rifle : 0, -63)
+    anchor('magazine', parts.magazine === 'extended' ? -320 : -283, -133)
+    anchor('muzzle', -122, -(tip + 499) * 0.5)
+  } else {
+    const pistol = pistolModel(root, metal, parts)
+    pistol.equip(parts)
+    anchor('optic', dot ? reflexHeight.pistol : -1, dot ? -44 : -17)
+    anchor('magazine', parts.magazine === 'extended' ? -170 : -147, -10)
+    anchor('muzzle', -23, -(tip + 200) * 0.5)
+  }
+  return root
 }
 
 export function createWeapon() {
@@ -726,24 +727,18 @@ export function createWeapon() {
   bounce.position.set(3, 1, 1)
   const fill = new THREE.HemisphereLight(0xd8e8ff, 0x9e725e, 0.85)
   const illumination = { value: 1 }
+  const rim = { value: new THREE.Color() }
+  const sky = new THREE.Color(0xd6eeff),
+    horizon = new THREE.Color(0xb5e7ff)
+  const warm = new THREE.Color(0xffaf68),
+    ambient = new THREE.Color(0xd8e8ff)
   scene.add(fill, key, edge, bounce)
 
-  const metal = finish(false, illumination),
+  const metal = finish(false, illumination, rim),
     parts = batch()
-  const body = new THREE.Group(),
-    sight = new THREE.Group()
-  rifle.add(body, sight)
-  receiver(parts)
-  parts.build(body, metal)
-  serialPlate(body)
-  movingBolt(parts)
-  const bolt = parts.build(body, metal)
-  optic(parts)
-  parts.build(sight, metal)
-  magazine(parts)
-  const mag = parts.build(body, metal)
+  const { body, sight, mag, bolt, equip } = rifleModel(rifle, metal)
   supportArm(parts)
-  const fabric = finish(true, illumination)
+  const fabric = finish(true, illumination, rim)
   const arm = parts.build(body, fabric)
   const anchor = new THREE.Vector3(-55, -140, -290)
   const rotated = new THREE.Vector3()
@@ -751,12 +746,23 @@ export function createWeapon() {
   parts.build(body, fabric)
   const print = markings(sight)
   const smoke = smokePuffs(body)
-  const { surface, reticle } = glass(sight)
+  const surface = lensGlass(sight),
+    reticle = crosshairs(sight)
   const { flash, light } = muzzle(body)
   parts.cylinder(0xd09247, 0, 0, 0, 5, 40)
   parts.cylinder(0xffcf76, 0, 0, 20, 6, 3)
   parts.cylinder(0xb87a3b, 0, 0, -21, 4, 5)
   const casing = parts.build(body, metal)
+  const pistol = createPistol(scene, metal, fabric)
+  const knife = createKnife(scene, metal, fabric)
+  const fire = muzzle(pistol.root)
+  fire.flash.position.set(0, -24, -238)
+  fire.light.position.set(-66, 74, -180)
+  const haze = new THREE.Group()
+  haze.position.set(0, 29, 119)
+  haze.scale.setScalar(0.53)
+  pistol.root.add(haze)
+  const smokePistol = smokePuffs(haze)
   let walk = 0,
     eject = 1,
     previousKick = 0
@@ -764,6 +770,11 @@ export function createWeapon() {
   function update(s: WeaponState) {
     const lum = s.light ?? 1
     illumination.value = lum
+    rim.value.copy(s.rim)
+    key.color.copy(sky).multiply(s.tint)
+    edge.color.copy(horizon).multiply(s.rim)
+    bounce.color.copy(warm).multiply(s.tint).lerp(s.rim, 0.28)
+    fill.color.copy(ambient).multiply(s.tint)
     key.intensity = 2.15 * lum
     edge.intensity = 3.2 * lum
     bounce.intensity = 1.5 * lum
@@ -779,6 +790,34 @@ export function createWeapon() {
       camera.updateProjectionMatrix()
     }
     walk += s.dt * (9.8 + s.sprint * 4.1) * s.move
+    rifle.visible = s.weapon === 'rifle'
+    pistol.root.visible = s.weapon === 'pistol'
+    knife.root.visible = s.weapon === 'knife'
+    const fired = s.kick > previousKick + 0.02
+    previousKick = s.kick
+    if (pistol.root.visible) {
+      const tip = muzzleLength.pistol[s.parts.muzzle]
+      fire.flash.position.z = -tip - 26
+      haze.position.z = 119 + 212 - tip
+      pistol.update(s, walk, raise, settle, fired)
+      smokePistol(fired, s.time, lum)
+      fire.flash.visible = s.flash > 0.01
+      fire.light.intensity = s.flash * 5
+      if (fire.flash.visible) {
+        fire.flash.scale.setScalar(175 + Math.random() * 90)
+        fire.flash.material.opacity = s.flash
+        fire.flash.material.rotation = Math.random() * 2 * pi
+      }
+      return
+    }
+    if (knife.root.visible) {
+      knife.update(s, walk, raise, settle)
+      return
+    }
+    equip(s.parts, s.aim)
+    const tip = muzzleLength.rifle[s.parts.muzzle]
+    flash.position.z = -tip - 40
+    const dot = s.parts.optic === 'reflex'
     const a = THREE.MathUtils.smoothstep(s.aim, 0, 1)
     const hip = 1 - a
     const phase = (start: number, end: number) => THREE.MathUtils.smoothstep(s.reload, start, end)
@@ -786,8 +825,7 @@ export function createWeapon() {
     const seat = Math.sin(pi * phase(0.52, 0.64))
     const rack = phase(0.69, 0.76) - phase(0.76, 0.8)
     const pulse = s.kick * (1 + 0.32 * s.kick)
-    const fired = s.kick > previousKick + 0.02
-    smoke(fired, s.time, lum)
+    smoke(fired, s.time, lum, -tip - 49)
     const throwArc = Math.sin(pi * s.grenade)
     const stride = s.move * hip
     const drift = Math.sin(walk) * stride
@@ -796,11 +834,10 @@ export function createWeapon() {
     const narrow = Math.min(1, s.aspect / 1.45)
     // Shift the eye relief to keep the reticle clear of the front rail in ADS.
     sight.scale.z = 1 - 0.36 * a
-    body.position.y = -22
-    body.rotation.x = -0.073 * a
+    body.rotation.x = dot ? 0 : -0.073 * a
     const x = (-62 * raise + 130 * hip + 7 * drift - 12 * s.swayX * hip - 25 * lift + 28 * throwArc) * narrow
     const y =
-      (-62 - 52 * (1 - narrow) + 2 * breath - 8 * s.swayY + s.crouch * 4) * hip -
+      (-62 + (dot ? 9 : 0) - 52 * (1 - narrow) + 2 * breath - 8 * s.swayY + s.crouch * 4) * hip -
       6 * Math.cos(2 * walk) * stride -
       66 * lower -
       165 * throwArc +
@@ -809,8 +846,13 @@ export function createWeapon() {
       11 * seat -
       18 * rack -
       245 * raise +
-      9 * settle
-    rifle.position.set(x, y, -351 + 213 * a + 27 * hip * pulse + 34 * lower - 42 * lift - 58 * raise + 8 * settle)
+      9 * settle -
+      (dot ? reflexHeight.rifle * a : 0)
+    rifle.position.set(
+      x,
+      y,
+      -351 + (dot ? 162 : 213) * a + 27 * hip * pulse + 34 * lower - 42 * lift - 58 * raise + 8 * settle,
+    )
     rifle.rotation.set(
       hip * (0.105 + breath * 0.003 - s.swayY * 0.04) +
         pulse * (0.044 + 0.026 * hip) -
@@ -851,9 +893,9 @@ export function createWeapon() {
     reticle.visible = a > 0.35
     reticle.material.opacity = THREE.MathUtils.smoothstep(a, 0.35, 0.95)
 
+    if (raise > 0.9) eject = 1
     if (fired) eject = 0
     eject += s.dt * 4.5
-    previousKick = s.kick
     casing.visible = eject < 1
     if (casing.visible) {
       casing.position.set(28 + 368 * eject, -82 + 302 * eject - 334 * eject * eject, -90 - 120 * eject)

@@ -97,6 +97,44 @@ function effect(name: Sound): Clip {
         .noise(0.344, 0.31, 0.307, 72, 790)
         .metal(0.394, 0.191, 2244)
         .noise(0.407, 0.38, 0.121, 320, 1410, 0.037)
+    case 'pistol':
+      return new Clip(0.7)
+        .noise(0, 0.063, 1.35, 1250, 11100, 0.0001)
+        .noise(0.002, 0.128, 0.84, 243, 2350)
+        .sweep(0.002, 0.142, 0.66, 214, 48)
+        .noise(0.008, 0.23, 0.6, 80, 710)
+        .metal(0.024, 0.27, 1870)
+        .metal(0.064, 0.23, 1180)
+        .noise(0.093, 0.48, 0.18, 380, 2450, 0.004)
+        .metal(0.411, 0.064, 2960)
+        .metal(0.513, 0.034, 2500)
+    case 'mag':
+      return new Clip(0.97)
+        .metal(0, 0.21, 1250)
+        .metal(0.159, 0.24, 850)
+        .noise(0.22, 0.49, 0.13, 182, 1900, 0.062)
+        .metal(0.61, 0.32, 1190)
+        .noise(0.631, 0.18, 0.38, 72, 995)
+    case 'holster':
+      return new Clip(0.22).noise(0, 0.19, 0.16, 250, 2800, 0.033).metal(0.032, 0.115, 840)
+    case 'draw':
+      return new Clip(0.4)
+        .noise(0, 0.27, 0.23, 1900, 8800, 0.041)
+        .metal(0.05, 0.21, 1870)
+        .sweep(0.049, 0.31, 0.09, 3520, 3550, 0.003)
+    case 'swing':
+      return new Clip(0.31)
+        .noise(0, 0.26, 0.32, 180, 2450, 0.098)
+        .noise(0.067, 0.19, 0.21, 1440, 6600, 0.042)
+        .sweep(0.052, 0.14, 0.101, 460, 84, 0.051)
+    case 'stab':
+      return new Clip(0.41).noise(0.025, 0.34, 0.38, 110, 1460, 0.149).noise(0.098, 0.22, 0.21, 1900, 6200, 0.08)
+    case 'cut':
+      return new Clip(0.39)
+        .metal(0, 0.61, 1660)
+        .metal(0.014, 0.21, 2110)
+        .noise(0.002, 0.19, 0.56, 610, 5300)
+        .sweep(0, 0.16, 0.39, 245, 49)
     case 'rifle': {
       // Gas crack, recoil, bolt return, then a case hitting the tiles.
       const shot = new Clip(0.78)
@@ -376,14 +414,14 @@ export class Soundscape {
     if (this.context) void this.context.suspend().catch(() => {})
   }
 
-  play(name: Sound, pan = 0, distance = 0) {
+  play(name: Sound, pan = 0, distance = 0, suppressed = false) {
     const ctx = this.context,
       mix = this.mix
     if (!ctx || !mix || this.muted || ctx.state === 'closed') return
     let clip = this.samples.get(name)
     if (!clip) {
       const data = effect(name).pcm
-      if (name === 'blast' || name === 'laser' || name === 'kill' || name === 'blackout') {
+      if (name === 'blast' || name === 'pistol' || name === 'laser' || name === 'kill' || name === 'blackout') {
         for (let i = 0; i < data.length; i++) data[i] = Math.tanh(data[i])
       }
       clip = ctx.createBuffer(1, data.length, rate)
@@ -398,8 +436,15 @@ export class Soundscape {
     source.buffer = clip
     source.playbackRate.value = 1 + random() * (name === 'step' ? 0.107 : name === 'train' ? 0 : 0.032)
     const level = ctx.createGain()
-    level.gain.value = 1 / Math.sqrt(1 + (distance / 13) ** 2)
-    source.connect(level)
+    level.gain.value = (suppressed ? 0.54 : 1) / Math.sqrt(1 + (distance / 13) ** 2)
+    const filter = suppressed ? ctx.createBiquadFilter() : null
+    if (filter) {
+      filter.type = 'lowpass'
+      filter.frequency.value = name === 'pistol' ? 1530 : 1240
+      filter.Q.value = 0.64
+      source.connect(filter)
+      filter.connect(level)
+    } else source.connect(level)
     const stereo = ctx.createStereoPanner?.()
     if (stereo) {
       stereo.pan.value = Math.max(-1, Math.min(1, pan))
@@ -410,6 +455,7 @@ export class Soundscape {
     spatial.connect(mix.room)
     source.onended = () => {
       source.disconnect()
+      filter?.disconnect()
       level.disconnect()
       stereo?.disconnect()
     }

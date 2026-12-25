@@ -122,6 +122,10 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
       }
     }
   }
+  const start = new T.Vector3(),
+    end = new T.Vector3(),
+    direction = new T.Vector3(),
+    toEye = new T.Vector3()
   function update(m: Mission, dt: number) {
     impacts.update(m, dt)
     shock *= Math.exp(-dt * 8)
@@ -154,18 +158,37 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
       draw(p.color)
     }
     function line(a: Point, b: Point, width: number, color: T.Color) {
-      temp.position.copy(a).lerp(vec(b), 0.5)
-      temp.lookAt(vec(b))
-      temp.scale.set(width, width, vec(a).distanceTo(vec(b)))
+      start.copy(a)
+      end.copy(b)
+      direction.subVectors(end, start)
+      let length = direction.length()
+      if (length < 0.001) return
+      if (color === orange) {
+        // Trim the last part of an incoming laser where it crosses the eye.
+        // Otherwise its near-plane intersection can cover the whole reticle.
+        direction.divideScalar(length)
+        toEye.subVectors(camera.position, start)
+        const closest = clamp(toEye.dot(direction), 0, length)
+        const squared = toEye.addScaledVector(direction, -closest).lengthSq()
+        if (squared < 0.64) {
+          length = closest - Math.sqrt(0.64 - squared)
+          if (length <= 0.001) return
+          end.copy(start).addScaledVector(direction, length)
+        }
+      }
+      temp.position.copy(start).lerp(end, 0.5)
+      temp.lookAt(end)
+      temp.scale.set(width, width, length)
       draw(color)
     }
     for (let i = streaks.length - 1; i >= 0; i--) {
       const s = streaks[i]
-      if ((s.life -= dt) <= 0) {
+      if (s.life <= 0) {
         streaks.splice(i, 1)
         continue
       }
-      line(s.a, s.b, s.enemy ? 0.036 : 0.009, s.enemy ? orange : yellow)
+      line(s.a, s.b, s.enemy ? 0.028 : 0.009, s.enemy ? orange : yellow)
+      s.life -= dt
     }
     if (m.boss?.target) line(m.boss, m.boss.target, 0.02 + m.boss.charge * 0.08, orange)
     for (const e of m.enemies) {
@@ -181,6 +204,7 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
     get shock() {
       return shock
     },
+    blast: flash,
     get muzzle() {
       return muzzle.position
     },
@@ -229,6 +253,37 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
   scene.add(warning)
   const props = createProps(scene, chapter)
   const weapon = createWeapon()
+  const tint = new T.Color(),
+    rim = new T.Color()
+  // View models live in a separate millimetre-scale scene. Approximate the
+  // nearest practicals in world space before shading the glove and receiver.
+  function lightWeapon(m: Mission) {
+    const { x, z } = m.player
+    const side = Math.sin(m.yaw)
+    const pool = 0.5 + 0.5 * Math.cos((Math.PI * z) / 3)
+    if (chapter === 1) {
+      const restored = m.power === 2 || (m.power === 1 && z > 0)
+      tint.setRGB(0.84 + 0.28 * pool, 0.96 + 0.11 * pool, 1.14)
+      if (restored) rim.setRGB(0.62, 1.24, 1.55)
+      else rim.setRGB(1.6 + 0.42 * pool, 0.24 + 0.19 * pool, 0.14 + 0.16 * pool)
+    } else if (chapter === 2) {
+      const shop = 0.5 + 0.5 * Math.sin(z * 0.44 + x * 0.31 + side)
+      tint.setRGB(0.76 + 0.52 * shop, 1.21 - 0.43 * shop, 1.3)
+      rim.setRGB(0.34 + 1.3 * shop, 1.48 - 1.11 * shop, 1.68)
+    } else if (chapter === 3) {
+      const beacon = Math.exp(-Math.hypot(x, z - m.busZ) * 0.155) * Math.cos(m.time * 11)
+      const sign = 0.5 + 0.5 * Math.sin(z * 0.25 - side * 1.55)
+      tint.setRGB(0.82 + 0.34 * sign + 0.53 * beacon, 0.98, 1.27 - 0.66 * beacon)
+      rim.setRGB(0.37 + 1.56 * sign + 0.7 * beacon, 1.17 - 0.65 * sign, 1.78 - 1.29 * sign - 0.34 * beacon)
+    } else {
+      const sun = 0.5 + 0.5 * Math.cos(m.yaw - 0.4)
+      tint.setRGB(1.44 - 0.56 * sun, 1.05, 0.84 + 0.46 * sun)
+      rim.setRGB(0.8 + 1.15 * sun, 1.02, 0.98 - 0.55 * sun)
+    }
+    const energy = Math.min(1, (fx.blast.intensity * 0.08) / (1 + fx.blast.position.distanceTo(camera.position)))
+    tint.r += 1.2 * energy
+    tint.g += 0.3 * energy
+  }
   const weather = chapter === 1 || chapter === 3 ? rain(scene, chapter === 3) : () => {}
   const fx = effects(scene, camera, chapter)
   const drones: Record<'scout' | 'heavy', ReturnType<typeof createDrone>[]> = { scout: [], heavy: [] }
@@ -267,7 +322,7 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
       roll + tremor * Math.cos(now * 94),
       'YXZ',
     )
-    camera.fov = 66 + 5 * m.sprint - 6 * m.aim + 4 * m.slideTime
+    camera.fov = 66 + 5 * m.sprint - (m.weapon === 'pistol' ? 12 : 6) * m.aim + 4 * m.slideTime
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     for (const e of m.events) fx.add(e)
@@ -308,9 +363,17 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
     bombs.count = m.bombs.length
     m.bombs.forEach((b, i) => bombs.setMatrixAt(i, translation.makeTranslation(b.p.x, b.p.y, b.p.z)))
     bombs.instanceMatrix.needsUpdate = true
+    lightWeapon(m)
     weapon.update({
+      weapon: m.weapon,
+      parts: m.parts,
+      slash: m.slash,
+      strike: m.strike,
+      empty: !m.ammo,
+      tint,
+      rim,
       time: now,
-      ready: smooth(intro, 0.71, 1),
+      ready: smooth(intro, 0.71, 1) * m.ready,
       light,
       dt,
       aspect: width / height,
@@ -325,7 +388,16 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
       swayY,
       grenade: m.toss,
     })
-    optics.draw(scene, camera, now, m.aim, m.flash, dark * 0.82)
+    optics.draw(
+      scene,
+      camera,
+      now,
+      m.weapon === 'rifle' && m.parts.optic === 'standard' ? m.aim : 0,
+      m.flash,
+      dark * 0.82,
+      m,
+      fx.blast,
+    )
     renderer.clearDepth()
     renderer.render(weapon.scene, weapon.camera)
   }
@@ -339,7 +411,7 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
       camera.updateMatrixWorld()
       environment?.update(m, dt, camera)
       fx.clear()
-      optics.draw(scene, camera, m.time + t, 0, 0, 0)
+      optics.draw(scene, camera, m.time + t, 0, 0, 0, m)
       return
     }
     const travel = Math.max(t - 1, 0)
@@ -351,7 +423,7 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
     camera.rotation.set(0.035, -0.225 - 0.045 * t, 0, 'YXZ')
     camera.updateProjectionMatrix()
     fx.clear()
-    optics.draw(scene, camera, m.time + t, 0, 0, 0)
+    optics.draw(scene, camera, m.time + t, 0, 0, 0, m)
   }
   function dispose() {
     optics.dispose()

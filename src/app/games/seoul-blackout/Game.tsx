@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
+  ArrowLeftRight,
+  Sword,
+  Swords,
   ArrowRight,
   ChevronLeft,
   ChevronRight,
@@ -16,13 +19,16 @@ import {
   Pause,
   RotateCw,
   Settings2,
+  Wrench,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react'
 import Link from 'next/link'
 import { chapters, order } from '@/blackout/chapters'
-import type { Chapter } from '@/blackout/mission'
+import { defaultLoadout, parseLoadout, type Chapter, type Weapon, type Loadout } from '@/blackout/mission'
+import { Briefing, Controls } from './Briefing'
+import Armory from './Armory'
 import type { createGame, Screen, Settings, Summary } from '@/blackout/game'
 import '@fontsource/anton/latin-400.css'
 import s from './game.module.css'
@@ -38,6 +44,8 @@ const defaults: Settings = {
 const levels = ['recruit', 'standard', 'veteran'] as const
 const quality = ['auto', 'high', 'low'] as const
 const pref = 'sb-settings-v1'
+const armoryKey = 'sb-loadout-v1'
+const guideKey = 'sb-briefing-v1'
 function scoreKey(level: string, chapter: Chapter) {
   return 'sb-best-' + level + (chapter === 1 ? '' : '-' + chapter)
 }
@@ -52,10 +60,16 @@ export default function Game({ cover }: { cover: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const overlay = useRef<HTMLCanvasElement>(null)
   const engine = useRef<ReturnType<typeof createGame> | null>(null)
+  const [weapon, setWeapon] = useState<Weapon>('rifle')
   const [screen, setScreen] = useState<Screen>('menu')
   const [ready, setReady] = useState(false)
   const [settings, setSettings] = useState(defaults)
   const [help, setHelp] = useState(false)
+  const [guide, setGuide] = useState(false)
+  const seenGuide = useRef(false)
+  const [armory, setArmory] = useState(false)
+  const [loadout, setLoadout] = useState(defaultLoadout)
+  const [savedParts, setSavedParts] = useState<'local' | 'session' | null>(null)
   const [full, setFull] = useState(false)
   const [fullscreenAvailable, setFullscreenAvailable] = useState(false)
   const [result, setResult] = useState<Summary>()
@@ -81,6 +95,10 @@ export default function Game({ cover }: { cover: string }) {
         p.sensitivity <= 2
       )
         saved = { ...saved, ...p, chapter: order.includes(p.chapter) ? p.chapter : 1 }
+    } catch {}
+    try {
+      seenGuide.current = localStorage.getItem(guideKey) === '1'
+      setLoadout(parseLoadout(JSON.parse(localStorage.getItem(armoryKey) || 'null')))
     } catch {}
     setSettings(saved)
     setBest(readBest(saved.difficulty, saved.chapter))
@@ -108,6 +126,7 @@ export default function Game({ cover }: { cover: string }) {
             }
           },
           saved.chapter,
+          setWeapon,
         )
         setReady(true)
       })
@@ -142,9 +161,36 @@ export default function Game({ cover }: { cover: string }) {
     } catch {}
   }
   const cycle = (d: number) => update({ difficulty: levels[(levels.indexOf(difficulty) + d + 3) % 3] })
+  function saveParts(parts: Loadout) {
+    setLoadout(parts)
+    setArmory(false)
+    try {
+      localStorage.setItem(armoryKey, JSON.stringify(parts))
+      setSavedParts('local')
+    } catch {
+      setSavedParts('session')
+    }
+  }
+  useEffect(() => {
+    if (!savedParts) return
+    const timeout = window.setTimeout(() => setSavedParts(null), 3400)
+    return () => window.clearTimeout(timeout)
+  }, [savedParts])
   const play = (resume: boolean, next?: Chapter) => {
+    if (screen === 'menu' && !seenGuide.current) {
+      setGuide(true)
+      return
+    }
     if (next) update({ chapter: next })
-    engine.current?.start(next ? { ...settings, chapter: next } : settings, resume)
+    engine.current?.start(next ? { ...settings, chapter: next } : settings, resume, loadout)
+  }
+  function enterMission() {
+    seenGuide.current = true
+    try {
+      localStorage.setItem(guideKey, '1')
+    } catch {}
+    setGuide(false)
+    play(false)
   }
   const toggleFull = async () => {
     try {
@@ -155,19 +201,6 @@ export default function Game({ cover }: { cover: string }) {
     }
   }
   const levelName = { recruit: l('Recruit', '신병'), standard: l('Standard', '보통'), veteran: l('Veteran', '베테랑') }
-  const keys = [
-    ['W A S D', l('Move', '이동')],
-    ['LMB', l('Fire', '사격')],
-    ['RMB', l('Aim', '정밀 조준')],
-    ['R', l('Reload', '재장전')],
-    ['G', l('Grenade', '수류탄')],
-    ['E', l('Interact', '상호작용')],
-    ['Shift', l('Sprint', '달리기')],
-    ['C', l('Crouch / slide', '앉기 / 슬라이딩')],
-    ['Space', l('Jump / skip', '점프 / 건너뛰기')],
-    ['L', l('Flashlight', '손전등')],
-    ['Esc / P', l('Pause', '일시정지')],
-  ]
   const paused = screen === 'paused',
     won = screen === 'won',
     failed = screen === 'lost',
@@ -199,13 +232,16 @@ export default function Game({ cover }: { cover: string }) {
         <button data-action="pause" aria-label={l('Pause', '일시정지')}>
           <Pause />
         </button>
-        <button data-action="fire" aria-label={l('Fire', '사격')}>
-          <Crosshair />
+        <button data-action="swap" aria-label={l('Cycle weapon', '무기 변경')}>
+          <ArrowLeftRight />
         </button>
-        <button data-action="aim" aria-label={l('Aim', '조준')}>
-          <Focus />
+        <button data-action="fire" aria-label={weapon === 'knife' ? l('Slash', '베기') : l('Fire', '사격')}>
+          {weapon === 'knife' ? <Swords /> : <Crosshair />}
         </button>
-        <button data-action="reload" aria-label={l('Reload', '재장전')}>
+        <button data-action="aim" aria-label={weapon === 'knife' ? l('Thrust', '찌르기') : l('Aim', '조준')}>
+          {weapon === 'knife' ? <Sword /> : <Focus />}
+        </button>
+        <button hidden={weapon === 'knife'} data-action="reload" aria-label={l('Reload', '재장전')}>
           <RotateCw />
         </button>
         <button data-action="grenade" aria-label={l('Grenade', '수류탄')}>
@@ -215,7 +251,9 @@ export default function Game({ cover }: { cover: string }) {
           ◈
         </button>
       </div>
-      {!playing && (
+      {guide && <Briefing ko={ko} onStart={enterMission} onBack={() => setGuide(false)} />}
+      {armory && <Armory ko={ko} initial={loadout} onSave={saveParts} onBack={() => setArmory(false)} />}
+      {!playing && !armory && (
         <div
           className={s.menu}
           style={
@@ -261,20 +299,7 @@ export default function Game({ cover }: { cover: string }) {
                     <X />
                   </button>
                 </div>
-                <div className={s.keys}>
-                  {keys.map(([code, action]) => (
-                    <div key={code}>
-                      <kbd>{code}</kbd>
-                      {action}
-                    </div>
-                  ))}
-                </div>
-                <p className={s.mobileInfo}>
-                  {l(
-                    'Drag left to move and right to look. Tap ◈ by a marked object to interact.',
-                    '왼쪽 드래그로 이동하고 오른쪽 드래그로 조준합니다. 목표 근처에서 ◈를 누르세요.',
-                  )}
-                </p>
+                <Controls ko={ko} />
                 <label className={s.row}>
                   {l('Sensitivity', '감도')}
                   <input
@@ -377,7 +402,7 @@ export default function Game({ cover }: { cover: string }) {
                     </button>
                   </div>
                 )}
-                <div className={s.actions}>
+                <div className={s.actions} data-title={screen === 'menu'}>
                   <button className={s.cta} disabled={!ready} onClick={() => play(paused, won ? next : undefined)}>
                     {!ready
                       ? l('Loading…', '불러오는 중…')
@@ -390,6 +415,12 @@ export default function Game({ cover }: { cover: string }) {
                             : l('Start mission', '임무 시작')}{' '}
                     <ArrowRight />
                   </button>
+                  {screen === 'menu' && (
+                    <button className={s.secondary} onClick={() => setArmory(true)}>
+                      <Wrench />
+                      {l('Armory', '무기고')}
+                    </button>
+                  )}
                   {won && next ? (
                     <button className={s.secondary} onClick={() => play(false)}>
                       <RotateCw />
@@ -402,6 +433,14 @@ export default function Game({ cover }: { cover: string }) {
                     </button>
                   )}
                 </div>
+                {screen === 'menu' && savedParts && (
+                  <div role="status" className={s.saved}>
+                    <Check />
+                    {savedParts === 'local'
+                      ? l('Loadout saved', '무기 설정을 저장했습니다')
+                      : l('Equipped for this session', '이번 접속에만 적용됩니다')}
+                  </div>
+                )}
                 {(paused || board) && (
                   <button
                     className={s.return}

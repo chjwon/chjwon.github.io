@@ -8,9 +8,19 @@ const source = await readFile(new URL('../src/blackout/mission.ts', import.meta.
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 })
-const { Mission, controls, distance, point, raycast, magazine, reloadTime, arrivalTime } = await import(
-  'data:text/javascript;base64,' + Buffer.from(outputText).toString('base64')
-)
+const {
+  Mission,
+  controls,
+  distance,
+  point,
+  raycast,
+  magazine,
+  reloadTime,
+  arrivalTime,
+  defaultLoadout,
+  parseLoadout,
+  gunStats,
+} = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'))
 
 beforeEach((t) => {
   let seed = 815
@@ -71,6 +81,21 @@ test('aim settles, a burst kicks the rifle, and manual reload consumes only the 
   assert.equal(m.ammo, magazine)
   assert.equal(m.reserve, reserve - shots)
   assert.equal(countSound(m, 'rack'), 1)
+})
+
+test('a single tap during a sprint fires exactly once as each gun comes up', () => {
+  for (const gun of ['rifle', 'pistol']) {
+    const m = new Mission()
+    advance(m, 0.6, { select: gun })
+    const run = { forward: 1, sprint: true }
+    advance(m, 0.4, run)
+    assert.ok(m.sprint > 0.95)
+    advance(m, dt, { ...run, fire: true, press: true })
+    assert.equal(m.shots, 0)
+    advance(m, 0.4, run)
+    assert.equal(m.shots, 1)
+    assert.ok(m.sprint > 0.95)
+  }
 })
 
 test('emptying the magazine starts exactly one automatic reload', () => {
@@ -442,3 +467,235 @@ test('the mall shutter cannot be bypassed before the fuses and countdown', () =>
   assert.equal(m.status, 'playing')
   assert.ok(m.eta > 17)
 })
+
+function equip(m, select) {
+  advance(m, 0.41, { select })
+  assert.equal(m.weapon, select)
+  assert.equal(m.ready, 1)
+}
+
+test('weapon selection lowers before drawing and does not spend ammo while holstered', () => {
+  const m = new Mission()
+  advance(m, 0.1, { select: 'pistol', fire: true })
+  assert.equal(m.weapon, 'rifle')
+  assert.ok(m.ready < 0.5)
+  assert.equal(m.ammo, 30)
+  assert.equal(m.shots, 0)
+  advance(m, 0.1, { select: 'knife' })
+  assert.equal(m.weapon, 'knife')
+  assert.ok(m.ready < 0.5)
+  advance(m, 0.25, { aim: true, reload: true })
+  assert.equal(m.aim, 0)
+  assert.equal(m.reload, 0)
+  assert.equal(countSound(m, 'draw'), 1)
+})
+
+test('a pistol press fires once even when held, with independent ammunition and a shorter reload', () => {
+  const m = new Mission()
+  m.ammo = 17
+  m.reserve = 66
+  equip(m, 'pistol')
+  assert.deepEqual([m.ammo, m.reserve], [12, 48])
+  advance(m, 0.65, { fire: true, aim: true })
+  assert.equal(m.shots, 1)
+  assert.equal(m.ammo, 11)
+  assert.ok(m.aim > 0.97)
+  advance(m, 0.05)
+  advance(m, 0.2, { fire: true })
+  assert.equal(countSound(m, 'pistol'), 2)
+  advance(m, 1.3, { reload: true })
+  assert.deepEqual([m.ammo, m.reserve], [12, 46])
+  equip(m, 'rifle')
+  assert.deepEqual([m.ammo, m.reserve], [17, 66])
+  equip(m, 'pistol')
+  assert.deepEqual([m.ammo, m.reserve], [12, 46])
+})
+
+test('switching mid-reload never awards a magazine and does not change grenade flight', () => {
+  const m = new Mission()
+  m.ammo = 5
+  advance(m, 0.35, { reload: true })
+  assert.ok(m.reload)
+  equip(m, 'pistol')
+  advance(m, 0.2, { grenade: true })
+  advance(m, 0.12, { select: 'knife' })
+  assert.equal(m.bombs.length, 1)
+  assert.equal(m.weapon, 'pistol')
+  advance(m, 0.75)
+  assert.equal(m.weapon, 'knife')
+  assert.equal(m.bombs.length, 1)
+  equip(m, 'rifle')
+  assert.deepEqual([m.ammo, m.reserve], [5, 150])
+  assert.equal(m.reload, 0)
+})
+
+test('a pistol lens hit downs a scout in one round on veteran', () => {
+  const m = new Mission('veteran')
+  equip(m, 'pistol')
+  const e = m.enemies[0]
+  Object.assign(e, { x: 0, y: m.player.y, z: 26, yaw: 0 })
+  m.tick({ ...controls(), fire: true }, dt)
+  assert.equal(m.frags, 1)
+  assert.equal(m.hits, 1)
+  assert.equal(m.critical, true)
+  assert.equal(m.enemies.includes(e), false)
+})
+
+test('knife contact follows the swing, chains alternate, and missed swings do not inflate firearm accuracy', () => {
+  const m = new Mission()
+  equip(m, 'knife')
+  const e = m.enemies[0]
+  Object.assign(e, { x: 0, y: 1.9, z: 31.3, target: { ...m.player }, charge: 0.01 })
+  advance(m, 0.1, { fire: true })
+  assert.equal(m.strike, 0)
+  assert.equal(m.frags, 0)
+  advance(m, 0.12, { fire: true })
+  assert.equal(m.frags, 1)
+  assert.equal(m.shots, 0)
+  assert.equal(m.hits, 0)
+  assert.equal(countSound(m, 'cut'), 1)
+  advance(m, 0.32, { fire: true })
+  assert.equal(m.strike, 1)
+  advance(m, 0.4)
+  assert.equal(m.frags, 1)
+  assert.equal(m.accuracy, 0)
+  assert.equal(m.events.filter((e) => e.type === 'tracer' && !e.hostile).length, 0)
+})
+
+test('a thrust closes distance while a slash cannot reach a distant or rear target', () => {
+  const m = new Mission()
+  equip(m, 'knife')
+  const [a, b] = m.enemies
+  Object.assign(a, { x: 0, y: 2, z: 29.35, target: { ...m.player }, charge: 0.01, hp: 300 })
+  Object.assign(b, { x: 0, y: 2, z: 34.5, target: { ...m.player }, charge: 0.01 })
+  advance(m, 0.46, { fire: true })
+  assert.equal(a.hp, 300)
+  assert.equal(b.hp, b.maxHp)
+  advance(m, 0.45)
+  Object.assign(a, { x: 0, y: 2, z: 29.35, target: { ...m.player }, charge: 0.01 })
+  advance(m, 0.32, { thrust: true })
+  assert.equal(m.strike, 2)
+  assert.ok(m.player.z < 32 && m.player.z > 31.8)
+  assert.equal(m.enemies.includes(a), false)
+})
+
+test('knife thrust cannot travel or hit a target through a fuse cabinet', () => {
+  const m = new Mission('standard', 2)
+  equip(m, 'knife')
+  m.player = point(-6.8, 1.64, 16)
+  const e = m.enemies[0]
+  Object.assign(e, { x: -6.8, y: 1.72, z: 14, target: { ...m.player }, charge: 0.01 })
+  advance(m, 0.4, { thrust: true })
+  assert.ok(m.player.z >= 15.74)
+  assert.equal(e.hp, e.maxHp)
+  assert.equal(m.events.filter((e) => e.type === 'burst' && e.size === 0.22).length, 1)
+})
+
+test('supply cases restock both guns while the knife is out', () => {
+  const m = new Mission()
+  m.reserve = 0
+  equip(m, 'pistol')
+  m.reserve = 0
+  equip(m, 'knife')
+  m.player = point(6, 1.64, 23)
+  advance(m, 0.04)
+  equip(m, 'pistol')
+  assert.equal(m.reserve, 24)
+  equip(m, 'rifle')
+  assert.equal(m.reserve, 60)
+})
+
+test('loadouts validate each part without importing invalid values or stored stats', () => {
+  const stock = defaultLoadout()
+  for (const raw of [null, false, 'broken', [], { rifle: 7, pistol: [] }]) {
+    assert.deepEqual(parseLoadout(raw), stock)
+  }
+  const parts = parseLoadout({
+    rifle: { optic: 'reflex', muzzle: 'unknown', magazine: 999, finish: 'sand', capacity: 999 },
+    pistol: { optic: true, muzzle: 'brake', magazine: 'quick', finish: 'unknown' },
+  })
+  assert.deepEqual(parts.rifle, { ...stock.rifle, optic: 'reflex', finish: 'sand' })
+  assert.deepEqual(parts.pistol, { ...stock.pistol, muzzle: 'brake', magazine: 'quick' })
+  assert.equal(gunStats('rifle', parts.rifle).capacity, 30)
+  const m = new Mission('standard', 1, parts)
+  parts.rifle.optic = 'standard'
+  assert.equal(m.parts.optic, 'reflex')
+  assert.deepEqual(m.stats, gunStats('rifle', m.parts))
+  equip(m, 'pistol')
+  assert.deepEqual(m.parts, parts.pistol)
+  assert.deepEqual(m.stats, gunStats('pistol', m.parts))
+  equip(m, 'knife')
+  assert.equal(m.capacity, 0)
+  assert.equal(m.parts.optic, 'reflex')
+})
+
+test('extended magazines draw their extra rounds from reserves and preserve partial reload counts', () => {
+  const kit = defaultLoadout()
+  kit.rifle.magazine = kit.pistol.magazine = 'extended'
+  const m = new Mission('standard', 2, kit)
+  assert.deepEqual([m.capacity, m.ammo, m.reserve], [40, 40, 140])
+  m.ammo = 5
+  m.reserve = 8
+  advance(m, 1.82, { reload: true })
+  assert.equal(m.ammo, 5)
+  assert.ok(m.reload > 0)
+  advance(m, 0.33)
+  assert.deepEqual([m.ammo, m.reserve], [13, 0])
+  equip(m, 'pistol')
+  assert.deepEqual([m.capacity, m.ammo, m.reserve], [18, 18, 42])
+  m.ammo = 0
+  advance(m, 1.24)
+  assert.ok(m.reload > 0)
+  advance(m, 0.25)
+  assert.deepEqual([m.ammo, m.reserve], [18, 24])
+  equip(m, 'rifle')
+  assert.deepEqual([m.ammo, m.reserve], [13, 0])
+})
+
+for (const gun of ['rifle', 'pistol']) {
+  function fitted(parts) {
+    const kit = defaultLoadout()
+    Object.assign(kit[gun], parts)
+    const m = new Mission('standard', 1, kit)
+    if (gun === 'pistol') equip(m, gun)
+    return m
+  }
+
+  test(gun + ' workbench stats match shot spread, recoil and flash in combat', () => {
+    Math.random.mock.mockImplementation(() => 0.75)
+    function shot(parts) {
+      const m = fitted(parts)
+      m.tick({ ...controls(), fire: true, forward: 1 }, dt)
+      const { to } = m.events.find((e) => e.type === 'tracer')
+      const angle = Math.atan2(to.x - m.player.x, m.player.z - to.z)
+      return { angle, pitch: m.pitch, kick: m.kick, flash: m.flash }
+    }
+    const stock = shot({})
+    assert.deepEqual(shot({ finish: 'arctic' }), stock)
+    for (const parts of [{ muzzle: 'brake' }, { muzzle: 'suppressor' }, { magazine: 'quick' }]) {
+      const tuned = shot(parts)
+      const stats = gunStats(gun, { ...defaultLoadout()[gun], ...parts })
+      assert.equal(tuned.flash, stats.flash)
+      assert.equal(tuned.pitch, stock.pitch * stats.recoil)
+      assert.equal(tuned.kick, stock.kick * stats.recoil)
+      assert.ok(Math.abs(tuned.angle / stock.angle - stats.spread) < 1e-8)
+    }
+  })
+
+  test(gun + ' ADS speed, reload duration and spread reflect part tradeoffs', () => {
+    const stock = fitted({})
+    const suppressed = fitted({ muzzle: 'suppressor' })
+    const reflex = fitted({ optic: 'reflex' })
+    const quick = fitted({ magazine: 'quick' })
+    for (const m of [stock, suppressed, reflex]) advance(m, 0.08, { aim: true })
+    assert.ok(suppressed.aim < stock.aim && stock.aim < reflex.aim)
+    assert.equal(suppressed.stats.flash, 0.23)
+    assert.ok(quick.stats.spread > stock.stats.spread)
+    for (const m of [stock, quick]) {
+      m.ammo -= 3
+      advance(m, stock.stats.reload * 0.88, { reload: true })
+    }
+    assert.equal(quick.ammo, quick.capacity)
+    assert.equal(stock.ammo, stock.capacity - 3)
+  })
+}

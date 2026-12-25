@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { Tile } from './mall-art'
+import { mallBank } from './station-irradiance'
 
 export type V3 = [number, number, number]
 type Face = 'x' | '-x' | 'z' | '-z' | 'y' | '-y'
@@ -153,6 +154,9 @@ function surfaceMap(cover: number[][], random: () => number) {
 
 const common = `
   uniform sampler2D environmentMap;
+  uniform sampler2D lightMap;
+  uniform float door;
+
   uniform vec3 eye;
   uniform vec3 direction;
   uniform vec4 state; // torch, flash, time, relays
@@ -161,23 +165,44 @@ const common = `
   varying vec3 world;
   vec2 coordinates(vec2 p){return p/vec2(18.,86.)+.5;}
   float mains(float z){return mix(bank.y,bank.x,smoothstep(-3.,3.,z));}
+  vec3 fixture(vec3 p) {
+    vec2 a=vec2(-6.8,15.),b=vec2(6.6,-14.);
+    float da=length(p.xz-a),db=length(p.xz-b);
+    float falloff=exp(-min(da,db)*1.33-abs(.93-p.y)*.72);
+    float on=da<db?bank.x:bank.y;
+    return mix(vec3(1.,.38,.036),vec3(.084,1.,.71),on)*falloff;
+  }
+  vec3 signColor(float row) {
+    if(row<.5)return vec3(.084,.92,.81);
+    if(row<1.5)return vec3(.84,.27,1.);
+    if(row<2.5)return vec3(.24,.59,1.);
+    return vec3(1.,.42,.14);
+  }
+  vec3 shopHue(float z) {
+    // Blend between the adjacent signs at the edge of each bay.
+    float row=mod(z/6.+6.5,4.);
+    return mix(signColor(floor(row)),signColor(mod(floor(row)+1.,4.)),smoothstep(.16,.84,fract(row)));
+  }
   vec3 illumination(vec3 p) {
-    float dz=mod(p.z+3.,6.)-3.;
-    float lattice=mod(p.z+6.,12.)-6.;
-    float side=exp(-abs(8.86-abs(p.x))*.87);
+    vec3 light=texture2D(lightMap,coordinates(p.xz)).rgb;
+    float distanceToShop=abs(8.86-abs(p.x));
+    float side=exp(-distanceToShop*.83);
     float roof=exp(-abs(p.y-3.74)*1.26);
-    float ends=exp(-abs(p.z+43.)*.39);
+    float exit=exp(-abs(p.z+43.)*.45);
     float lower=exp(-abs(p.y)*1.52);
-    vec3 jade=vec3(.026,.89,.69), purple=vec3(.39,.11,.87);
-    float k=.5+.5*sin(p.z*.52+p.x*.25);
-    vec3 color=mix(jade,purple,k);
-    vec3 led=color*(.082+.64*side+.21*roof);
-    float pool=exp(-abs(abs(p.x)-2.43)*.68)*(.58+.42*cos(p.z*1.047));
-    led+=vec3(.18,.64,.74)*pool*(.29+mains(p.z));
-    led+=vec3(.83,.27,.038)*side*lower*exp(-abs(dz)*.31);
-    led+=vec3(.41,.21,.038)*ends;
-    led+=vec3(.3,.19,.05)*roof*exp(-abs(lattice)*.73);
-    return led*.71+vec3(.031,.042,.067)+vec3(.22,.33,.36)*mains(p.z);
+    float dz=mod(p.z,6.)-3.;
+    float arch=1.-smoothstep(2.33,3.,abs(dz));
+    float tube=exp(-abs(abs(p.x)-2.46)*.97);
+    float purple=1.-smoothstep(2.,3.6,abs(mod(p.z,18.)-9.));
+    vec3 jade=vec3(.064,.89,.79),violet=vec3(.56,.16,.94);
+    vec3 ceiling=mix(jade*mains(p.z),violet,purple);
+    vec3 led=ceiling*(.23+roof*1.8)*tube;
+    led+=shopHue(p.z)*side*arch*exp(-abs(p.y-2.53)*1.84)*2.3;
+    led+=vec3(1.,.29,.052)*side*lower*arch;
+    led+=vec3(1.,.62,.23)*exit*(.29+door*1.27)*exp(-abs(p.x)*.36);
+    led+=vec3(.32,.18,.037)*roof*exp(-abs(mod(p.z+6.,12.)-6.)*.94);
+    vec3 field=light*(.98-.56*roof);
+    return led+field+vec3(.032,.054,.097)+vec3(.17,.37,.4)*mains(p.z)+fixture(p)*2.53;
   }
   // Short ray test against furniture height prevents the torch from washing
   // through shutters or lighting the far side of a kiosk in reflections.
@@ -186,9 +211,11 @@ const common = `
     float distanceToLight=length(ray);
     vec3 dir=ray/max(.01,distanceToLight);
     float c=dot(direction,dir);
-    float spot=smoothstep(.906,.959,c)*.19+smoothstep(.952,.988,c)*.52+smoothstep(.992,.999,c)*.37;
-    spot+=.096*exp(-abs(c-.963)*498.);
-    float energy=state.x*spot*max(0.,2.33/(1.+.023*dot(ray,ray))-.061);
+    float spot=smoothstep(.877,.959,c)*.11+smoothstep(.951,.99,c)*.57+smoothstep(.984,.999,c)*.72;
+    spot+=.11*exp(-abs(c-.968)*530.);
+    // Flashlight reflector rings disperse gradually with distance.
+    spot+=.16*exp(-abs(c-.991)*928.)+.35*smoothstep(.995,.999,c);
+    float energy=state.x*spot*max(0.,3.29/(1.+.023*dot(ray,ray))-.061);
     float visibility=1.;
     if(energy>.036){
       for(int i=1;i<9;i++){
@@ -198,14 +225,16 @@ const common = `
       }
     }
     float angle=.22+.78*max(0.,dot(normal,-dir));
-    vec3 light=vec3(.84,.95,1.)*energy*visibility*angle;
+    vec3 light=vec3(.79,.92,1.)*energy*visibility*angle;
     return light+vec3(1.,.49,.19)*state.y*max(0.,6./(1.+dot(ray,ray))-.05);
   }
   vec3 haze(vec3 value){
     vec3 delta=world-cameraPosition;
     float f=exp(-.00091*dot(delta,delta));
     float air=state.x*smoothstep(.91,.991,dot(normalize(delta),direction));
-    return mix(mist,value,f)+vec3(.042,.061,.071)*air*(1.-f);
+    vec3 led=texture2D(lightMap,coordinates(world.xz),1.65).rgb;
+    float undulation=sin(world.x*1.8+world.z*.43+state.z*.31+sin(world.y*2.-state.z*.43));
+    return mix(mist+led*.089,value,f)+vec3(.047,.084,.13)*air*(1.-f)*(1.+.13*undulation);
   }
 `
 
@@ -214,6 +243,8 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
   const uniforms = {
     atlas: { value: art },
     environmentMap: { value: map },
+    lightMap: { value: mallBank(cover) },
+    door: { value: 0 },
     eye: { value: new T.Vector3() },
     direction: { value: new T.Vector3() },
     mist: { value: new T.Color(0x16273a) },
@@ -240,30 +271,43 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
         vec3 diffuse=texture2D(atlas,coord).rgb*ink.rgb;
         vec3 light=illumination(world);
         float occlusion=.27+.73*smoothstep(0.,1.,world.y);
-        float shading=.78+n.y*.16+n.x*.11+n.z*.17;
+        float facing=dot(n,normalize(vec3(8.86*sign(world.x)-world.x,2.83-world.y,.5)));
+        float shading=.46+.22*n.y+.29*max(0.,facing)+.13*n.z;
         vec3 tint=light*shading*occlusion;
         vec3 response=torch(world,n);
         float lit=ink.a;
         if(lit<0.) lit=-lit*mains(world.z);
-        vec3 color=diffuse*(tint+lit)+response*(diffuse+.071);
+        vec3 color=diffuse*(tint+lit*(1.+smoothstep(.38,1.3,lit)*.53))+response*(diffuse+.053);
         float s=smoothstep(7.46,8.89,abs(world.x));
         float roll=exp(-abs(world.y-.23)*4.)*s;
         color+=vec3(.11,.037,.008)*roll;
         color*=1.-.24*s*exp(-abs(world.y-2.42)*2.);
         color*=1.-.46*smoothstep(2.13,3.27,world.y)*exp(-abs(sin(world.z*.37))*6.)*(1.-mains(world.z));
-        // Narrow grazing highlights and a cool specular band on glass trim.
+        // Project the reflected viewing ray back onto the light strips.
+        // Ribbon highlights follow the eye down the edges of the kiosks.
         vec3 viewDir=normalize(cameraPosition-world);
         float f=pow(max(0.,1.-dot(n,viewDir)),3.);
         vec3 reflected=reflect(-viewDir,n);
-        float strip=exp(-abs(reflected.y-.28)*14.);
-        color+=(.032+strip*.091)*light*f;
+        vec3 glint=light*.24;
+        if(reflected.y>.02){
+          vec2 ceiling=world.xz+reflected.xz*(3.34-world.y)/reflected.y;
+          float purple=1.-smoothstep(2.46,3.01,abs(mod(ceiling.y,18.)-9.));
+          vec3 color=mix(vec3(.081,1.,.87)*mains(ceiling.y),vec3(.73,.18,1.),purple);
+          glint+=color*exp(-abs(abs(ceiling.x)-2.46)*5.);
+        }
+        if(abs(reflected.x)>.07) {
+          vec2 hit=world.yz+reflected.yz*(sign(reflected.x)*8.71-world.x)/reflected.x;
+          glint+=shopHue(hit.y)*exp(-abs(hit.x-2.65)*3.26);
+        }
+        color+=glint*(.018+.124*f)*occlusion;
+        color+=fixture(world)*.086+light*.006;
         gl_FragColor=vec4(haze(color),1.);
         #include <colorspace_fragment>
       }`,
   })
   const floor = new Reflector(new T.PlaneGeometry(18, 86), {
-    textureWidth: 576,
-    textureHeight: 324,
+    textureWidth: 672,
+    textureHeight: 378,
     multisample: 0,
     clipBias: 0.002,
     shader: {
@@ -298,12 +342,12 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
           float gap=max(grout.x,grout.y);
           float variance=texture2D(environmentMap,coordinates(floor(tile)*.5)).a;
           vec3 light=illumination(world);
-          vec3 color=vec3(.079,.09,.114)*(light+torch(world,vec3(0.,1.,0.)))*(.73+.34*grit+.28*variance);
+          vec3 color=vec3(.102,.119,.136)*(light+torch(world,vec3(0.,1.,0.)))*(.62+.5*grit+.31*variance);
           float rail=abs(abs(p.x)-4.09);
           if(rail<.044 || abs(rail-.13)<.016)color*=vec3(4.,2.7,1.4);
           color+=vec3(.22,.079,.01)*exp(-abs(9.-abs(p.x))*1.7)*(.52+.48*cos(p.y*1.047));
-          color+=vec3(.039,.19,.16)*exp(-abs(p.x+6.6)*1.8-abs(p.y-15.)*.67);
-          vec2 skew=vec2(grit-.5,weather.b-.5)*(.023-.018*wet)+gap*.014;
+          color+=fixture(world)*.56;
+          vec2 skew=vec2(grit-.5,weather.b-.5)*(.019-.016*wet)+gap*.011;
           vec3 reflection;
           if(live){
             vec2 uv=mirror.xy/mirror.w+skew;
@@ -317,8 +361,13 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
             reflection=illumination(vec3(p.x,3.,p.y))*(bars+.18);
           }
           float grazing=1.-normalize(eye-world).y;
-          float shine=(.135+.44*wet)*(.44+grazing*grazing);
-          vec3 result=color*ao*(1.-.45*wet)+reflection*shine*mix(.16,1.,ao);
+          float shine=(.14+.56*wet)*(.51+grazing*grazing);
+          vec2 strip=p+(p-eye.xz)*3.32/eye.y+skew*11.;
+          float purple=1.-smoothstep(2.54,3.,abs(mod(strip.y,18.)-9.));
+          vec3 spill=mix(vec3(.09,.83,1.)*mains(strip.y),vec3(.61,.23,1.),purple);
+          float rim=exp(-abs(abs(strip.x)-2.46)*3.21);
+          reflection+=spill*rim*.35;
+          vec3 result=color*ao*(1.-.45*wet)+reflection*shine*mix(.13,1.,ao);
           gl_FragColor=vec4(haze(result*(1.-.69*gap)),1.);
           #include <colorspace_fragment>
         }`,
@@ -343,6 +392,7 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
       surface.dispose()
       art.dispose()
       map.dispose()
+      uniforms.lightMap.value.dispose()
     },
   }
 }

@@ -8,10 +8,66 @@ export const offset = (p: Point, v: Point, s: number) => point(p.x + v.x * s, p.
 export function bearing(yaw: number, pitch: number) {
   return point(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch))
 }
+export const weapons = ['rifle', 'pistol', 'knife'] as const
+export type Weapon = (typeof weapons)[number]
+export type Gun = Exclude<Weapon, 'knife'>
+export type GunParts = {
+  optic: 'standard' | 'reflex'
+  muzzle: 'standard' | 'brake' | 'suppressor'
+  magazine: 'standard' | 'extended' | 'quick'
+  finish: 'graphite' | 'sand' | 'arctic'
+}
+export type Loadout = Record<Gun, GunParts>
+export const magazine = 30
+export const reloadTime = 1.74
+export const pistolMagazine = 12
+export const pistolReload = 1.19
+
+// Validate each choice independently so older saved builds can retain their
+// compatible parts. Never import computed stats or ammunition from storage.
+export function parseLoadout(raw: unknown): Loadout {
+  function fields(value: unknown): Record<string, unknown> {
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+  }
+  function parts(value: unknown): GunParts {
+    const p = fields(value)
+    return {
+      optic: p.optic === 'reflex' ? p.optic : 'standard',
+      muzzle: p.muzzle === 'brake' || p.muzzle === 'suppressor' ? p.muzzle : 'standard',
+      magazine: p.magazine === 'extended' || p.magazine === 'quick' ? p.magazine : 'standard',
+      finish: p.finish === 'sand' || p.finish === 'arctic' ? p.finish : 'graphite',
+    }
+  }
+  const saved = fields(raw)
+  return { rifle: parts(saved.rifle), pistol: parts(saved.pistol) }
+}
+export const defaultLoadout = (): Loadout => parseLoadout(null)
+
+// Shared by the workbench and the simulation. Reload is in seconds and
+// capacity is in rounds. Other values multiply the gun's stock behaviour.
+export function gunStats(gun: Gun, parts: GunParts) {
+  const pistol = gun === 'pistol'
+  const extended = parts.magazine === 'extended'
+  const quick = parts.magazine === 'quick'
+  const brake = parts.muzzle === 'brake'
+  const suppressed = parts.muzzle === 'suppressor'
+  return {
+    capacity: (pistol ? pistolMagazine : magazine) + (extended ? (pistol ? 6 : 10) : 0),
+    reload: (pistol ? pistolReload : reloadTime) * (extended ? 1.2 : quick ? 0.75 : 1),
+    recoil: brake ? 0.72 : suppressed ? 0.9 : 1,
+    spread: (brake ? 0.9 : 1) * (quick ? 1.08 : 1),
+    aimSpeed: (parts.optic === 'reflex' ? 1.3 : 1) * (suppressed ? 0.86 : 1),
+    flash: brake ? 1.18 : suppressed ? 0.23 : 1,
+  }
+}
+
 export const controls = () => ({
   right: 0,
   forward: 0,
   fire: false,
+  press: false,
+  thrust: false,
+  select: null as Weapon | null,
   aim: false,
   sprint: false,
   crouch: false,
@@ -26,8 +82,6 @@ export const relays = [point(-6.8, 1.32, 13), point(6.5, 1.32, -16)]
 export const exit = point(8.75, 1.2, -33)
 export const radio = point(-7.55, 1, -35)
 export const supplies = [point(6, 0.6, 23), point(-7, 0.6, -6), point(1, 0.6, -28)]
-export const magazine = 30
-export const reloadTime = 1.74
 export const arrivalTime = 54
 export const maxRange = 84
 export const crates = [
@@ -244,6 +298,13 @@ export type Sound =
   | 'emergency'
   | 'ready'
   | 'rifle'
+  | 'pistol'
+  | 'mag'
+  | 'holster'
+  | 'draw'
+  | 'swing'
+  | 'stab'
+  | 'cut'
   | 'click'
   | 'reload'
   | 'rack'
@@ -331,8 +392,44 @@ export class Mission {
   hp = 100
   pain = 0
   damageYaw = 0
-  ammo = magazine
-  reserve = 150
+  weapon: Weapon = 'rifle'
+  selected: Weapon = 'rifle'
+  ready = 1
+  slash = 0
+  strike: 0 | 1 | 2 = 0
+  private nextSlash: 0 | 1 = 0
+  private lastCut = -1
+  private held = false
+  private buffered = 0
+  private readonly tuning: Record<Gun, ReturnType<typeof gunStats>>
+  private readonly rounds: Record<Gun, number>
+  private readonly spares: Record<Gun, number>
+  get parts() {
+    return this.loadout[this.weapon === 'pistol' ? 'pistol' : 'rifle']
+  }
+  get stats() {
+    return this.tuning[this.weapon === 'pistol' ? 'pistol' : 'rifle']
+  }
+  get capacity() {
+    return this.weapon === 'knife' ? 0 : this.stats.capacity
+  }
+  get ammo() {
+    return this.weapon === 'knife' ? 0 : this.rounds[this.weapon]
+  }
+  set ammo(n: number) {
+    if (this.weapon !== 'knife') this.rounds[this.weapon] = n
+  }
+  get reserve() {
+    return this.weapon === 'knife' ? 0 : this.spares[this.weapon]
+  }
+  set reserve(n: number) {
+    if (this.weapon !== 'knife') this.spares[this.weapon] = n
+  }
+  private restock(magazines: number) {
+    // The same initial allowance and resupply budget apply to all capacities.
+    this.spares.rifle = Math.max(this.spares.rifle, magazines * magazine - this.tuning.rifle.capacity)
+    this.spares.pistol = Math.max(this.spares.pistol, magazines * pistolMagazine - this.tuning.pistol.capacity)
+  }
   grenades = 3
   reload = 0
   toss = 0
@@ -368,7 +465,12 @@ export class Mission {
   constructor(
     readonly difficulty: Difficulty = 'standard',
     readonly chapter: Chapter = 1,
+    readonly loadout: Loadout = defaultLoadout(),
   ) {
+    this.loadout = parseLoadout(loadout)
+    this.tuning = { rifle: gunStats('rifle', this.loadout.rifle), pistol: gunStats('pistol', this.loadout.pistol) }
+    this.rounds = { rifle: this.tuning.rifle.capacity, pistol: this.tuning.pistol.capacity }
+    this.spares = { rifle: 180 - this.rounds.rifle, pistol: 60 - this.rounds.pistol }
     this.config = challenge[difficulty]
     this.area = districts[chapter]
     this.player = { ...this.area.spawn }
@@ -510,7 +612,7 @@ export class Mission {
         this.power++
         this.score += 500
         this.hp = Math.min(100, this.hp + 35)
-        this.reserve = Math.max(this.reserve, 120)
+        this.restock(5)
         this.sound('power')
         if (this.chapter === 2) {
           this.say(this.power === 1 ? 'fuse' : 'gate', 5)
@@ -545,7 +647,7 @@ export class Mission {
         this.power++
         this.score += 500
         this.hp = 100
-        this.reserve = Math.max(this.reserve, 150)
+        this.restock(6)
         this.grenades = Math.max(this.grenades, 3)
         this.wave = 0
         this.nextWave = this.time + 2.2
@@ -724,15 +826,20 @@ export class Mission {
     else this.bridge(dt)
     const { supplies } = this.area
     // An empty platform must never leave the player without a way to finish.
-    if (!this.ammo && !this.reserve && this.collected.size === supplies.length) this.collected.clear()
+    if (
+      this.collected.size === supplies.length &&
+      ((!this.rounds.rifle && !this.spares.rifle) || (!this.rounds.pistol && !this.spares.pistol))
+    )
+      this.collected.clear()
     for (let i = 0; i < supplies.length; i++) {
       if (
         !this.collected.has(i) &&
         distance(this.player, supplies[i]) < 1.95 &&
-        (this.hp < 96 || this.reserve < 121 || this.grenades < 3)
+        (this.hp < 96 || this.spares.rifle < 121 || this.spares.pistol < 36 || this.grenades < 3)
       ) {
         this.hp = Math.min(100, this.hp + 45)
-        this.reserve += 60
+        this.spares.rifle += 60
+        this.spares.pistol += 24
         this.grenades++
         this.collected.add(i)
         this.say('supply', 2.4)
@@ -772,7 +879,7 @@ export class Mission {
           this.score += 250
           this.say('escort')
           this.sound('power')
-          this.reserve = Math.max(this.reserve, 90)
+          this.restock(4)
         }
       }
     } else this.sound(critical ? 'critical' : 'impact', enemy)
@@ -784,11 +891,17 @@ export class Mission {
     return raycast(o, d, this.train, limit, this.walls)
   }
   private shoot() {
-    this.shotTimer = 0.099
+    const sidearm = this.weapon === 'pistol'
+    const stats = this.stats
+    this.shotTimer = sidearm ? 0.19 : 0.099
     this.ammo--
     this.shots++
     const p = this.player
-    const spread = (0.005 + 0.013 * this.kick + 0.009 * this.move) * (1 - 0.91 * this.aim) * (1 - 0.35 * this.crouch)
+    const spread =
+      (sidearm ? 0.003 + 0.015 * this.kick + 0.005 * this.move : 0.005 + 0.013 * this.kick + 0.009 * this.move) *
+      (1 - 0.91 * this.aim) *
+      (1 - 0.35 * this.crouch) *
+      stats.spread
     const d = bearing(this.yaw + (Math.random() - 0.5) * spread, this.pitch + (Math.random() - 0.5) * spread)
     let t = this.trace(p, d)
     let victim: Enemy | undefined
@@ -800,29 +913,81 @@ export class Mission {
       }
     }
     const at = offset(p, d, t)
-    this.sound('rifle')
+    this.sound(sidearm ? 'pistol' : 'rifle')
     if (victim) {
       this.hits++
       const optic = offset(victim, point(Math.sin(victim.yaw), 0, Math.cos(victim.yaw)), victim.radius * 0.71)
       const critical = sphereHit(p, d, optic, victim === this.boss ? 0.85 : victim.radius * 0.38) < Infinity
-      this.hurt(victim, critical ? 95 : 38, critical)
+      this.hurt(victim, sidearm ? (critical ? 145 : 63) : critical ? 95 : 38, critical)
     }
     if (!victim && t < maxRange) {
       const normal = faceNormal(at, this.walls, this.area)
       if (normal) this.events.push({ type: 'mark', at, normal })
     }
     if (t < maxRange) this.events.push({ type: 'burst', at, size: victim ? 0.42 : 0.22 })
-    const barrel = offset(p, d, 0.75)
-    barrel.x += Math.cos(this.yaw) * 0.21 * (1 - this.aim)
-    barrel.z += Math.sin(this.yaw) * 0.21 * (1 - this.aim)
-    barrel.y -= 0.15
+    const barrel = offset(p, d, sidearm ? 0.52 : 0.75)
+    const right = (sidearm ? 0.085 : 0.033) * (1 - this.aim)
+    const down = (sidearm ? 0.087 : 0.081) * (1 - 0.38 * this.aim)
+    barrel.x += Math.cos(this.yaw) * right + Math.sin(this.yaw) * Math.sin(this.pitch) * down
+    barrel.z += Math.sin(this.yaw) * right - Math.cos(this.yaw) * Math.sin(this.pitch) * down
+    barrel.y -= Math.cos(this.pitch) * down
     this.events.push({ type: 'tracer', from: barrel, to: at, hostile: false })
-    this.flash = 1
-    this.kick = Math.min(1, this.kick + 0.6)
-    const climb = 0.012 * (1 - 0.47 * this.aim) * (1 - 0.24 * this.crouch)
+    this.flash = stats.flash
+    this.kick = Math.min(1, this.kick + (sidearm ? 0.95 : 0.6) * stats.recoil)
+    const climb = (sidearm ? 0.032 : 0.012) * (1 - 0.47 * this.aim) * (1 - 0.24 * this.crouch) * stats.recoil
     this.pitch = clamp(this.pitch + climb, -1.45, 1.45)
-    this.steady += climb * 0.72
-    this.yaw += (Math.random() - 0.5) * 0.008
+    this.steady += climb * (sidearm ? 0.86 : 0.72)
+    this.yaw += (Math.random() - 0.5) * 0.008 * stats.recoil
+  }
+
+  // Resolve contact once, when the blade crosses the reticle. A slash sweeps
+  // a wide arc, while the longer thrust must be lined up more precisely.
+  private cut() {
+    const p = this.player,
+      d = bearing(this.yaw, this.pitch)
+    const stab = this.strike === 2,
+      reach = stab ? 2.55 : 2.05
+    let closest = Infinity
+    let target: Enemy | undefined
+    for (const e of this.targets) {
+      const r = distance(p, e)
+      if (r - e.radius > reach || !this.canSee(p, e)) continue
+      const dot = (e.x - p.x) * d.x + (e.y - p.y) * d.y + (e.z - p.z) * d.z
+      if (dot <= 0 || dot < (r - e.radius * 0.22) * (stab ? 0.94 : 0.72)) continue
+      const rank = r - e.radius + 2 * (r - dot)
+      if (rank < closest) {
+        closest = rank
+        target = e
+      }
+    }
+    if (target) {
+      const at = offset(target, d, -target.radius)
+      this.events.push({ type: 'burst', at, size: 0.42 })
+      this.sound('cut', at)
+      this.hurt(target, stab ? 330 : 155, false)
+      this.kick = 0.54
+    } else {
+      const hit = this.trace(p, d, reach)
+      if (hit < reach) {
+        const at = offset(p, d, hit)
+        this.events.push({ type: 'burst', at, size: 0.22 })
+        this.sound('cut', at)
+        this.kick = 0.28
+      }
+    }
+  }
+  private equip(dt: number) {
+    if (this.weapon !== this.selected) {
+      if (this.ready === 1) this.sound('holster')
+      this.ready = Math.max(0, this.ready - dt / 0.136)
+      this.reload = 0
+      this.buffered = 0
+      if (!this.ready) {
+        this.weapon = this.selected
+        this.kick = this.shotTimer = this.flash = this.aim = 0
+        this.sound(this.weapon === 'knife' ? 'draw' : 'rack')
+      }
+    } else this.ready = Math.min(1, this.ready + dt / 0.205)
   }
   private weapons(i: Controls, dt: number) {
     const returnAngle = this.steady * (1 - Math.exp(-dt * 8))
@@ -830,14 +995,27 @@ export class Mission {
     this.steady -= returnAngle
     this.shotTimer = Math.max(0, this.shotTimer - dt)
     this.kick *= Math.exp(-dt * 13)
-    this.flash = Math.max(0, this.flash - 20 * dt)
+    this.flash = Math.max(0, this.flash - 20 * dt * this.stats.flash)
     this.hit = Math.max(0, this.hit - dt * 5)
-    if (this.reload > 0) {
+    const trigger = i.press || (i.fire && !this.held)
+    this.held = i.fire
+    const blade = this.weapon === 'knife'
+    const pistol = this.weapon === 'pistol'
+    this.buffered = Math.max(0, this.buffered - dt)
+    if (trigger && !this.reload && !this.toss) this.buffered = 0.15
+    if (this.slash > 0) {
+      const prev = this.slash
+      this.slash += dt / (this.strike === 2 ? 0.67 : 0.408)
+      if (prev < 0.36 && this.slash >= 0.36) this.cut()
+      if (this.slash >= 1) this.slash = 0
+    } else if (!this.toss && (this.weapon !== this.selected || this.ready < 1)) {
+      this.equip(dt)
+    } else if (this.reload > 0) {
       const prev = this.reload
-      this.reload += dt / reloadTime
+      this.reload += dt / this.stats.reload
       if (this.reload >= 0.72 && prev < 0.72) this.sound('rack')
       if (this.reload >= 1) {
-        const count = Math.min(this.reserve, magazine - this.ammo)
+        const count = Math.min(this.reserve, this.capacity - this.ammo)
         this.ammo += count
         this.reserve -= count
         this.reload = 0
@@ -854,10 +1032,20 @@ export class Mission {
       this.grenades--
       this.toss = 0.001
       this.sound('toss')
-    } else if ((i.reload || (!this.ammo && this.shotTimer === 0)) && this.ammo < magazine && this.reserve) {
+    } else if (blade) {
+      if (i.fire || this.buffered || i.thrust) {
+        this.slash = 0.001
+        this.strike = i.thrust ? 2 : this.time - this.lastCut < 0.89 ? this.nextSlash : 0
+        this.lastCut = this.time
+        this.nextSlash = this.strike === 0 ? 1 : 0
+        this.sound(i.thrust ? 'stab' : 'swing')
+        this.buffered = 0
+      }
+    } else if ((i.reload || (!this.ammo && this.shotTimer === 0)) && this.ammo < this.capacity && this.reserve) {
       this.reload = 0.001
-      this.sound('reload')
-    } else if (i.fire && this.shotTimer === 0 && this.sprint < 0.35) {
+      this.sound(pistol ? 'mag' : 'reload')
+    } else if ((this.buffered > 0 || (!pistol && i.fire)) && this.shotTimer === 0 && this.sprint < 0.35) {
+      this.buffered = 0
       if (this.ammo) this.shoot()
       else {
         this.sound('click')
@@ -998,8 +1186,17 @@ export class Mission {
       this.sound('toss')
     }
     this.slideTime = i.crouch && i.forward > 0 ? Math.max(0, this.slideTime - dt) : 0
-    const sprint = i.sprint && !i.fire && !i.aim && i.forward > 0 && !i.crouch
-    this.aim = ease(this.aim, i.aim && !this.reload && !this.toss ? 1 : 0, 19, dt)
+    if (i.select) this.selected = i.select
+    const blade = this.weapon === 'knife'
+    // A short tap must lower the weapon out of sprint until its queued shot can fire.
+    const sprint =
+      !this.slash && !i.thrust && i.sprint && !i.fire && !this.buffered && !i.aim && i.forward > 0 && !i.crouch
+    this.aim = ease(
+      this.aim,
+      i.aim && !blade && this.ready === 1 && this.weapon === this.selected && !this.reload && !this.toss ? 1 : 0,
+      19 * this.stats.aimSpeed,
+      dt,
+    )
     this.sprint = ease(this.sprint, sprint ? 1 : 0, 12, dt)
     this.crouch = ease(this.crouch, i.crouch ? 1 : 0, 15, dt)
     const len = Math.hypot(i.forward, i.right),
@@ -1009,7 +1206,12 @@ export class Mission {
       this.slideTime > 0
         ? 2.2 + this.slideTime * 11
         : (sprint ? 7.3 : 4.45) * (1 - 0.42 * this.aim) * (1 - 0.52 * this.crouch)
-    const scale = (dt * speed) / Math.max(1, len)
+    const scale = (dt * speed * (blade ? 1.13 : 1)) / Math.max(1, len)
+    // Use the same swept movement constraints as walking so a lunge stops at cover.
+    const lunge =
+      this.strike === 2 && this.slash > 0 && this.slash < 0.36 && !this.height
+        ? dt * 7 * Math.sin((Math.PI * this.slash) / 0.36)
+        : 0
     if (i.jump && this.height === 0 && !i.crouch) this.velocity = 4.4
     this.velocity -= dt * 13.6
     this.height = Math.max(0, this.height + this.velocity * dt)
@@ -1023,8 +1225,8 @@ export class Mission {
       s = Math.sin(this.yaw)
     slide(
       this.player,
-      (c * i.right + s * i.forward) * scale,
-      (s * i.right - c * i.forward) * scale,
+      (c * i.right + s * i.forward) * scale + s * lunge,
+      (s * i.right - c * i.forward) * scale - c * lunge,
       0.33,
       this.height,
       this.playerCover,
@@ -1045,6 +1247,7 @@ export class Mission {
         this.sound('lost')
       }
     }
-    i.light = i.interact = i.jump = i.grenade = i.reload = false
+    i.select = null
+    i.press = i.thrust = i.light = i.interact = i.jump = i.grenade = i.reload = false
   }
 }

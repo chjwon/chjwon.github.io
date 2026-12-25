@@ -1,6 +1,6 @@
 import { Vector3, type PerspectiveCamera } from 'three'
 import { chapters } from './chapters'
-import { clamp, distance, radio, type Chapter, type Mission, type Notice, type Point } from './mission'
+import { clamp, distance, radio, weapons, type Chapter, type Mission, type Notice, type Point } from './mission'
 
 const messages: Record<Notice, [string, string]> = {
   mall: ['Shine the light into a drone lens to stun it.', '드론 렌즈에 손전등을 비추면 잠시 멈춥니다.'],
@@ -45,6 +45,13 @@ const white = '#f3fcff',
 const v = new Vector3()
 export function createHud(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d')!
+  // Silhouettes in 40 x 16 logical units. Keep weapon bindings visible
+  // without covering the playfield with a persistent selection wheel.
+  const icons = [
+    new Path2D('M0 6H8V4H14V1H21V4H30V6H39V8H28V9H19L22 14H17L14 10H12L10 15H7L8 9H5L0 12Z'),
+    new Path2D('M8 2H32V6H23V10H17L15 15H9L12 6H8Z M18 6L17 9H22V6Z'),
+    new Path2D('M1 7H13V4H15V7H39L32 11H15V14H13V11H1Z'),
+  ]
   let w = 0,
     h = 0,
     scale = 1
@@ -271,7 +278,8 @@ export function createHud(canvas: HTMLCanvasElement) {
       }
     } else if (chapter === 3 ? m.busGap > 2.5 : distance(destination, m.player) > 2.55)
       marker(destination, symbol, gold)
-    if (!m.reserve && m.ammo < 10) {
+    const knife = m.weapon === 'knife'
+    if (!knife && !m.reserve && m.ammo < 10) {
       const stock = supplies
         .filter((p, j) => !m.collected.has(j))
         .sort((a, b) => distance(a, m.player) - distance(b, m.player))
@@ -309,11 +317,18 @@ export function createHud(canvas: HTMLCanvasElement) {
     }
     ctx.save()
     ctx.translate(x, y)
-    const gap = 6 + 9 * m.kick + 5 * m.move
+    const gap = (knife ? 4 : 6) + 9 * m.kick + 5 * m.move
     for (let j = 0; j < 4; j++) {
       ctx.rotate(Math.PI / 2)
       ctx.globalAlpha = clamp(1 - m.aim * 1.5)
-      line(0, gap, 0, gap + 7, white, 1.65)
+      if (!knife) line(0, gap, 0, gap + 7, white, 1.65)
+      else if (m.slash > 0) {
+        ctx.beginPath()
+        ctx.arc(0, 0, 14, 0, Math.PI * 0.47 * m.slash)
+        ctx.strokeStyle = gold
+        ctx.lineWidth = 1.5
+        ctx.stroke()
+      }
       if (m.hit > 0) {
         ctx.globalAlpha = clamp(m.hit * 3)
         line(6, 6, 12, 12, m.critical ? gold : white, 2.4)
@@ -360,9 +375,9 @@ export function createHud(canvas: HTMLCanvasElement) {
                         ? lang('Eliminate all drones', '드론을 모두 제거하세요')
                         : m.reload
                           ? lang('RELOADING', '재장전 중')
-                          : m.ammo === 0 && !m.reserve
+                          : !knife && m.ammo === 0 && !m.reserve
                             ? lang('Find a supply case', '보급 상자를 찾으세요')
-                            : m.ammo <= 8 && !touch && m.reserve
+                            : !knife && m.ammo <= m.capacity * 0.27 && !touch && m.reserve
                               ? lang('[ R ]   Reload', '[ R ]   재장전')
                               : ''
     if (prompt) {
@@ -387,17 +402,56 @@ export function createHud(canvas: HTMLCanvasElement) {
         'left',
         'mono',
       )
-    text(String(m.ammo).padStart(2, '0'), w - margin - 58, bottom - 28, 40, m.ammo < 8 ? gold : white, 'right', 'title')
-    text('/ ' + m.reserve, w - margin, bottom - 25, 16, white, 'right', 'mono')
-    text('AR–08    AUTO    /    G × ' + m.grenades, w - margin, bottom, 12, white, 'right', 'mono')
+    const right = w - margin
+    const label =
+      m.weapon === 'rifle'
+        ? 'AR–08   AUTO'
+        : m.weapon === 'pistol'
+          ? 'SP–12   SEMI'
+          : 'K–03   ' + lang('BLADE', '전술 칼')
+    if (!small && !touch) {
+      ctx.save()
+      ctx.translate(right - 193, bottom - 91)
+      for (const [index, weapon] of weapons.entries()) {
+        const active = m.selected === weapon
+        ctx.globalAlpha = active ? 0.94 : 0.62
+        rect(0, 0, 61, 26, '#031016c2')
+        rect(0, 25, 61, active ? 2 : 1, active ? gold : dim)
+        text(String(index + 1), 7, 13, 11, active ? gold : white, 'left', 'mono')
+        ctx.translate(17, 4)
+        ctx.fillStyle = active ? gold : white
+        ctx.fill(icons[index], 'evenodd')
+        ctx.translate(49, -4)
+      }
+      ctx.restore()
+    }
+    if (knife) {
+      text(lang('KNIFE', '전술 칼'), right, bottom - 29, ko ? 23 : 31, white, 'right', ko ? 'sans' : 'title')
+    } else {
+      text(
+        String(m.ammo).padStart(2, '0'),
+        right - 58,
+        bottom - 28,
+        40,
+        m.ammo <= m.capacity * 0.27 ? gold : white,
+        'right',
+        'title',
+      )
+      text('/ ' + m.reserve, right, bottom - 25, 16, white, 'right', 'mono')
+    }
+    text(label + '    /    G × ' + m.grenades, right, bottom, 12, white, 'right', 'mono')
     const hint = drag
-      ? lang('Drag to look  ·  F to fire  ·  Esc to pause', '드래그로 조준  ·  F 사격  ·  Esc 일시정지')
-      : m.time < 9 && !touch
-        ? lang(
-            'WASD   Move      RMB   Aim      G   Grenade      ESC   Pause',
-            'WASD 이동    우클릭 조준    G 수류탄    ESC 일시정지',
-          )
-        : ''
+      ? knife
+        ? lang('Drag to look  ·  F to slash  ·  RMB to thrust', '드래그로 시점 이동  ·  F 베기  ·  우클릭 찌르기')
+        : lang('Drag to look  ·  Click or press F to fire', '드래그로 시점 이동  ·  좌클릭 또는 F 사격')
+      : knife && !touch
+        ? lang('LMB   Slash      RMB   Thrust      Q   Switch', '좌클릭 베기    우클릭 찌르기    Q 무기 변경')
+        : m.time < 9 && !touch
+          ? lang(
+              'WASD  Move     LMB / F  Fire     RMB  Aim     1 / 2 / 3  Weapons',
+              'WASD 이동    좌클릭 / F 사격    우클릭 조준    1 / 2 / 3 무기 변경',
+            )
+          : ''
     if ((!small || drag) && hint) text(hint, x, small ? bottom - 61 : bottom - 3, 12, dim, 'center')
     if (m.noticeTime > 0 && m.aim < 0.6 && !near) {
       ctx.globalAlpha = clamp(m.noticeTime * 3)

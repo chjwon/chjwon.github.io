@@ -2,6 +2,7 @@ import * as T from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import { artwork, canvas, sequence } from './bridge-mesh'
 import type { Mission } from './mission'
+import { visibility, type SunUniforms } from './bridge-sun'
 
 function markings(cover: number[][]) {
   const w = 1024,
@@ -68,17 +69,6 @@ function markings(cover: number[][]) {
       c.stroke()
       c.restore()
     }
-    // Cast long lattice shadows across the wet asphalt.
-    for (let z = -90; z < 50; z += 6) {
-      const x = side * 10.7
-      const height = 2.1 + 16.5 * Math.max(0, 1 - (((z + 48) % 96) - 48) ** 2 / 2304)
-      c.strokeStyle = 'rgba(3,13,26,.22)'
-      c.lineWidth = 0.42
-      c.beginPath()
-      c.moveTo(x, z)
-      c.lineTo(x - height * 1.89, z + height * 4.47)
-      c.stroke()
-    }
   }
   for (let i = 0; i < 28000; i++) {
     c.fillStyle = rand() > 0.56 ? '#2426306b' : '#86869347'
@@ -91,14 +81,7 @@ function markings(cover: number[][]) {
     c.fillRect(-10, z + 0.06, 20, 0.024)
   }
   const obstacles = [...cover, [-7, 15, 1.14, 1.85, 0.82], [7, -8, 1.14, 1.85, 0.82]]
-  for (const [x, z, width, height, depth] of obstacles) {
-    c.fillStyle = 'rgba(4,9,19,.46)'
-    c.beginPath()
-    c.moveTo(x - width * 0.5, z - depth * 0.51)
-    c.lineTo(x + width * 0.5, z - depth * 0.51)
-    c.lineTo(x + width * 0.5 - height * 1.885, z + height * 4.48)
-    c.lineTo(x - width * 0.5 - height * 1.885, z + height * 4.48)
-    c.fill()
+  for (const [x, z, width, , depth] of obstacles) {
     c.fillStyle = 'rgba(3,6,10,.093)'
     for (let j = 1; j <= 14; j++) {
       const d = (j / 14) ** 2 * 1.13
@@ -110,7 +93,7 @@ function markings(cover: number[][]) {
 
 // Planar colour is distorted by high-frequency aggregate and stretched wet
 // patches. The low quality mode skips the second scene render.
-export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture) {
+export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture, sky: SunUniforms) {
   const paint = markings(cover)
   const floor = new Reflector(new T.PlaneGeometry(21, 104), {
     textureWidth: 544,
@@ -140,7 +123,9 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture) 
           projected=textureMatrix*vec4(position,1.);
           gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
         }`,
-      fragmentShader: `
+      fragmentShader:
+        visibility +
+        `
         varying vec4 projected;
         varying vec3 world;
         varying vec2 coords;
@@ -153,7 +138,8 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture) 
           vec3 ray=normalize(world-cameraPosition);
           vec3 n=texture2D(weather,p*.187).rgb;
           vec3 g=texture2D(weather,p*1.4).rgb;
-          float wet=smoothstep(.39,.63,n.b*.8+g.b*.2);
+          float wet=smoothstep(.417,.657,n.b*.75+g.b*.25);
+          float sun=sunlight(world+vec3(0.,.019,0.));
           float grit=.65*n.r+g.r*.35;
           vec2 warp=(n.rg-.5)*vec2(.016,.053)+(g.rg-.5)*.014;
           warp*=1.-.79*wet;
@@ -170,16 +156,32 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture) 
           vec3 tar=texture2D(paint,coords).rgb;
           float clean=smoothstep(.063,.54,tar.r);
           tar*=vec3(.66,.87,1.)*(.36+grit*.96)*(.91-n.b*.25);
+          // Direct, low-angle sunlight is cut by actual silhouettes of
+          // the truss, cables, roadside barricades and guard rails.
+          tar*=mix(vec3(.4,.62,.83),vec3(1.09,.87,.75),sun);
           vec2 lamp=vec2(abs(p.x)-7.4,mod(p.y+6.,12.)-6.);
           tar+=vec3(.167,.069,.014)*exp(-dot(lamp,lamp)*.117)*(.3+grit);
           vec3 color=tar+reflection*(.58+ray.y*.46)*(.24+.54*wet+.15*n.r)*(1.-clean*.61);
+          vec3 normal=normalize(vec3(warp.x*2.,1.,warp.y*3.));
+          vec3 reflected=reflect(ray,normal);
+          vec3 divergence=reflected-sunRay;
+          float rough=mix(1.,.46,wet);
+          float lobe=dot(divergence*vec3(387.,51.,398.),divergence);
+          float fire=1./(1.+lobe/(rough*rough));
+          vec3 direct=vec3(1.,.411,.132)*sun;
+          color+=direct*(fire*fire*3.1+fire*.36)*(.14+.58*wet+.49*grit);
+          vec3 pole=normalize(vec3(-lamp.x*sign(p.x),7.48,-lamp.y));
+          color+=vec3(.81,.44,.13)*pow(max(.0,dot(pole,reflected)),91.)*(.29+.67*wet);
           if(power<1.)color+=vec3(.021,.316,.48)*exp(-length(p-vec2(-7.,15.))*1.29);
           if(power<2.)color+=vec3(.021,.316,.48)*exp(-length(p-vec2(7.,-8.))*1.29);
           float under=exp(-.115*dot(p-boss.xz,p-boss.xz));
-          color*=1.-.61*under;
+          vec2 projectedBoss=p-boss.xz+sunRay.xz*(boss.y/sunRay.y);
+          float shade=exp(-dot(projectedBoss*vec2(.31,.11),projectedBoss*vec2(.31,.11)));
+          color*=(1.-.66*shade*sun)*(1.-.49*under);
           color+=vec3(.21,.043,.012)*under*.33;
           color+=muzzle*vec3(.37,.166,.075)*exp(-length(p-cameraPosition.xz)*.73);
           color*=.5+.5*smoothstep(0.,1.3,10.3-abs(p.x));
+          color=mix(color,vec3(.25,.145,.11),1.-exp(-.000071*dot(world-cameraPosition,world-cameraPosition)));
           gl_FragColor=vec4(color,1.);
           #include <colorspace_fragment>
         }`,
@@ -187,6 +189,7 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture) 
   })
   floor.getRenderTarget().texture.type = T.UnsignedByteType
   const uniforms = (floor.material as T.ShaderMaterial).uniforms
+  Object.assign(uniforms, sky)
   uniforms.weather.value = weather
   uniforms.paint.value = paint
   const reflect = floor.onBeforeRender
@@ -196,7 +199,8 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture) 
     update(m: Mission) {
       uniforms.power.value = m.power
       uniforms.muzzle.value = m.flash
-      if (m.boss) uniforms.boss.value.copy(m.boss)
+      const carrier = m.boss ?? m.wreck?.body
+      if (carrier) uniforms.boss.value.copy(carrier)
       else uniforms.boss.value.set(300, 0, 300)
     },
     setReflections(enabled: boolean) {

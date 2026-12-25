@@ -58,14 +58,17 @@ export class Batch {
     frame.compose(origin.set(x, y, z), rotation, unit)
     this.emit(g, paint)
   }
-  mesh<M extends T.Material>(material: M) {
+  geometry() {
     const g = new T.BufferGeometry()
     g.setIndex(this.index)
     g.setAttribute('position', new T.Float32BufferAttribute(this.pos, 3))
     g.setAttribute('normal', new T.Float32BufferAttribute(this.normals, 3))
     g.setAttribute('color', new T.Float32BufferAttribute(this.colors, 3))
     g.setAttribute('uv', new T.Float32BufferAttribute(this.tex, 2))
-    return new T.Mesh(g, material)
+    return g
+  }
+  mesh<M extends T.Material>(material: M) {
+    return new T.Mesh(this.geometry(), material)
   }
 }
 

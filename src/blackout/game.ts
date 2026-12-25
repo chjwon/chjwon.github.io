@@ -1,7 +1,17 @@
 import { WebGLRenderer } from 'three'
 import { createWorld } from './world'
 import { createHud } from './hud'
-import { clamp, controls, distance, Mission, type Chapter, type Difficulty } from './mission'
+import {
+  clamp,
+  controls,
+  distance,
+  Mission,
+  weapons,
+  type Loadout,
+  type Weapon,
+  type Chapter,
+  type Difficulty,
+} from './mission'
 import { Soundscape } from './audio'
 
 export type Settings = {
@@ -22,6 +32,7 @@ export function createGame(
   overlay: HTMLCanvasElement,
   change: (screen: Screen, result?: Summary) => void,
   initialChapter: Chapter = 1,
+  onWeapon?: (weapon: Weapon) => void,
 ) {
   // The canvas keeps its WebGL context and pixel unpack state between chapters.
   // Keep one renderer for its lifetime and dispose only the outgoing scene.
@@ -30,7 +41,8 @@ export function createGame(
   let world = createWorld(renderer, initialChapter)
   const hud = createHud(overlay)
   const audio = new Soundscape()
-  const touch = matchMedia('(pointer: coarse)').matches
+  const coarsePointer = matchMedia('(pointer: coarse)')
+  let touch = coarsePointer.matches
   let settings: Settings
   let m = new Mission('standard', initialChapter)
   let running = false,
@@ -42,11 +54,13 @@ export function createGame(
     last = 0,
     swayX = 0,
     swayY = 0,
-    trigger = false
+    trigger = false,
+    skipIntro = false
   let afterAction = 0,
     intro = 0
   const i = controls()
   const keys = new Set<string>()
+  let clickOrigin: { x: number; y: number } | null = null
   const abort = new AbortController()
   const opts = { signal: abort.signal }
   function resize() {
@@ -57,8 +71,9 @@ export function createGame(
   }
   function resetInput() {
     keys.clear()
+    clickOrigin = null
     Object.assign(i, controls())
-    trigger = false
+    trigger = skipIntro = false
     swayX = swayY = 0
     moveId = aimId = fireId = -1
     moveStick(0, 0)
@@ -76,6 +91,20 @@ export function createGame(
     stop()
     audio.pause()
     change('paused')
+  }
+  coarsePointer.addEventListener(
+    'change',
+    (e) => {
+      touch = e.matches
+      pause()
+    },
+    opts,
+  )
+  // Consume the press that skips the cutscene, even if held into gameplay.
+  function consumeSkip() {
+    if (intro >= 4) return false
+    skipIntro = true
+    return true
   }
   function loop(now: number) {
     if (!running) return
@@ -101,7 +130,7 @@ export function createGame(
       i.crouch = keys.has('KeyC')
     }
     if (intro < 4) {
-      const skip = i.jump || i.interact || trigger || i.fire || i.aim
+      const skip = skipIntro || i.jump || i.interact || i.aim
       const prev = intro
       intro = skip ? 4 : Math.min(4, intro + dt * (m.chapter === 1 ? 1 : 1.7))
       if (!skip) {
@@ -117,20 +146,29 @@ export function createGame(
         return
       }
     }
+    const previousWeapon = m.weapon
     const fire = i.fire
+    i.press = trigger
     i.fire = fire || trigger || keys.has('KeyF')
     trigger = false
     // Substep to keep ballistics and collision stable on slow displays.
     const n = Math.ceil(dt * 100)
     for (let step = 0; step < n; step++) m.tick(i, dt / n)
     i.fire = fire
+    if (previousWeapon !== m.weapon) onWeapon?.(m.weapon)
     for (const e of m.events)
       if (e.type === 'sound') {
         const p = e.at
         const angle = p ? Math.atan2(p.x - m.player.x, m.player.z - p.z) - m.yaw : 0
-        audio.play(e.name, Math.sin(angle), p ? distance(m.player, p) : 0)
+        const suppressed = (e.name === 'rifle' || e.name === 'pistol') && m.parts.muzzle === 'suppressor'
+        audio.play(e.name, Math.sin(angle), p ? distance(m.player, p) : 0, suppressed)
       }
+    // Preserve a one-frame light pulse even if a long frame contains the
+    // entire flash envelope. Keep simulation timing independent of rendering.
+    const decay = m.flash
+    if (m.events.some((e) => e.type === 'tracer' && !e.hostile)) m.flash = Math.max(0.83 * m.stats.flash, decay)
     world.render(m, dt, swayX, swayY)
+    m.flash = decay
     hud.render(m, world.camera, settings.ko, touch, !locked && !touch)
     m.events.length = 0
     swayX *= Math.exp(-dt * 10)
@@ -153,14 +191,15 @@ export function createGame(
       change(m.status, { time, score, frags, accuracy, recovered, power, difficulty, chapter, busHP })
     }
   }
-  function start(value: Settings, resume: boolean) {
+  function start(value: Settings, resume: boolean, loadout: Loadout) {
     if (running) return
     clearTimeout(afterAction)
     cancelAnimationFrame(frame)
     settings = value
     if (!resume) {
       intro = matchMedia('(prefers-reduced-motion: reduce)').matches ? 4 : 0
-      m = new Mission(value.difficulty, value.chapter)
+      m = new Mission(value.difficulty, value.chapter, loadout)
+      onWeapon?.(m.weapon)
       if (world.chapter !== value.chapter) {
         world.dispose()
         try {
@@ -210,18 +249,44 @@ export function createGame(
     },
     opts,
   )
+  function select(weapon: Weapon) {
+    if (touch) i.aim = false
+    i.select = weapon
+  }
+  function cycle(direction = 1) {
+    select(weapons[(weapons.indexOf(i.select ?? m.selected) + direction + weapons.length) % weapons.length])
+  }
+  let wheelTime = -Infinity
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      if (!running || touch || !e.deltaY || e.ctrlKey) return
+      e.preventDefault()
+      if (e.timeStamp - wheelTime > 160) cycle(Math.sign(e.deltaY))
+      wheelTime = e.timeStamp
+    },
+    { ...opts, passive: false },
+  )
   window.addEventListener(
     'keydown',
     (e) => {
-      if (!running || e.metaKey || e.altKey) return
+      if (!running || e.metaKey || e.altKey || e.ctrlKey) return
       if (['Escape', 'KeyP'].includes(e.code)) {
         pause()
         return
       }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault()
+      if (e.repeat || (e.code === 'KeyF' && consumeSkip())) return
       keys.add(e.code)
-      if (e.repeat) return
       switch (e.code) {
+        case 'Digit1':
+        case 'Digit2':
+        case 'Digit3':
+          select(weapons[Number(e.code.slice(-1)) - 1])
+          break
+        case 'KeyQ':
+          cycle()
+          break
         case 'KeyE':
           i.interact = true
           break
@@ -249,7 +314,17 @@ export function createGame(
     'mousemove',
     (e) => {
       if (!running || touch) return
-      if (locked || e.buttons & 1) look(e.movementX, e.movementY)
+
+      if (locked) return look(e.movementX, e.movementY)
+      if (!(e.buttons & 1)) return
+      if (clickOrigin) {
+        const dx = e.clientX - clickOrigin.x
+        const dy = e.clientY - clickOrigin.y
+        if (Math.hypot(dx, dy) <= 4) return
+        clickOrigin = null
+        return look(dx, dy)
+      }
+      look(e.movementX, e.movementY)
     },
     opts,
   )
@@ -257,11 +332,21 @@ export function createGame(
     'mousedown',
     (e) => {
       if (!running || touch) return
-      if (e.button === 0 && locked) {
-        i.fire = true
-        trigger = true
+      if (e.button === 0) {
+        if (consumeSkip()) return
+        if (locked) {
+          i.fire = true
+          trigger = true
+        } else {
+          // Embedded browsers can block pointer lock. Distinguish a single
+          // shot on release from a left-button drag used to turn the camera.
+          clickOrigin = { x: e.clientX, y: e.clientY }
+        }
       }
-      if (e.button === 2) i.aim = true
+      if (e.button === 2) {
+        if (m.selected === 'knife') i.thrust = true
+        else i.aim = true
+      }
     },
     opts,
   )
@@ -269,7 +354,17 @@ export function createGame(
     'mouseup',
     (e) => {
       if (touch) return
-      if (e.button === 0) i.fire = false
+      if (e.button === 0) {
+        if (
+          running &&
+          clickOrigin &&
+          e.target === canvas &&
+          Math.hypot(e.clientX - clickOrigin.x, e.clientY - clickOrigin.y) <= 4
+        )
+          trigger = true
+        clickOrigin = null
+        i.fire = false
+      }
       if (e.button === 2) i.aim = false
     },
     opts,
@@ -297,13 +392,18 @@ export function createGame(
           i.light = true
           return
         case 'fire':
+          if (consumeSkip()) return
           fireId = e.pointerId
           fireX = e.clientX
           fireY = e.clientY
           trigger = i.fire = true
           return
+        case 'swap':
+          cycle()
+          return
         case 'aim':
-          i.aim = !i.aim
+          if (m.selected === 'knife') i.thrust = true
+          else i.aim = !i.aim
           return
         case 'grenade':
           i.grenade = true

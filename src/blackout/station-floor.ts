@@ -129,7 +129,18 @@ const wetShader = {
       vec2 gap=abs(fract(tile)-.5);
       vec2 bevel=smoothstep(vec2(.492)-fwidth(tile)*.6,vec2(.5),gap);
       float seam=max(bevel.x,bevel.y);
-      vec2 offset=(grit.rg-.5)*.009+(noise.rg-.5)*.013*(1.-wet*.75)+seam*.012;
+      // Clear puddles keep a glossier edge. Raindrop rings are restricted to
+      // the exposed track side and disturb the reflection, never the geometry.
+      vec2 offset=(grit.rg-.5)*.007+(noise.rg-.5)*.015*(1.-wet*.82)+seam*.012;
+      if(p.x>5.1&&wet>.15){
+        vec2 cell=p*2.6;
+        vec2 seed=texture2D(surface,(floor(cell)+.5)/256.).rg;
+        vec2 r=fract(cell)-.21-seed*.58;
+        float age=fract(circuit.w*.91+seed.x*7.);
+        float d=length(r)-age*.31;
+        float wave=sin(d*124.)*exp(-abs(d)*23.)*(1.-age)*wet*smoothstep(5.1,8.6,p.x);
+        offset+=r*wave*.12;
+      }
       vec3 reflection;
       if(live){
         vec2 uv=mirror.xy/mirror.w+offset;
@@ -148,23 +159,31 @@ const wetShader = {
       vec2 column=vec2(abs(p.x)-4.5,mod(p.y+6.,12.)-6.);
       float occlusion=texture2D(shadows,p/vec2(18.,86.)+.5).r;
       occlusion*=smoothstep(-9.,-7.6,p.x);
-      float teal=exp(-pow(abs(abs(p.x)-2.8)*.52,2.))*pow(.5+.5*cos(p.y*1.0472),1.5);
-      float amber=exp(-length(vec2((p.x-7.1)*.71,column.y*.51)));
-      vec3 base=vec3(.019,.037,.046)+teal*vec3(.033,.079,.082)+amber*vec3(.19,.07,.022);
-      // Broad overlapping cones of battery and signage light. Deeper
-      // pools of water retain sharper reflections of the overhead lamps.
-      vec2 pool=vec2(abs(p.x)-2.84,column.y);
-      float cone=exp(-dot(pool,pool)*.178);
-      vec3 emergency=vec3(.005,.015,.024)+vec3(.006,.024,.038)*teal;
-      emergency+=vec3(.19,.012,.005)*cone+vec3(.057,.011,.003)*amber;
-      base=base*(.008+state.x)+emergency*state.y;
+      vec3 field=stationField(p,state);
+      float outside=sideLight(worldPos);
+      vec3 sky=vec3(.038,.133,.177)*outside;
+      vec3 base=vec3(.006,.013,.019)*state.x+vec3(.002,.005,.010)*state.y;
+      base+=field*vec3(.209,.249,.263)+sky*(.46*state.x+state.y);
+      base+=vec3(.54,.35,.23)*headlamp(worldPos);
+      base+=vec3(.31,.79,1.)*arcGlow(worldPos)*state.y;
+      // The wet tile lobe catches the ceiling tubes and emergency beacons
+      // even when their reflected geometry is sub-pixel at grazing angles.
+      vec2 imagePos=p+ray.xz*(3.64/ray.y)+offset*4.;
+      vec2 redLamp=vec2(abs(imagePos.x)-3.64,mod(imagePos.y+6.,12.)-6.);
+      vec2 tubes=p+ray.xz*(4.42/ray.y)+offset*5.;
+      float tubeDist=min(abs(abs(tubes.x)-2.7),abs(abs(tubes.x)-6.8));
+      float bulb=exp(-abs(redLamp.x)*2.64-redLamp.y*redLamp.y*.15);
+      float silk=exp(-tubeDist*3.77)*smoothstep(.06,1.45,abs(mod(tubes.y,6.)-3.));
+      vec3 glints=(tubes.x>5.?vec3(1.,.69,.32):vec3(.48,.87,1.))*silk*state.x;
+      glints+=vec3(1.,.043,.009)*state.y*bulb*1.55;
+      base+=glints*(.037+.169*wet)*(.42+grit.g)*smoothstep(.06,.23,ray.y);
       base+=flare(worldPos)*vec3(.44,.206,.074);
       base+=trainLight*vec3(.55,.10,.02)*exp(-abs(p.x-8.76)*1.26);
       base+=doorLight*vec3(.1,.54,.57)*exp(-length(vec2(p.x-8.98,p.y+33.)));
       base*=.56+grit.r*.48+grit.b*.34;
       base*=mix(.86,1.16,texture2D(surface,(floor(tile)+.5)/256.).r);
       base*=1.-wet*.37;
-      float strength=(.09+.3*wet+.09*noise.r)*(.5+pow(1.-ray.y,2.));
+      float strength=(.073+.47*wet+.087*noise.r)*(.54+pow(1.-ray.y,2.));
       vec3 result=(base*occlusion+reflection*strength*mix(.14,1.,occlusion))*(1.-.72*seam);
       result=mix(result,hazeColor,1.-exp(-.00032*dist*dist));
       gl_FragColor=vec4(result,1.);
@@ -174,8 +193,8 @@ const wetShader = {
 
 export function createFloor(scene: THREE.Scene, rng: () => number, grid: PowerUniforms) {
   const floor = new Reflector(new THREE.PlaneGeometry(18, 86), {
-    textureWidth: 512,
-    textureHeight: 288,
+    textureWidth: 672,
+    textureHeight: 378,
     multisample: 0,
     clipBias: 0.002,
     shader: wetShader,

@@ -63,7 +63,29 @@ function markings(cover: number[][], random: () => number) {
     c.stroke()
   }
   c.globalCompositeOperation = 'destination-out'
-  for (const [x, z, w, , d] of cover) {
+  for (const [x, z, w, h, d] of cover) {
+    // Project the upper silhouette away from the nearest street lamp.
+    // Full opacity under the chassis falls off into a penumbra.
+    const u = x - Math.sign(x) * 11.02,
+      v = z - (Math.floor((z + 2) / 16) * 16 + 6)
+    const scale = h / (7.93 - h)
+    const a = Math.sign(u || 1) * w * 0.5,
+      b = Math.sign(v || 1) * d * 0.5
+    c.save()
+    c.translate(x * 32 + 512, z * 32 + 2048)
+    c.scale(32, 32)
+    c.fillStyle = 'rgba(0,0,0,.25)'
+    c.shadowColor = '#000'
+    c.shadowBlur = 16
+    c.beginPath()
+    c.moveTo(-a, -b)
+    c.lineTo(a, -b)
+    c.lineTo(a + (a + u) * scale, -b + (-b + v) * scale)
+    c.lineTo(a + (a + u) * scale, b + (b + v) * scale)
+    c.lineTo(-a + (-a + u) * scale, b + (b + v) * scale)
+    c.lineTo(-a, b)
+    c.fill()
+    c.restore()
     c.fillStyle = 'rgba(0,0,0,.87)'
     c.shadowColor = 'black'
     c.shadowBlur = 21
@@ -87,7 +109,7 @@ export function grain(random: () => number) {
   return map
 }
 
-export function asphalt(cover: number[][], noise: T.Texture, random: () => number) {
+export function asphalt(cover: number[][], noise: T.Texture, random: () => number, flux: T.Texture) {
   const lines = markings(cover, random)
   const floor = new Reflector(new T.PlaneGeometry(30, 264), {
     clipBias: 0.002,
@@ -100,6 +122,7 @@ export function asphalt(cover: number[][], noise: T.Texture, random: () => numbe
         textureMatrix: { value: new T.Matrix4() },
         color: { value: null },
         noise: { value: null },
+        flux: { value: null },
         markings: { value: null },
         bus: { value: 36 },
         time: { value: 0 },
@@ -117,7 +140,7 @@ export function asphalt(cover: number[][], noise: T.Texture, random: () => numbe
           gl_Position=projectionMatrix*viewMatrix*world;
         }`,
       fragmentShader: `
-        uniform sampler2D noise,markings,tDiffuse;
+        uniform sampler2D noise,markings,tDiffuse,flux;
         uniform bool live;
         uniform float bus,time,flash;
         varying vec3 p;
@@ -135,6 +158,16 @@ export function asphalt(cover: number[][], noise: T.Texture, random: () => numbe
           float facing=1.-eye.y/dist;
           vec2 ripple=(gravel-.5)*.010+(puddle-.5)*.005;
           ripple+=(aggregate.rg-.5)*mix(.024,.008,wet);
+          // Subpixel capillary rings break up reflections only in close puddles.
+          if(live && dist<22.){
+            vec2 cell=q*2.8;
+            vec3 clock=texture2D(noise,(floor(cell)+.5)/256.).rgb;
+            float age=fract(time*1.51+clock.b);
+            vec2 from=fract(cell)-.5+(clock.xy-.5)*.27;
+            float radius=length(from);
+            float wave=exp(-abs(radius-age*.37)*57.)*(1.-age)*smoothstep(.28,.7,wet);
+            ripple+=.15*wave*from*(1.-smoothstep(5.,22.,dist));
+          }
           vec3 image;
           if(live){
             vec2 uv=projected.xy/projected.w+ripple;
@@ -148,19 +181,33 @@ export function asphalt(cover: number[][], noise: T.Texture, random: () => numbe
             image=vec3(.05,.12,.18)+vec3(.58,.82,1.)*exp(-abs(abs(hit.x)-11.)-.48*abs(offset));
             image+=mix(vec3(.024,.118,.21),vec3(.237,.039,.021),step(0.,hit.x))*smoothstep(14.,19.,abs(hit.x));
           }
+          vec3 lamps=texture2D(flux,vec2(.5)+q/vec2(32.,-128.)).rgb;
           float pole=mod(p.z+2.,16.)-8.;
-          vec2 lamp=vec2(.56*(track.x-10.),.55*pole);
-          vec3 light=vec3(.053,.086,.127)+vec3(.22,.34,.41)*exp(-length(lamp)*.62);
-          float front=exp(-abs(track.x-.91)*.93-abs(track.y+5.8)*.36);
-          float tail=exp(-abs(track.x-.95)*1.8-abs(track.y-4.)*.97);
-          light+=vec3(.47,.72,1.)*front+vec3(.89,.039,.019)*tail;
-          float pulse=.2+.8*pow(abs(sin(time*6.2)),6.);
-          light+=mix(vec3(.64,.028,.01),vec3(.022,.13,.96),step(0.,p.x))*pulse*exp(-length(vec2(track.x,track.y*.66))*.37);
-          float busAO=smoothstep(-.14,.9,max(track.x-1.13,abs(track.y)-3.34));
-          float ao=mix(.055,1.,busAO*lane.a);
-          vec3 road=light*(vec3(.038,.048,.055)+lane.rgb*lane.rgb*.51);
-          float weight=(.145+.49*wet)*(.35+.86*pow(facing,4.));
-          vec3 result=ao*(road+image*weight+vec3(.26,.002,.001)*tail+vec3(.24,.34,.38)*front);
+          vec2 lamp=vec2(track.x-11.02,pole);
+          float pool=1./(1.+.051*dot(lamp,lamp));
+          vec3 light=vec3(.028,.041,.065)+vec3(.26,.49,.64)*pool*pool;
+          float heat=(.94+.116*sin(time*10.7+p.z*.67)+.13*sin(time*23.1))*lamps.r;
+          float tail=exp(-abs(track.x-1.11)*2.14-abs(track.y-4.1)*.90);
+          float depth=-track.y-3.45;
+          float falloff=smoothstep(0.,1.8,depth)/(1.+.042*depth*depth);
+          float spread=.36+.186*max(.0,depth);
+          float head=falloff*exp(-1.22*pow(abs(track.x-.941)/spread,2.));
+          vec3 spill=vec3(1.,.141,.012)*heat+vec3(.63,.014,.016)*lamps.g;
+          spill+=vec3(.232,.486,.71)*lamps.b;
+          vec2 pulse=.11+.89*pow(max(vec2(.0),sin(vec2(-1.,1.)*time*13.)),vec2(4.));
+          vec3 siren=mix(vec3(.95,.019,.011)*pulse.x,vec3(.02,.12,1.13)*pulse.y,smoothstep(-.8,.8,p.x));
+          spill+=siren*exp(-length(vec2(track.x-.86,abs(track.y)-2.68))*.44);
+          light+=vec3(.57,.82,1.)*head+vec3(.83,.009,.016)*tail+spill;
+          float busAO=smoothstep(-.08,.89,max(track.x-1.19,abs(track.y)-3.51));
+          float ao=mix(.037,1.,busAO*lane.a);
+          vec3 road=light*(vec3(.051,.064,.078)+lane.rgb*lane.rgb*.54);
+          float weight=(.121+.53*wet)*(.29+.93*pow(facing,3.));
+          // Roughness widens the grazing specular lobe along the view axis.
+          vec3 beam=reflect(-normalize(eye),normalize(vec3(ripple.x*2.,1.,ripple.y*6.)));
+          vec3 ray=normalize(vec3((11.02-track.x)*sign(p.x),7.92,-pole));
+          float glint=pow(max(0.,dot(ray,beam)),mix(51.,168.,wet));
+          vec3 highlight=vec3(.26,.61,.83)*glint*(.72+.41*wet);
+          vec3 result=ao*(road+image*weight+highlight+spill*.168+vec3(.31,.009,.003)*tail+vec3(.265,.448,.537)*head);
           result+=vec3(.45,.17,.051)*flash*exp(-dist*.85);
           result*=.64+aggregate.b*.52+gravel.r*.21;
           result=mix(result,vec3(.021,.05,.093),1.-exp(-.000116*dist*dist));
@@ -172,6 +219,7 @@ export function asphalt(cover: number[][], noise: T.Texture, random: () => numbe
   floor.getRenderTarget().texture.type = T.UnsignedByteType
   const u = (floor.material as T.ShaderMaterial).uniforms
   u.noise.value = noise
+  u.flux.value = flux
   u.markings.value = lines
   const render = floor.onBeforeRender
   floor.rotation.x = -Math.PI / 2

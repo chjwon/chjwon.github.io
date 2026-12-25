@@ -3,6 +3,7 @@ import type { Mission } from './mission'
 import { Batch, artwork, canvas, lamps, finish, sequence } from './bridge-mesh'
 import { createDawn, makeWeather } from './bridge-sky'
 import { road } from './bridge-road'
+import { sunAtlas, sunDirection, visibility, type SunUniforms } from './bridge-sun'
 import { createCarrier } from './bridge-boss'
 
 const deep = 0x182a39,
@@ -234,18 +235,39 @@ function freewaySigns(scene: T.Scene, b: Batch) {
 }
 
 // Project dirt at world scale so the texture stays continuous around bevels.
-function weatheredPaint(texture: T.DataTexture) {
+function weatheredPaint(texture: T.DataTexture, sky: SunUniforms) {
   const material = finish()
   material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, sky)
     shader.uniforms.wearMap = { value: texture }
     shader.vertexShader =
       'varying vec3 exposed;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nexposed=position;')
     shader.fragmentShader =
+      visibility +
       'varying vec3 exposed;uniform sampler2D wearMap;\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
+      shader.fragmentShader
+        .replace(
+          '#include <opaque_fragment>',
+          `
+        // Wet steel picks up cold sky fill and a low amber rim on the
+        // unoccluded side of the arches. Specular widens with surface wear.
+        vec3 normalWS=inverseTransformDirection(normal,viewMatrix);
+        vec3 reflected=reflect(normalize(exposed-cameraPosition),normalWS);
+        float lit=sunlight(exposed+normalWS*.059);
+        float sheen=pow(max(0.,dot(reflected,sunRay)),mix(36.,175.,wear.r));
+        float edge=pow(1.-clamp(dot(normalize(cameraPosition-exposed),normalWS),0.,1.),3.);
+        outgoingLight=mix(outgoingLight*vec3(.41,.63,.88),outgoingLight,lit);
+        outgoingLight+=vec3(1.39,.57,.127)*lit*(sheen+edge*.36*max(0.,dot(normalWS,sunRay)));
+        outgoingLight+=vec3(.056,.118,.201)*edge*max(.0,reflected.y);
+        float pole=mod(exposed.z+6.,12.)-6.;
+        vec3 dl=vec3(7.29*sign(exposed.x)-exposed.x,7.46-exposed.y,-pole);
+        outgoingLight+=vec3(1.,.41,.147)*pow(max(.0,dot(reflected,normalize(dl))),74.)/(1.+.14*dot(dl,dl));
+        #include <opaque_fragment>`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `
       #include <color_fragment>
       vec2 surface=exposed.xz+vec2(.37,.95)*exposed.y;
       vec3 wear=texture2D(wearMap,surface*.34).rgb;
@@ -257,7 +279,7 @@ function weatheredPaint(texture: T.DataTexture) {
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.146,.057,.021),rust);
       diffuseColor.rgb*=shade*(1.-chips*.72);
     `,
-      )
+        )
   }
   return material
 }
@@ -408,14 +430,14 @@ function extraction(scene: T.Scene) {
 
 export function createBridge(scene: T.Scene, cover: number[][]) {
   scene.fog = new T.FogExp2(0xb28f84, 0.0091)
-  const key = new T.DirectionalLight(0xffc384, 2.31)
-  key.position.set(0.38, 0.192, -0.91)
-  const fill = new T.DirectionalLight(0x87d2fa, 0.84)
+  const key = new T.DirectionalLight(0xffb66f, 3.21)
+  key.position.copy(sunDirection)
+  const fill = new T.DirectionalLight(0x87d2fa, 0.62)
   fill.position.set(-0.6, 0.62, 0.421)
   scene.add(key, fill, new T.HemisphereLight(0xcbe7ff, 0x5f5467, 1.44))
   const weather = makeWeather()
   const dawn = createDawn(scene, weather)
-  const deck = road(scene, cover, weather)
+
   const frame = new Batch(),
     lights = new Batch(),
     markers = new Batch()
@@ -428,7 +450,11 @@ export function createBridge(scene: T.Scene, cover: number[][]) {
   const bravo = objective(scene, frame, 7, -8, 1)
   const exit = extraction(scene)
   const warning = markers.mesh(lamps())
-  scene.add(frame.mesh(weatheredPaint(weather)), lights.mesh(lamps()), warning)
+  const truss = frame.geometry()
+  const sun = sunAtlas(scene, truss)
+  const span = new T.Mesh(truss, weatheredPaint(weather, sun.uniforms))
+  const deck = road(scene, cover, weather, sun.uniforms)
+  scene.add(span, lights.mesh(lamps(2.6)), warning)
   const carrier = createCarrier(scene)
   return {
     setReflections: deck.setReflections,
@@ -442,6 +468,7 @@ export function createBridge(scene: T.Scene, cover: number[][]) {
       carrier(m, dt, camera)
     },
     dispose() {
+      sun.dispose()
       deck.dispose()
       dawn.dispose()
       weather.dispose()

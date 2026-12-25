@@ -275,19 +275,6 @@
   accent-color: var(--hot);
   width: 45%;
 }
-.keys {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin: 24px 0 32px;
-  font-size: 14px;
-}
-.keys kbd {
-  display: inline-block;
-  min-width: 72px;
-  color: #a9b9be;
-  font: 12px var(--code);
-}
 .panel .cta {
   min-width: 0;
   width: 100%;
@@ -326,14 +313,6 @@
   .menu header,
   .menu footer {
     font-size: 10px;
-  }
-  .keys {
-    font-size: 12px;
-    gap: 10px;
-  }
-  .keys kbd {
-    min-width: 55px;
-    font-size: 11px;
   }
   .stats {
     gap: 18px;
@@ -376,8 +355,7 @@
     min-height: 26px;
     margin-top: 4px;
   }
-  .row,
-  .panel .mobileInfo {
+  .row {
     margin-bottom: 10px;
   }
   .panel {
@@ -388,13 +366,8 @@
   .mobileInfo {
     display: block;
   }
-  .pcInfo,
-  .keys {
+  .pcInfo {
     display: none;
-  }
-  .panel .mobileInfo {
-    margin-bottom: 22px;
-    font-size: 14px;
   }
   .touch:not([hidden]) {
     display: block;
@@ -569,5 +542,82 @@
   }
   .level {
     margin-top: 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .touch [data-action='swap'] {
+    bottom: 26%;
+    right: calc(7% + 151px);
+  }
+  .touch [data-action='use'] {
+    right: calc(7% + 151px);
+    bottom: calc(26% + 58px);
+  }
+  .touch button[hidden] {
+    display: none;
+  }
+}
+@media (pointer: coarse) and (max-width: 520px) {
+  .touch [data-action='swap'] {
+    bottom: 12%;
+    right: 7%;
+  }
+  .touch [data-action='use'] {
+    bottom: 12%;
+    right: calc(7% + 72px);
+  }
+}
+
+.actions[data-title='true'] {
+  gap: clamp(14px, 1.6vw, 25px);
+  width: max-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.root .actions[data-title='true'] .secondary {
+  white-space: nowrap;
+}
+.saved {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #7bf6d5;
+  font-size: 13px;
+  position: absolute;
+  margin-top: 8px;
+}
+.saved svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 520px) {
+  .actions[data-title='true'] {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 16px;
+    width: min(278px, 100%);
+  }
+  .actions[data-title='true'] .cta {
+    grid-column: 1/-1;
+  }
+}
+@media (max-height: 560px) and (orientation: landscape) {
+  .root .actions[data-title='true'] .cta {
+    min-width: 0;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .root .actions[data-title='true'] .secondary {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .root .actions[data-title='true'] {
+    gap: 12px;
+  }
+  .saved {
+    position: fixed;
+    bottom: 5px;
+    right: 15px;
   }
 }

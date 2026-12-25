@@ -243,7 +243,7 @@ export function fire(points: P[], clock: T.IUniform<number>, noise: T.Texture) {
         float hot=1.-q.y*.35-abs(q.x)*.89+(cloud(uv*1.5)-.5)*1.6;
         float smoke=(1.-smoothstep(.14,1.,abs(q.x-.54*sin(seed+q.y*.52))/(1.23+.142*q.y)))*smoothstep(.25,.57,v);
         smoke*=1.-smoothstep(4.,13.,q.y);
-        vec3 flames=mix(vec3(.95,.042,.003),vec3(1.,.91,.46),smoothstep(.05,.84,hot));
+        vec3 flames=mix(vec3(1.44,.087,.003),vec3(3.1,1.67,.47),smoothstep(.05,.84,hot));
         vec3 haze=vec3(.008,.01,.013)+vec3(.52,.071,.002)*exp(-q.y*1.3)*v;
         float alpha=smoothstep(-.13,.18,hot);
         gl_FragColor=vec4(mix(haze,flames,alpha),fade*min(1.,alpha+smoke*.92)*smoothstep(.0,.4,q.y));

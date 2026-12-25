@@ -1,6 +1,6 @@
 import type { Chapter } from './mission'
 
-export const order: Chapter[] = [1, 2, 3, 4]
+export const order: Chapter[] = [1, 2, 3, 4, 5]
 export const chapters = {
   1: {
     title: ['Haejin Station', '해진역'],
@@ -22,23 +22,35 @@ export const chapters = {
       '서쪽 대피소에서 아버지와 다른 환자, 구급대원 윤지를 구하세요. 4번 출구에서 구조 버스 07호가 기다립니다.',
     ],
     complete: [
-      'Three aboard. Bus 07 is carrying the patients to a field hospital across the Han. The patrol drones have its signal.',
-      '세 명 모두 07호에 탔습니다. 한강 건너 야전병원으로 향하는 버스의 비상 신호를 드론들이 추적합니다.',
+      'Two patients are safe behind the shutter. The rescue crew sent to open Exit 4 is trapped in the transfer hall.',
+      '두 환자가 셔터 안쪽에 대피했습니다. 4번 출구를 열러 온 구조대가 환승홀에 갇혔습니다.',
     ],
   },
   3: {
+    title: ['Dongho Transfer Hall', '동호 환승홀'],
+    hour: '00:49',
+    mission: [
+      'The Warden has taken three rescuers hostage. Start the manual release and protect them from three patrol waves. They carry the key to Exit 4.',
+      '지휘기가 구조대원 세 명을 인질로 잡았습니다. 수동 해제를 시작하고 세 차례의 공격을 막으세요. 4번 출구 열쇠는 구조대가 갖고 있습니다.',
+    ],
+    complete: [
+      'All three rescuers made it. Bus 07 has the patients. The crew left their jump boots by the roadblock.',
+      '세 대원 모두 무사합니다. 환자들이 07호에 탔습니다. 구조대가 차단기 앞에 2단 점프 부츠를 뒀습니다.',
+    ],
+  },
+  4: {
     title: ['Gangnam-daero', '강남대로'],
     hour: '02:14',
     mission: [
-      'Your father’s pulse is fading. Escort bus 07 to the last open crossing before the drones cut it off.',
-      '아버지의 맥박이 약해지고 있습니다. 드론이 유일한 대피로를 막기 전에 07호를 한강대교까지 호위하세요.',
+      'Protect bus 07. Equip the jump boots, double jump up three platforms and open the road to Hangang Bridge.',
+      '07호를 지키세요. 구조용 부츠를 장착하고 2단 점프로 발판 세 곳을 올라 차단기를 여세요. 한강대교까지 버스를 호위하세요.',
     ],
     complete: [
       'The bus is under cover at the bridge. One command drone controls every patrol on the crossing.',
       '버스가 교량 남단에 몸을 숨겼습니다. 순찰망을 통제하는 지휘 드론 한 대가 강을 건너는 길을 막고 있습니다.',
     ],
   },
-  4: {
+  5: {
     title: ['Hangang Bridge', '한강대교'],
     hour: '05:42',
     mission: [

@@ -94,7 +94,7 @@ function debris(width: number, height: number, depth: number, rand: () => number
 // Dust driven outwards by the strike, then a continuous, much thinner column
 // escaping from the torn cable conduits. These are camera-facing even in the
 // reflection pass. Reuse the sky noise texture and draw in one batch.
-function plume(weather: T.Texture, width: number) {
+export function plume(weather: T.Texture, width: number) {
   const batch = new Batch()
   const plane = new T.PlaneGeometry(1, 1)
   const rand = sequence(884)
@@ -167,7 +167,7 @@ function plume(weather: T.Texture, width: number) {
   return mesh
 }
 
-function shrapnel(width: number, rand: () => number) {
+export function shrapnel(width: number, rand: () => number) {
   const sparks = new T.InstancedMesh(
     new T.BoxGeometry(),
     new T.MeshBasicMaterial({ color: new T.Color(4.2, 0.94, 0.071) }),

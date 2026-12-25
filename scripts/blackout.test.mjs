@@ -22,6 +22,11 @@ const {
   gunStats,
   rangeTargets,
   bladeTarget,
+  roadSteps,
+  bridgeSteps,
+  gateSwitch,
+  gateZ,
+  bootsPickup,
 } = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'))
 
 beforeEach((t) => {
@@ -156,11 +161,12 @@ test('an undefended player dies and later input cannot restart a finished missio
 
 // Move using local controls while tracking a visible drone. Yaw and pitch are
 // the same mouse inputs used by the game. Limit turn rate to 270 degrees/sec.
-function follow(m, x, z, fight, step) {
+function follow(m, x, z, fight, step, climb = false) {
   const p = m.player
   const keys = controls()
-  keys.jump = m.waveETA < 0.36 && m.waveETA > 0.12
-  const target = fight && m.targets.find((e) => (e !== m.boss || m.power === 2) && m.canSee(p, e))
+  const dodging = m.waveETA < 0.68 && m.waveETA > 0
+  keys.jump = !m.transforming && (climb || dodging) && (m.grounded || (!m.boosted && m.velocity < 1.6))
+  const target = fight && m.targets.find((e) => (e !== m.boss || m.coreExposed) && m.canSee(p, e))
   if (target) {
     const yaw = Math.atan2(target.x - p.x, p.z - target.z) - m.yaw
     const pitch = Math.asin((target.y - p.y) / distance(p, target)) - m.pitch
@@ -313,7 +319,7 @@ test('the flashlight interrupts a close range lock, then the sensor must cool do
 })
 
 test('a convoy cannot drive through the player, and repair charges are limited', () => {
-  const m = new Mission('standard', 3)
+  const m = new Mission('standard', 4)
   m.player = point(0, 1.64, m.busZ - 3.9)
   m.busHP = 60
   m.tick({ ...controls(), interact: true }, dt)
@@ -327,7 +333,7 @@ test('a convoy cannot drive through the player, and repair charges are limited',
 })
 
 test('the Warden is immune until both pylons are down. Leaving a telegraphed blast prevents damage', () => {
-  const m = new Mission('standard', 4)
+  const m = new Mission('standard', 5)
   const b = m.boss
   const p = m.player
   m.pitch = Math.atan2(b.y - p.y, p.z - b.z)
@@ -363,6 +369,20 @@ function route(m, x, z, done = () => Math.hypot(m.player.x - x, m.player.z - z) 
       }),
   )
 }
+// Cross the course using only direction and two distinct jump presses.
+function climbRoute(m, steps) {
+  for (const [index, [x, z]] of steps.entries()) {
+    const start = m.time
+    while (m.time - start < 4 && m.status === 'playing' && (m.stepIndex !== index || !m.grounded)) {
+      follow(m, x, z, false, dt, true)
+    }
+    assert.ok(
+      m.grounded && m.stepIndex === index,
+      'Missed ' + index + ' ' + JSON.stringify([m.player, m.hp, m.stepIndex, m.height, m.time]),
+    )
+    assert.equal(m.height, steps[index][3])
+  }
+}
 for (const level of ['recruit', 'standard', 'veteran']) {
   test('recover fuses and escort the shelter group on ' + level, (t) => {
     const m = new Mission(level, 2)
@@ -396,13 +416,52 @@ for (const level of ['recruit', 'standard', 'veteran']) {
     assert.equal(m.eta, 0)
     t.diagnostic('Mall ' + m.time.toFixed(1) + 's')
   })
-  test('escort bus and return to it after five ambushes on ' + level, (t) => {
+  test('defend the three hostages and reach Exit 4 on ' + level, (t) => {
     const m = new Mission(level, 3)
-    while (m.status === 'playing' && m.time < 120) {
+    for (const [x, z] of [
+      [0, 14],
+      [0, 6],
+      [-3, 4],
+      [-3, 3],
+    ])
+      route(m, x, z)
+    assert.equal(m.freedom, 1)
+    while (m.time < 70 && m.status === 'playing' && m.freedom === 1) {
+      const left = Math.floor(m.time / 4) % 2
+      follow(m, left ? -3 : 3, 4, true, dt)
+    }
+    assert.equal(m.freedom, 2)
+    assert(m.hostageHP > 0)
+    assert.equal(m.frags, 17)
+    for (const [x, z] of [
+      [1.9, 4],
+      [2.7, 0],
+      [2.7, -5],
+      [1, -13],
+      [1, -18],
+    ])
+      route(m, x, z)
+    route(m, 0, -23, () => m.status === 'won')
+    t.diagnostic('Hall ' + m.time.toFixed(1) + 's · ' + m.hostageHP + ' crew HP')
+  })
+  test('escort bus and return to it after five ambushes on ' + level, (t) => {
+    const m = new Mission(level, 4)
+    // Walk around the bus when a drone takes cover on the far side.
+    function escort() {
       const pass = m.enemies.length && !m.enemies.some((e) => m.canSee(m.player, e))
       const flank = m.enemies[0]?.z > m.busZ ? 7 : -7
       follow(m, 3.5, m.busZ + (pass ? flank : 1), true, dt)
     }
+    while (m.status === 'playing' && !m.atGate && m.time < 32) escort()
+    assert(m.atGate)
+    route(m, 4, 25)
+    assert(m.boots)
+    route(m, 6, 24)
+    climbRoute(m, roadSteps)
+    route(m, gateSwitch.x, gateSwitch.z, () => m.gateOpen)
+    assert(m.gateOpen)
+    route(m, 3.5, 25)
+    while (m.status === 'playing' && m.time < 120) escort()
     assert.equal(
       m.busZ,
       -44,
@@ -413,7 +472,7 @@ for (const level of ['recruit', 'standard', 'veteran']) {
     t.diagnostic('Boulevard ' + m.time.toFixed(1) + 's')
   })
   test('disable pylons, hit the Warden and extract on ' + level, (t) => {
-    const m = new Mission(level, 4)
+    const m = new Mission(level, 5)
     for (const [x, z] of [
       [1.7, 35],
       [1.7, 18],
@@ -441,6 +500,7 @@ for (const level of ['recruit', 'standard', 'veteran']) {
     route(m, -3, 7, () => m.bossPhase === 2)
     assert.equal(m.rebootPylon, 1)
     assert.ok(m.collapseAge >= 0)
+    assert(countSound(m, 'boost') > 0 && countSound(m, 'swing') > 0, 'First surge crossed before the bridge fell')
     // The east span now blocks the original approach. Follow the intact seam.
     for (const [x, z] of [
       [-2, 0],
@@ -449,12 +509,17 @@ for (const level of ['recruit', 'standard', 'veteran']) {
       [7, -6],
     ])
       route(m, x, z)
+    route(m, 7, -6, () => m.power === 2)
     assert.equal(m.power, 2)
-    for (let k = 0; k < 10 && m.boss; k++) route(m, k % 2 ? 6 : 0, -10)
+    assert(!m.coreExposed)
+    route(m, 8.4, -6)
+    route(m, 8.4, -10)
+    climbRoute(m, bridgeSteps)
+    assert(m.coreExposed)
+    route(m, 5.2, -20.9, () => !m.boss)
     assert.equal(m.boss, null)
     for (const [x, z] of [
-      [0, -10],
-      [0, -18],
+      [0, -20],
       [-2, -21],
       [-2, -29],
       [0, -31],
@@ -467,12 +532,14 @@ for (const level of ['recruit', 'standard', 'veteran']) {
 }
 
 test('the carrier loses its escort and cannot fire again during its fall', () => {
-  const m = new Mission('standard', 4)
+  const m = new Mission('standard', 5)
   m.power = 2
   m.bossPhase = 2
   m.boss.hp = 1
+  perch(m)
   m.boss.target = { ...m.player }
-  m.pitch = Math.atan2(m.boss.y - m.player.y, m.player.z - m.boss.z)
+  m.yaw = Math.atan2(m.boss.x - m.player.x, m.player.z - m.boss.z)
+  m.pitch = Math.asin((m.boss.y - m.player.y) / distance(m.boss, m.player))
   m.tick({ ...controls(), fire: true }, dt)
   assert.equal(m.boss, null)
   assert.ok(m.wreck)
@@ -485,7 +552,7 @@ test('the carrier loses its escort and cannot fire again during its fall', () =>
 })
 
 test('the bus waits for a distant escort and shields the player from shots across the road', () => {
-  const m = new Mission('standard', 3)
+  const m = new Mission('standard', 4)
   m.wave = 1
   m.player = point(4, 1.64, 55)
   advance(m, 2)
@@ -1001,7 +1068,7 @@ test('the shelter group waits in the dark, for a distant guide, and at a contest
   assert(m.evacDistance > stop)
 })
 test('backup relays intercept overkill, heal and shield the Warden exactly once each, then trigger a counterattack', () => {
-  const m = new Mission('standard', 4)
+  const m = new Mission('standard', 5)
   m.power = 2
   const boss = m.boss
   for (const i of [0, 1]) {
@@ -1023,6 +1090,10 @@ test('backup relays intercept overkill, heal and shield the Warden exactly once 
     assert(!m.pylonOnline(i))
     assert(boss.target || m.missiles.length || m.waveCharge > 0)
   }
+  const hp = boss.hp
+  m.hurt(boss, boss.maxHp, true)
+  assert.equal(boss.hp, hp)
+  perch(m)
   m.hurt(boss, boss.maxHp, true)
   assert.equal(m.boss, null)
 })
@@ -1058,7 +1129,7 @@ test('the station lift blocks gunfire, walking and a charging drone but leaves t
 
 // Enter through the same HP thresholds as a live weapon hit.
 function woundedWarden(phase) {
-  const m = new Mission('standard', 4)
+  const m = new Mission('standard', 5)
   for (let i = 1; i <= phase; i++) {
     m.power = 2
     m.hurt(m.boss, m.boss.maxHp, true)
@@ -1123,7 +1194,7 @@ test('the transformation suspends control and combat, cancels the salvo and inst
   advance(m, 0.5, { forward: 1 })
   assert(m.player.z > 1.7)
   assert(m.canSee(point(0, 1.6, 2), point(0, 1.6, -4)))
-  const retry = new Mission('standard', 4)
+  const retry = new Mission('standard', 5)
   assert(retry.canSee(a, b) && retry.canSee(c, d))
   assert.equal(retry.collapseAge, -1)
 })
@@ -1147,25 +1218,123 @@ test('a falling span releases a player underneath it without pushing them over t
     assert.equal(m.player.z, pz)
   }
 })
-test('the shockwave hits grounded players once, can be jumped, and despawns on defeat', () => {
-  for (const jumping of [true, false]) {
-    const m = woundedWarden(2)
+// A fixture for isolated hit and destruction tests. Campaign tests above
+// actually jump onto the three slabs without placing the player by hand.
+function perch(m) {
+  if (!m.steps.length) for (const step of bridgeSteps) m.dropSpan(step, true)
+  m.events = []
+  const [x, z, , h] = bridgeSteps[2]
+  m.player = point(x, h + 1.64, z)
+  m.height = h
+  m.velocity = 0
+  m.support = m.steps[2]
+}
+test('the shockwave at 66% cannot be cleared with an ordinary jump', () => {
+  for (const jumps of [0, 1, 2]) {
+    const m = woundedWarden(1)
     m.player = point(0, 1.64, -16.6)
-    advance(m, 4.4)
-    m.enemies = []
+    m.nextMissiles = Infinity
     m.boss.cooldown = 15
-    while (m.waveETA > 0.34 && m.time < 8) m.tick(controls(), dt)
-    assert(m.waveETA > 0.3 && m.waveETA <= 0.34)
-    advance(m, 0.55, { jump: jumping })
-    assert.equal(m.hp, jumping ? 100 : 68)
+    while (m.waveETA > 0.62 && m.time < 10) m.tick(controls(), dt)
+    assert(m.waveETA > 0.59 && m.waveETA <= 0.62)
+    advance(m, 0.21, { jump: jumps > 0 })
+    advance(m, 0.55, { jump: jumps === 2 })
+    assert.equal(m.hp, jumps === 2 ? 100 : 68)
     assert.equal(countSound(m, 'surge'), 1)
     assert(m.waveZ !== null)
     m.power = 2
     m.hurt(m.boss, m.boss.maxHp, true)
     assert.equal(m.waveZ, null)
     assert.equal(m.missiles.length, 0)
-    assert.equal(m.boss, null)
-    advance(m, 5)
-    assert.equal(countSound(m, 'pain'), Number(!jumping))
+    assert(m.transforming)
+    assert.equal(countSound(m, 'pain'), Number(jumps !== 2))
   }
+})
+test('the crew can be lost even when the player survives and the exit never opens early', () => {
+  const m = new Mission('standard', 3)
+  m.player = { ...m.area.finish }
+  advance(m, 0.5, { interact: true })
+  assert.equal(m.nearby, null)
+  m.player = point(-3, 1.64, 3)
+  m.enemies = []
+  advance(m, 1, { interact: true })
+  assert.equal(m.freedom, 1)
+  m.hostageHP = 5
+  advance(m, 12)
+  assert.equal(m.status, 'lost')
+  assert.equal(m.hostageHP, 0)
+  assert(m.hp > 0)
+})
+test('the bus and player cannot pass the gate from street level, and boost resets only on landing', () => {
+  const m = new Mission('standard', 4)
+  m.wave = 1
+  m.player = point(3.6, 1.64, 24)
+  advance(m, 5)
+  assert.equal(m.busZ, 26)
+  advance(m, 0.2, { jump: true })
+  advance(m, 0.4, { jump: true })
+  assert(m.height < 0.8 && !m.boots)
+  advance(m, 0.5)
+  m.player = { ...bootsPickup, y: 1.64 }
+  advance(m, 0.1, { interact: true })
+  assert(m.boots)
+  m.player = { ...gateSwitch, y: 1.64 }
+  assert.notEqual(m.nearby, 'openRoad')
+  m.player = point(3.6, 1.64, 15)
+  advance(m, 0.24, { jump: true, forward: 1 })
+  advance(m, 0.18, { jump: true, forward: 1 })
+  const v = m.velocity
+  advance(m, 0.18, { jump: true, forward: 1 })
+  assert(m.height > 1.55 && m.boosted && m.velocity < v)
+  advance(m, 2, { forward: 1, interact: true })
+  assert(m.grounded && !m.boosted && m.player.z > gateZ && !m.gateOpen)
+  assert.equal(countSound(m, 'boost'), 1)
+})
+
+test('vaulting from the third platform cannot strand the player beyond the closed gate', () => {
+  const m = new Mission('standard', 4)
+  m.boots = true
+  m.wave = 1
+  m.player = point(6, 1.64, 24)
+  climbRoute(m, roadSteps)
+  assert(!m.gateOpen)
+  m.yaw = 0
+  advance(m, 0.25, { jump: true, forward: 1 })
+  advance(m, 1.3, { jump: true, forward: 1 })
+  assert(m.player.z > gateZ && m.stepIndex === 2)
+  assert.equal(m.nearby, 'openRoad')
+  advance(m, 1, { interact: true, forward: 1 })
+  assert(m.gateOpen && m.player.z < gateZ)
+})
+
+test('fallen beams become solid on impact and only landing on the highest one opens the core', () => {
+  const m = woundedWarden(2)
+  assert(m.boots)
+  m.player = point(8.35, 1.64, -9.8)
+  advance(m, 3.04)
+  assert.equal(m.steps.length, 0)
+  advance(m, 1.3)
+  assert.equal(m.steps.length, 3)
+  m.power = 2
+  const boss = m.boss
+  const hp = boss.hp
+  // Height alone is insufficient. A boost from the second step must end on the third.
+  climbRoute(m, bridgeSteps.slice(0, 2))
+  advance(m, 0.2, { jump: true })
+  advance(m, 0.4, { jump: true })
+  assert(m.height > bridgeSteps[2][3])
+  m.hurt(boss, 500, true)
+  assert.equal(boss.hp, hp)
+  advance(m, 1)
+  assert.equal(m.stepIndex, 1)
+  follow(m, 5.2, -20.9, false, dt, true)
+  for (let n = 0; n < 90 && !m.grounded; n++) follow(m, 5.2, -20.9, false, dt, true)
+  assert(m.coreExposed)
+  m.hurt(boss, 100, true)
+  assert.equal(boss.hp, hp - 100)
+  m.yaw = 0
+  advance(m, 1.7, { right: -1 })
+  assert(!m.coreExposed && m.height === 0)
+  m.hurt(boss, 500, true)
+  assert.equal(boss.hp, hp - 100)
 })

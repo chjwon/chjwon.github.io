@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Batch, finish } from './bridge-mesh'
-import { clamp, waveClearance, type Mission } from './mission'
+import { clamp, waveClearance, waveLead, type Mission } from './mission'
 
 const salvoSize = 6
 const plumeLength = 64
@@ -157,7 +157,7 @@ function missiles(scene: T.Scene) {
       // Tracking rockets have no fixed destination until they actually fire.
       if (progress < 0 && shot.track) continue
       const slot = marks.count++
-      marks.setMatrixAt(slot, matrix.makeScale(radius, 1, radius).setPosition(at.x, 0.047, at.z))
+      marks.setMatrixAt(slot, matrix.makeScale(radius, 1, radius).setPosition(at.x, at.y, at.z))
       marks.setColorAt(slot, state.setRGB(progress, 0, 0))
       if (progress < 0) continue
 
@@ -199,10 +199,11 @@ function missiles(scene: T.Scene) {
   }
 }
 
-// A low electrical front cuts across both lanes. The rails charge in
-// advance and two ribbons of ionised air skim the wet road behind it.
+// The crown, churning curtain and rail warnings all use the same height
+// as the boots clearance check. Only the soft corona extends above it.
 function wave(scene: T.Scene) {
-  const uniforms = { time: { value: 0 }, charge: { value: 0 }, front: { value: -49 } }
+  const height = waveClearance + 0.4
+  const uniforms = { time: { value: 0 }, charge: { value: 0 }, front: { value: -49 }, crown: { value: waveClearance } }
   const vertexShader = `
     varying vec3 p;
     void main(){
@@ -219,7 +220,7 @@ function wave(scene: T.Scene) {
       vertexShader,
       fragmentShader: `
         ${turbulence}
-        uniform float time,charge,front;
+        uniform float time,charge,front,crown;
         varying vec3 p;
         const vec3 blue=vec3(.028,.36,1.);
         const vec3 white=vec3(.87,1.,1.);
@@ -233,21 +234,32 @@ function wave(scene: T.Scene) {
     return mesh
   }
   const arc = plane(
-    new T.PlaneGeometry(20, 1.28).translate(0, 0.64, 0),
+    new T.PlaneGeometry(20, height).translate(0, height / 2, 0),
     `
+      float h=p.y/crown;
+      float y=p.y-crown;
+      float aa=clamp(fwidth(y),.004,.09);
       vec2 q=vec2(p.x,time*3.);
-      float ripple=noise(q*2.)*.57+noise(q*7.)*.27+noise(q*25.)*.16;
-      float y=p.y-${waveClearance};
-      float center=abs(y-.046*sin(p.x*2.1-time*9.));
-      float jag=abs(y+.5*(ripple-.5));
-      float flare=noise(q*4.)+.45;
-      float corona=exp(-5.*center)*flare;
-      float brightness=exp(-52.*jag)+exp(-75.*center);
-      float edge=exp(-abs(p.x)*.3)*.25;
-      float spray=noise(vec2(p.x*18.,p.y*4.-time*15.));
-      float sparks=smoothstep(.73,.96,spray)*exp(-abs(y)*5.);
-      float glow=smoothstep(.0,.26,charge);
-      gl_FragColor=vec4(blue*(1.4*corona+3.*brightness+sparks)+white*(1.86*brightness+sparks+edge*corona),glow);
+      float ripple=noise(q*2.)*.65+noise(q*8.)*.35;
+      float corona=exp(-abs(y)*9.)*(.6+ripple);
+      float arc=1.-smoothstep(.018,.018+aa,abs(y));
+      arc+=exp(-74.*abs(y+.28*ripple));
+
+      // Forking discharges bridge the gap between the live rim and the road.
+      vec2 flow=vec2(p.x*3.,h*2.-time*4.);
+      float current=noise(flow)+.25*noise(flow*3.7);
+      float branch=exp(-64.*abs(current-.61));
+      float sparks=smoothstep(.73,.96,noise(vec2(p.x*21.,h*4.-time*15.)));
+      float curtain=1.-smoothstep(.94,1.,h);
+      float plasma=curtain*(.19+.44*current+.68*branch+.44*sparks);
+      float foot=exp(-p.y*14.)*(.6+current);
+
+      // Paired upward strokes repeat the boots' second jump cue.
+      float x=abs(mod(p.x+1.85,3.7)-1.85);
+      float chevron=abs(abs(h+.44*x-.63-.04*sin(time*9.))-.13);
+      float boost=(1.-smoothstep(.026,.039+aa,chevron))*(1.-smoothstep(.4,.48,x));
+      vec3 color=blue*(corona+plasma+foot+arc)+white*(1.57*arc+.31*foot+.92*boost+.36*branch*curtain);
+      gl_FragColor=vec4(color,smoothstep(0.,.42,charge));
   `,
   )
   const wash = plane(
@@ -263,12 +275,12 @@ function wave(scene: T.Scene) {
   )
   const rails = [-1, 1].map((s) =>
     plane(
-      new T.PlaneGeometry(100, 1.42).rotateY(Math.PI / 2).translate(s * 9.89, 0.71, 0),
+      new T.PlaneGeometry(100, height).rotateY(Math.PI / 2).translate(s * 9.89, height / 2, 0),
       `
       float d=abs(p.z-front);
       float runup=mod(time*28.-p.z,8.);
-      float stripe=exp(-abs(p.y-1.04)*25.);
-      float spark=exp(-abs(p.y-.39)*6.)*(.46+noise(vec2(time*12.,p.z*9.)));
+      float stripe=exp(-abs(p.y-crown)*25.);
+      float spark=exp(-abs(p.y-crown*.42)*5.)*(.46+noise(vec2(time*12.,p.z*9.)));
       float ahead=smoothstep(-.7,.3,p.z-front);
       float warning=(stripe+.29*spark)*(.42+3.75*exp(-runup*1.4))*charge*ahead;
       float impact=(spark+stripe)*exp(-d*.84);
@@ -277,13 +289,13 @@ function wave(scene: T.Scene) {
     ),
   )
   return (m: Mission) => {
-    const active = m.waveZ !== null
-    arc.visible = wash.visible = active || m.waveCharge > 0
+    const waveZ = m.waveZ
+    arc.visible = wash.visible = waveZ !== null || m.waveCharge > 0
     for (const rail of rails) rail.visible = arc.visible
     if (!arc.visible) return
     uniforms.time.value = m.time
-    uniforms.charge.value = active ? 1 : m.waveCharge
-    uniforms.front.value = arc.position.z = wash.position.z = m.waveZ ?? -49
+    uniforms.charge.value = waveZ !== null ? 1 : m.waveCharge
+    uniforms.front.value = arc.position.z = wash.position.z = (waveZ ?? -49) + waveLead
   }
 }
 

@@ -223,9 +223,11 @@
   color: #bdd2df;
   font: 500 11px/1.2 var(--code);
   text-align: right;
+  white-space: nowrap;
 }
 .reference .mouseTip {
   border-top: 1px solid #90afbe38;
+  margin-top: 12px;
   padding-top: 12px;
 }
 .reference > p {
@@ -327,12 +329,15 @@
   .dialog .start {
     width: auto;
     min-width: 166px;
+    white-space: nowrap;
+    font-size: 13px;
+    padding: 10px 12px;
   }
   .diagram strong {
     font-size: 14px;
   }
 }
-@media (max-height: 350px) and (min-width: 530px) {
+@media (max-height: 380px) and (min-width: 530px) {
   .dialog {
     --pad: 11px;
     --gap: 7px;
@@ -341,7 +346,11 @@
     min-height: 32px;
   }
   .layout dl > div {
-    min-height: 28px;
+    min-height: 25px;
+  }
+  .layout dt svg {
+    width: 15px;
+    height: 15px;
   }
 }
 .mobile,

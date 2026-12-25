@@ -195,7 +195,7 @@ export function createOptics(renderer: T.WebGLRenderer) {
       quad.render(renderer)
       quad.material = blur
       blur.uniforms.rays.value = 0
-      if (m?.chapter === 4) {
+      if (m?.chapter === 5) {
         sunlight.copy(sunDirection).transformDirection(camera.matrixWorldInverse)
         if (sunlight.z < -0.24) {
           sunlight.applyMatrix4(camera.projectionMatrix)
@@ -227,7 +227,7 @@ export function createOptics(renderer: T.WebGLRenderer) {
     u.pulse.value = flash
     u.t.value = time
     u.dark.value = dark
-    u.exposure.value = m?.chapter === 4 ? 0.97 : m?.chapter === 2 ? 1.12 : 1.04
+    u.exposure.value = m?.chapter === 5 ? 0.97 : m?.chapter === 2 ? 1.12 : 1.04
     quad.material = grade
     renderer.setRenderTarget(null)
     renderer.clear()

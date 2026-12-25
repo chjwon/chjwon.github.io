@@ -47,8 +47,10 @@ const quality = ['auto', 'high', 'low'] as const
 const pref = 'sb-settings-v1'
 const armoryKey = 'sb-loadout-v1'
 const guideKey = 'sb-briefing-v1'
+// Keep scores tied to the original locations when inserting the transfer hall.
+const scoreSuffix: Record<Chapter, string> = { 1: '', 2: '-2', 3: '-hall', 4: '-3', 5: '-4' }
 function scoreKey(level: string, chapter: Chapter) {
-  return 'sb-best-' + level + (chapter === 1 ? '' : '-' + chapter)
+  return 'sb-best-' + level + scoreSuffix[chapter]
 }
 function readBest(level: string, chapter: Chapter) {
   try {
@@ -56,6 +58,11 @@ function readBest(level: string, chapter: Chapter) {
   } catch {
     return 0
   }
+}
+function saveSettings(settings: Settings) {
+  try {
+    localStorage.setItem(pref, JSON.stringify({ ...settings, campaign: 2 }))
+  } catch {}
 }
 export default function Game({ cover }: { cover: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -94,8 +101,12 @@ export default function Game({ cover }: { cover: string }) {
         quality.includes(p.quality) &&
         p.sensitivity >= 0.25 &&
         p.sensitivity <= 2
-      )
-        saved = { ...saved, ...p, chapter: order.includes(p.chapter) ? p.chapter : 1 }
+      ) {
+        const legacy = !p.campaign || p.campaign === 1
+        const chapter = legacy && (p.chapter === 3 || p.chapter === 4) ? p.chapter + 1 : p.chapter
+        saved = { ...saved, ...p, chapter: order.includes(chapter) ? chapter : 1 }
+        if (legacy) saveSettings(saved)
+      }
     } catch {}
     try {
       seenGuide.current = localStorage.getItem(guideKey) === '1'
@@ -158,9 +169,7 @@ export default function Game({ cover }: { cover: string }) {
     setSettings(next)
     if (p.difficulty || p.chapter) setBest(readBest(next.difficulty, next.chapter))
     if (p.muted !== undefined) engine.current?.mute(p.muted)
-    try {
-      localStorage.setItem(pref, JSON.stringify(next))
-    } catch {}
+    saveSettings(next)
   }
   const cycle = (d: number) => update({ difficulty: levels[(levels.indexOf(difficulty) + d + 3) % 3] })
   function saveParts(parts: Loadout) {
@@ -218,13 +227,35 @@ export default function Game({ cover }: { cover: string }) {
   const headline = paused
     ? l('Paused', '일시정지')
     : won
-      ? chapter === 4
+      ? chapter === 5
         ? l('Daybreak', '새벽')
         : chapter === 1
           ? l('Extracted', '탈출 성공')
           : l('Sector clear', '구역 돌파')
       : l('Signal lost', '작전 실패')
   const board = result && (won || failed)
+  const jumpStage = chapter === 4 || chapter === 5
+  function failureHint() {
+    if (result && result.hostageHP <= 0)
+      return l(
+        'The rescue team didn’t make it. Shoot the drones aiming at the hostages first.',
+        '구조대원을 지키지 못했습니다. 인질을 조준하는 드론부터 격추하세요.',
+      )
+    if (result && result.busHP <= 0)
+      return l(
+        'The rescue bus was destroyed. Move close and press E or tap ◈ to repair it.',
+        '구조 버스가 파괴되었습니다. 버스 가까이에서 E 키나 ◈ 버튼을 눌러 수리하세요.',
+      )
+    if (chapter === 5)
+      return l(
+        'Double jump over the blue wall. When the bridge breaks, overload B and shoot the core from the highest beam.',
+        '푸른 전류 벽은 2단 점프로 넘으세요. 다리가 무너지면 B를 과부하시키고 가장 높은 철골에 올라 코어를 쏘세요.',
+      )
+    return l(
+      'Break line of sight. Sidestep amber divers and take cover from blue sniper beams.',
+      '주황색 돌격기는 옆으로 피하고 파란 조준선이 보이면 엄폐하세요.',
+    )
+  }
   return (
     <main lang={ko ? 'ko' : 'en'} className={s.root} data-playing={playing} data-range={range}>
       <canvas className={s.world} ref={canvas} aria-label="Seoul Blackout" />
@@ -238,7 +269,7 @@ export default function Game({ cover }: { cover: string }) {
             <Flashlight />
           </button>
         )}
-        {!range && chapter === 4 && (
+        {!range && jumpStage && (
           <button data-action="jump" aria-label={l('Jump', '점프')}>
             {l('JUMP', '점프')}
           </button>
@@ -265,7 +296,7 @@ export default function Game({ cover }: { cover: string }) {
           ◈
         </button>
       </div>
-      {guide && <Briefing ko={ko} onStart={enterMission} onBack={() => setGuide(false)} />}
+      {guide && <Briefing ko={ko} jumpStage={jumpStage} onStart={enterMission} onBack={() => setGuide(false)} />}
       {armory && (
         <Armory
           ko={ko}
@@ -398,20 +429,7 @@ export default function Game({ cover }: { cover: string }) {
                           : l('Track crew signal missed. ', '정비반 무전 미수신. ')
                         : '') + stage.complete[language]
                     : failed
-                      ? result?.busHP === 0
-                        ? l(
-                            'The rescue bus was destroyed. Stay close and press E to repair it.',
-                            '구조 버스가 파괴되었습니다. 차량 가까이에서 수리하세요.',
-                          )
-                        : chapter === 4
-                          ? l(
-                              'Keep moving through missile strikes. Jump as the blue wave reaches you.',
-                              '미사일이 떨어질 때는 계속 이동하세요. 푸른 충격파가 다가오면 점프하세요.',
-                            )
-                          : l(
-                              'Break line of sight. Sidestep amber divers and take cover from blue sniper beams.',
-                              '주황색 돌격기는 옆으로 피하고 파란 조준선이 보이면 엄폐하세요.',
-                            )
+                      ? failureHint()
                       : stage.mission[language]}
                 </p>
                 {board && (
@@ -512,7 +530,7 @@ export default function Game({ cover }: { cover: string }) {
               <Expand size={14} />
               {l('Mouse + keyboard', '마우스 + 키보드')}
             </span>
-            <span className={s.mobileInfo}>{l('Play in landscape for the best view', '가로 모드 권장')}</span>
+            <span className={s.mobileInfo}>{l('Landscape recommended', '가로 모드 권장')}</span>
             <span>{best ? l('Personal best  ', '최고 점수  ') + best : '서울  ·  ' + stage.hour + ' KST'}</span>
           </footer>
         </div>

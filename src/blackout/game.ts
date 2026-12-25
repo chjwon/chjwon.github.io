@@ -1,6 +1,6 @@
 import { WebGLRenderer } from 'three'
 import { createWorld } from './world'
-import { introSeconds, openings } from './story'
+import { introSeconds, openings, outroSeconds } from './story'
 import { createHud } from './hud'
 import {
   clamp,
@@ -26,7 +26,7 @@ export type Settings = {
 }
 export type Summary = Pick<
   Mission,
-  'time' | 'score' | 'frags' | 'accuracy' | 'recovered' | 'power' | 'difficulty' | 'chapter' | 'busHP'
+  'time' | 'score' | 'frags' | 'accuracy' | 'recovered' | 'power' | 'difficulty' | 'chapter' | 'busHP' | 'hostageHP'
 >
 export type Screen = 'menu' | 'paused' | 'playing' | 'range' | 'won' | 'lost' | 'error'
 export function createGame(
@@ -114,6 +114,12 @@ export function createGame(
     skipIntro = true
     return true
   }
+  function finish() {
+    stop()
+    const { time, score, frags, accuracy, recovered, power, difficulty, chapter, busHP, hostageHP } = m
+    afterAction = window.setTimeout(() => audio.pause(), 5000)
+    change(m.status, { time, score, frags, accuracy, recovered, power, difficulty, chapter, busHP, hostageHP })
+  }
   function loop(now: number) {
     if (!running) return
     const elapsed = last ? Math.max((now - last) / 1000, 0.001) : 1 / 60
@@ -136,6 +142,20 @@ export function createGame(
       i.right = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
       i.sprint = !!held('ShiftLeft', 'ShiftRight')
       i.crouch = keys.has('KeyC')
+    }
+    if (intro < 1 && m.status === 'won') {
+      const before = intro
+      intro = skipIntro ? 1 : Math.min(1, intro + dt / outroSeconds(m.chapter))
+      if (!skipIntro && before < 0.5 && intro >= 0.5) audio.play('radio', 0, 0)
+      if (intro === 1) {
+        hud.intro(1, settings.ko, touch, m.chapter, true)
+        finish()
+      } else {
+        world.departure(m, intro, dt)
+        hud.intro(intro, settings.ko, touch, m.chapter, true)
+        frame = requestAnimationFrame(loop)
+      }
+      return
     }
     if (intro < 1) {
       const skip = skipIntro
@@ -188,23 +208,15 @@ export function createGame(
     m.events.length = 0
     swayX *= Math.exp(-dt * 10)
     swayY *= Math.exp(-dt * 10)
-    if (m.status === 'playing') frame = requestAnimationFrame(loop)
-    else {
-      stop()
-      const { time, score, frags, accuracy, recovered, power, difficulty, chapter, busHP } = m
-      if (m.status === 'won' && (m.chapter === 1 || m.chapter === 4)) {
-        const leave = (t: number) => {
-          const seconds = Math.min((t - now) / 1000, 4.8)
-          world.departure(m, seconds, (t - last) / 1000)
-          last = t
-          if (seconds < 4.8) frame = requestAnimationFrame(leave)
-        }
-        if (matchMedia('(prefers-reduced-motion: reduce)').matches) world.departure(m, 0, 0)
-        else frame = requestAnimationFrame(leave)
-      }
-      afterAction = window.setTimeout(() => audio.pause(), 5000)
-      change(m.status, { time, score, frags, accuracy, recovered, power, difficulty, chapter, busHP })
+    if (m.status === 'lost') return finish()
+    // A victory shot, never a menu overlay on top of the last objective.
+    if (m.status === 'won') {
+      resetInput()
+      intro = 0
+      canvas.setAttribute('data-intro', '')
+      audio.play(m.chapter === 1 ? 'train' : m.chapter === 2 ? 'knock' : 'radio', 0, 0)
     }
+    frame = requestAnimationFrame(loop)
   }
   function start(value: Settings, resume: boolean, loadout: Loadout, rangeGun?: Gun, retry = false) {
     if (running) return

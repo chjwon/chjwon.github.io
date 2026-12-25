@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Mission } from './mission'
+import { rescueWalkway } from './boot-scene'
 import { Tile, streetAtlas } from './boulevard-art'
 import { Geometry, Lights, fire } from './boulevard-mesh'
 import { grain, asphalt } from './boulevard-road'
@@ -209,14 +210,14 @@ function traffic(b: Geometry, l: Lights) {
       }
     }
   }
-  for (const z of [-50, -15, 19, 54]) {
+  for (const z of [-50, -15, 9, 54]) {
     for (const s of [-1, 1]) {
       b.box(14.54 * s, 3.63, z, 0.261, 7.32, 0.244, metal)
       b.box(14.54 * s, 1.15, z, 0.41, 2.3, 0.42, dark)
     }
     for (const h of [5.62, 6.17]) b.box(0, h, z, 29.11, 0.16, 0.19, metal)
     for (let x = -14; x < 15; x++) b.box(x, 5.92, z, 0.07, 0.61, 0.125, dark)
-    const direction = z === -50 ? Tile.Bridge : z === 19 ? Tile.Gangnam : z === -15 ? Tile.Safety : undefined
+    const direction = z === -50 ? Tile.Bridge : z === 9 ? Tile.Gangnam : z === -15 ? Tile.Safety : undefined
     if (direction !== undefined) {
       const x = direction === Tile.Safety ? 0 : 3.31
       b.box(x, 6.637, z + 0.395, 6.41, 2.08, 0.159, dark)
@@ -224,7 +225,7 @@ function traffic(b: Geometry, l: Lights) {
       b.box(x, 7.72, z + 0.37, 6.39, 0.094, 0.52, metal)
     }
     for (const s of [-1, 1]) {
-      const live = z === 19 || z === -50
+      const live = z === 9 || z === -50
       for (const mid of [s * 4.7, s * 10.14]) {
         b.box(mid, 5.202, z, 2.41, 0.641, 0.45, 0x08131a)
         for (let j = 0; j < 4; j++) {
@@ -287,6 +288,7 @@ export function createBoulevard(scene: T.Scene, cover: number[][]) {
   const base = lacquer(texture, noise, flux, clock, busPos, flash, true)
   const paint = lacquer(texture, noise, flux, clock, busPos, flash, false)
   const road = asphalt(cover, noise, random, flux)
+  const walkway = rescueWalkway(scene, noise)
   const fore = beams(
     [
       [-0.941, 0.843, -3.5],
@@ -365,6 +367,7 @@ export function createBoulevard(scene: T.Scene, cover: number[][]) {
       distress.visible = m.busHP < 35
       coach.position.y = 0.009 * Math.sin(m.time * 8)
       road.update(m.time, m.busZ, m.flash)
+      walkway(m)
       key.position.x = 2 + camera.position.x * 0.13
       if (dt > 0) coach.rotation.z = 0.0024 * Math.sin(m.time * 3)
     },

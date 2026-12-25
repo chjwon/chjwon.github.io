@@ -6,6 +6,7 @@ const speakers = {
   control: ['EUNCHAE  /  CONTROL', '은채  ·  관제실'],
   medic: ['YUNJI  /  MEDIC', '윤지  ·  구급대원'],
   driver: ['MINJAE  /  BUS 07', '민재  ·  구조 07호'],
+  rescue: ['SORA  /  RESCUE', '소라  ·  구조대장'],
   crew: ['TRACK CREW', '선로 정비반'],
   log: ['INCIDENT LOG  /  23:58', '운행 기록  ·  23시 58분'],
 } as const
@@ -40,6 +41,11 @@ export const openings: Record<Chapter, Line[]> = {
       '구조 07호입니다. 두 분 다 수술이 급해요. 야전병원까지 남은 길은 한강대교뿐입니다.',
     ],
     [
+      'control',
+      'The patrols shoot at anyone near the relays. Take them down or the train can’t stop here.',
+      '배전반에 다가가면 드론이 쏴요. 드론을 격추하고 전기를 넣어야 막차가 여기 서요.',
+    ],
+    [
       'signal',
       'Dad, stay with Yunji. I’ll get the last train running. We’re crossing that bridge together.',
       '아빠, 윤지 씨랑 같이 있어. 내가 막차 살려서 갈게. 우리 같이 다리 건너자.',
@@ -58,11 +64,33 @@ export const openings: Record<Chapter, Line[]> = {
     ],
     [
       'driver',
-      '07 waiting at Exit 4. Keep your light on. I’ll signal from the street.',
-      '07호, 4번 출구 앞입니다. 손전등 켜고 올라오세요. 제가 밖에서 신호 보낼게요.',
+      'I’m outside Exit 4. The crew went down to unlock it. Can you guide the patients to the shutter?',
+      '4번 출구를 열러 구조대가 내려갔어요. 손전등으로 환자들을 셔터까지 안내해 주세요.',
     ],
   ],
   3: [
+    [
+      'rescue',
+      'Seojin, see the red scanner? Three of us came for the patients. The Warden locked us in.',
+      '서진 씨, 빨간 스캐너 보이세요? 환자 모시러 온 저희 셋을 지휘기가 가뒀어요.',
+    ],
+    [
+      'medic',
+      'They have the exit key. I’ll keep the patients behind the shutter. Please get them out.',
+      '4번 출구 열쇠가 저분들한테 있어요. 환자들은 제가 셔터 뒤에서 지킬게요.',
+    ],
+    [
+      'rescue',
+      'Use the console on your left. The patrols will fire on us as soon as the scan stops.',
+      '왼쪽 단말기로 감시망을 끌 수 있어요. 스캔이 멈추면 드론들이 우리를 쏠 거예요.',
+    ],
+    [
+      'signal',
+      'Stay low. I’ll draw their fire. Once it’s clear, run for Exit 4.',
+      '몸 낮추세요. 제가 시선을 끌게요. 사격이 멎으면 4번 출구로 뛰세요.',
+    ],
+  ],
+  4: [
     [
       'medic',
       'Both patients are aboard 07. Your dad’s pulse is fading. We need that operating room.',
@@ -74,12 +102,22 @@ export const openings: Record<Chapter, Line[]> = {
       '강 건너 야전병원은 비상 전원이 살아 있대요. 그런데 놈들이 버스 신호를 잡았어요.',
     ],
     [
+      'rescue',
+      'That case on the right is ours. Put the boots on and kick again in midair.',
+      '오른쪽 상자에 저희 부츠가 있어요. 신고 뛰어오른 다음, 공중에서 한 번 더 발을 굴러요.',
+    ],
+    [
+      'driver',
+      'The barrier won’t lift from here. The manual switch is on the third platform.',
+      '차단기가 여기선 안 열려요. 세 번째 발판 위에 수동 스위치가 보입니다.',
+    ],
+    [
       'signal',
-      'Keep the lights on for the ambulance crew. I’ll get us to Hangang Bridge.',
-      '구급대가 찾을 수 있게 비상등 켜 두세요. 한강대교까지 제가 지킬게요.',
+      'I’ll open the road. Keep Dad talking until we reach the bridge.',
+      '길은 제가 열게요. 다리 도착할 때까지 아버지한테 계속 말 좀 걸어 주세요.',
     ],
   ],
-  4: [
+  5: [
     [
       'medic',
       'Seojin, your dad and the other patient are still on 07. The surgical team is waiting across the river.',
@@ -92,8 +130,8 @@ export const openings: Record<Chapter, Line[]> = {
     ],
     [
       'control',
-      'The Warden is targeting the bridge. Cut both shield relays before it takes out the deck.',
-      '지휘기가 다리를 조준해요. 도로가 무너지기 전에 A와 B 전원을 끊고 보호막을 벗겨요.',
+      'That’s the Warden broadcasting the lockdown. Cut A and B, then shoot it down to stop every drone.',
+      '저게 봉쇄 명령을 내리는 지휘기예요. A와 B를 끊고 저걸 격추하면 드론이 전부 멎어요.',
     ],
     [
       'signal',
@@ -102,6 +140,65 @@ export const openings: Record<Chapter, Line[]> = {
     ],
   ],
 }
+export const interludes: Record<Chapter, Line[]> = {
+  1: [
+    ['signal', 'I’m on the last train. Dad? Can you hear me?', '막차 탔어. 아빠? 내 말 들려?'],
+    [
+      'medic',
+      'He squeezed my hand. Get off at Dongho and follow the green crosses underground.',
+      '지금 제 손을 꼭 잡으셨어요. 동호역에서 내려 지하상가의 초록 십자가를 찾아오세요.',
+    ],
+  ],
+  2: [
+    [
+      'dad',
+      'That tapping on the other side… Three short, three long. Someone’s calling for help.',
+      '서진아, 저쪽에서 문 두드리는 소리… 짧게 셋, 길게 셋. 저거 구조 신호야.',
+    ],
+    [
+      'rescue',
+      'Rescue One to 07. We’re trapped in the transfer hall. Don’t bring the patients through!',
+      '구조 1팀, 07호 들리십니까? 환승홀에 갇혔습니다. 환자들 데려오지 마세요!',
+    ],
+  ],
+  3: [
+    [
+      'rescue',
+      'Exit 4 unlocked. Yunji, bring them through. We’ll help them up the ramp.',
+      '4번 출구 열었습니다. 윤지 씨, 이제 나오세요. 경사로부터는 저희가 부축할게요.',
+    ],
+    [
+      'driver',
+      'Patients boarding. The road is sealed. Sora, we’re going to need those boots.',
+      '환자 두 분 탑승 중입니다. 그런데 도로에 차단기가 내려왔어요. 소라 대장님, 부츠 좀 빌립시다.',
+    ],
+  ],
+  4: [
+    [
+      'dad',
+      'Seojin… you’re still out there? I can see your light in the rain.',
+      '서진아… 아직 밖에 있니? 빗속에 네 불빛이 보인다.',
+    ],
+    [
+      'signal',
+      'Follow that light, Dad. I’ll take it across the bridge first.',
+      '아빠, 그 불빛만 보고 있어. 내가 먼저 다리 건너가서 비춰 줄게.',
+    ],
+  ],
+  5: [
+    [
+      'signal',
+      'North end clear. Minjae, follow my light. Bring them home.',
+      '북단 이상 없습니다. 민재 씨, 제 불빛 보이시죠? 이제 건너오세요.',
+    ],
+    [
+      'medic',
+      'We made it, Seojin. The surgeons are here. I’ll call as soon as he wakes up.',
+      '서진 씨, 우리 건넜어요. 수술팀이 마중 나왔어요. 아버님 깨시면 바로 연락드릴게요.',
+    ],
+  ],
+}
+export const outroSeconds = (chapter: Chapter) => interludes[chapter].length * 4
 export const introSeconds = (chapter: Chapter) => openings[chapter].length * 4.4
 
 // Keep dialogue on the simulation clock, so a pause freezes a line and an
@@ -280,6 +377,78 @@ export function conversation() {
         3,
       )
     } else if (m.chapter === 3) {
+      cue('start', !m.freedom, [
+        'rescue',
+        'The release is on the left, by the scanner. We’ll wait for your signal.',
+        '스캐너 왼쪽에 해제 단말기가 있어요. 신호 기다릴게요.',
+      ])
+      cue(
+        'unlock',
+        m.freedom === 1,
+        [
+          'signal',
+          'I’ve started the override. Watch for lasers aimed into the pen.',
+          '수동 해제 시작합니다. 안쪽으로 뻗는 조준선부터 끊을게요.',
+        ],
+        2,
+      )
+      cue(
+        'rear',
+        m.wave === 2,
+        ['control', 'Patrols behind you! They came through the mall.', '뒤쪽이요! 지하상가 쪽에서도 드론이 들어와요.'],
+        3,
+      )
+      cue(
+        'last',
+        m.wave === 3,
+        [
+          'rescue',
+          'One last group. Keep them off us while I turn the key.',
+          '마지막 무리예요. 제가 열쇠를 돌리는 동안 저놈들 좀 막아 주세요.',
+        ],
+        3,
+      )
+      cue(
+        'safe',
+        m.freedom === 2,
+        [
+          'rescue',
+          'All three accounted for! Meet me at the yellow 4.',
+          '세 명 모두 무사합니다! 노란색 4번 출구에서 만나요.',
+        ],
+        5,
+      )
+    } else if (m.chapter === 4) {
+      cue(
+        'gear',
+        m.atGate && !m.boots,
+        [
+          'rescue',
+          'The manual switch is up high. Grab the boots to the right of 07.',
+          '스위치가 높이 있어요. 07호 오른쪽 상자에서 부츠를 챙기세요.',
+        ],
+        2,
+      )
+      cue(
+        'boost',
+        m.boots && !m.gateOpen,
+        [
+          'rescue',
+          'Jump again before you start to fall. Land on each yellow edge to recharge.',
+          '뛰어올라 몸이 내려오기 전에 한 번 더 뛰세요. 착지하면 다시 쓸 수 있어요.',
+        ],
+        4,
+      )
+      cue(
+        'open',
+        m.gateOpen,
+        [
+          'driver',
+          'The road’s clear! Come back down to the bus. We move together.',
+          '차단기 열렸어요! 버스 옆으로 내려오세요. 같이 출발합니다.',
+        ],
+        5,
+      )
       cue('start', m.time < 5, [
         'driver',
         'I’ll stop at each ambush. Stay close. You can patch us up from either side.',
@@ -327,6 +496,26 @@ export function conversation() {
           '미사일이에요! 멈추지 마세요. A가 지휘기를 수리하고 있어요. 돌아가서 과부하시키세요!',
         ],
         3,
+      )
+      cue(
+        'arc',
+        m.bossPhase === 1 && (m.waveCharge > 0 || m.waveETA < 4),
+        [
+          'rescue',
+          'The deck is conducting the surge! Double jump when the wave reaches you.',
+          '다리 바닥에 전류가 흘러요! 충격파가 닿기 전에 2단 점프하세요.',
+        ],
+        4,
+      )
+      cue(
+        'climb',
+        !!m.boss && m.bossPhase === 2 && m.power === 2,
+        [
+          'rescue',
+          'See those three fallen beams on the right? Your boots can reach the top. Shoot from there!',
+          '오른쪽에 철골 세 개가 걸렸어요. 부츠로 맨 위에 올라가면 코어를 쏠 수 있어요!',
+        ],
+        5,
       )
       cue(
         'two',

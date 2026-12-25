@@ -265,20 +265,55 @@ function turbine() {
   return { joint, fan }
 }
 
+// The last armour layer deploys after the bridge cuts. Both doors share
+// geometry, including the two halves of the illuminated climb markings.
+function shutters(frame: T.Group, metal: T.MeshPhongMaterial) {
+  const door = new Batch(),
+    marks = new Batch()
+  door.box(0.49, 0, 0, 0.978, 1.94, 0.227, graphite, 0, true)
+  door.box(0.381, 0, 0.134, 0.745, 1.417, 0.105, black, 0, true)
+  door.box(0.842, 0, 0.085, 0.217, 1.777, 0.244, silver, 0, true)
+  for (const side of [-1, 1]) {
+    door.box(0.379, 0.758 * side, 0.147, 0.723, 0.239, 0.138, bone, -side * 0.201, true)
+    door.box(0.84, 0.46 * side, 0.205, 0.194, 0.195, 0.041, vermilion)
+    door.part(new T.CircleGeometry(0.049, 6), black, 0.84, 0.68 * side, 0.211)
+    marks.box(0.324, 0.206 * side, 0.19, 0.722, 0.128, 0.023, caution, -0.52)
+  }
+  const right = new T.Group()
+  const signal = marks.mesh(lamps())
+  right.add(door.mesh(metal), signal)
+  const left = right.clone()
+  left.scale.x = -1
+  frame.add(right, left)
+  let slide = 1
+  return (m: Mission, dt: number, exposed: boolean) => {
+    const t = m.collapseAge
+    left.visible = right.visible = t >= 2.99
+    if (!right.visible) return
+    const deploy = T.MathUtils.smoothstep(t, 2.99, 3.17)
+    if (m.transforming) slide = 1 - T.MathUtils.smoothstep(t, 3.14, 3.4)
+    else slide = T.MathUtils.clamp(slide + (exposed || m.wreck ? 1 : -1) * dt * 8, 0, 1)
+    right.position.set(1.09 * slide, 0, 0.3 + 1.27 * deploy)
+    left.position.set(-right.position.x, 0, right.position.z)
+    signal.material.color.setScalar(m.boss && m.power >= 2 && !exposed ? 1.5 + 1.4 * Math.sin(m.time * 5) ** 2 : 0)
+  }
+}
+
 function energy() {
   // Concentric plasma channels accelerate as the emitter charges.
   const shift = { value: 0 }
   const reset = { value: 0 }
   const pulse = { value: 0 }
   const charge = { value: 0 }
+  const breach = { value: false }
   const eye = new T.Mesh(
     new T.CircleGeometry(0.85, 56),
     new T.ShaderMaterial({
-      uniforms: { t: { value: 0 }, shift, reset, wave: pulse, charge },
+      uniforms: { t: { value: 0 }, shift, reset, wave: pulse, charge, breach },
       vertexShader: `varying vec2 v;
     void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader: `
-      varying vec2 v;uniform float t,charge,wave,shift,reset;
+      varying vec2 v;uniform float t,charge,wave,shift,reset;uniform bool breach;
       void main(){
         float r=length(v),a=atan(v.y,v.x);
         float shutter=sin(a*34.+t*3.+r*2.5)*.5+.5;
@@ -296,6 +331,12 @@ function energy() {
         mode+=vec3(1.,.52,.1)*(5.8*pupil+.12*volts+charge*volts);
         c=mix(c,mode,shift*(1.-.5*charge));
         c=mix(c,c.bgr*vec3(.3,2.,1.)+vec3(.24,.85,1.)*core,wave);
+        if(breach){
+          float arc=step(.26,abs(sin(a*2.)))*exp(-abs(r-.74)*23.);
+          float heat=exp(-r*r*5.)*(3.8+.73*sin(t*9.));
+          c=vec3(.23,.022,.003)*volts+vec3(1.,.38,.04)*(heat+2.6*arc+.45*iris);
+          c+=vec3(1.,.96,.82)*smoothstep(1.2,3.,heat)*3.2;
+        }
         c *= 1.-.967*reset;
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
@@ -352,7 +393,7 @@ function energy() {
     }),
   )
   glow.position.z = 1.942
-  return { eye, field, glow, shift, reset, pulse, charge }
+  return { eye, field, glow, shift, reset, pulse, charge, breach }
 }
 
 export function createCarrier(scene: T.Scene) {
@@ -363,8 +404,9 @@ export function createCarrier(scene: T.Scene) {
   const lampsMesh = lights.mesh(lamps(2.3))
   const rig = new T.Group(),
     frame = new T.Group()
-  const { field, eye, glow, shift, reset, pulse, charge } = energy()
+  const { field, eye, glow, shift, reset, pulse, charge, breach } = energy()
   frame.add(shell, lampsMesh, eye, glow)
+  const doors = shutters(frame, shell.material)
   rig.add(frame, field)
   scene.add(rig)
   const arms = [-1, 1].map((side) => hardpoint(frame, shell.material, lampsMesh.material, side))
@@ -390,9 +432,13 @@ export function createCarrier(scene: T.Scene) {
     const age = m.collapseAge
     const wave = m.waveCharge
     const fold = T.MathUtils.smoothstep
+    // Gate the light directly from the hit test, even while the doors move.
+    breach.value = m.bossPhase === 2 && !!m.boss && m.coreExposed
+    doors(m, dt, breach.value)
+    glow.visible = eye.visible = age < 3.4 || breach.value
     shift.value = fold(age, 0.43, 1.15)
-    reset.value = fold(age, 0.11, 0.55) - fold(age, 0.71, 1.03)
-    pulse.value = fold(wave, 0, 0.48)
+    reset.value = fold(age, 0.11, 0.55) - fold(age, 0.71, 1.03) + (breach.value ? 0 : fold(age, 3.14, 3.4))
+    pulse.value = breach.value ? 0 : fold(wave, 0, 0.48)
     const turn = fold(age, 0.24, 1.08)
     opening = !m.bossPhase ? 0 : m.bossPhase === 2 ? 1 : Math.min(1, opening + dt * 3.3)
     const progress = fold(opening, 0, 1)
@@ -400,7 +446,7 @@ export function createCarrier(scene: T.Scene) {
     const heat = m.wreck ? 1.4 * Math.cos(fall * 23) ** 2 : foe.charge ** 2 + foe.flash * 0.8 + 0.17 * unstable
     lampsMesh.material.color.setRGB(2.3 + unstable * 5, 2.3 + heat * 8, 2.3)
     frame.rotation.x = 0.021 * Math.sin(m.time * 2.7) + unstable * 0.038 + 0.62 * fall
-    emitter.intensity = (1.27 + heat * 6.34 + wave * 8) * (1 - reset.value)
+    emitter.intensity = glow.visible ? (1.27 + heat * 6.34 + wave * 8) * (1 - reset.value) : 0
     emitter.color.setHex(0xff5228).lerp(cyan, wave)
     shell.material.emissive.setRGB(
       0.009 + foe.damage * 0.76 + unstable * 0.082,

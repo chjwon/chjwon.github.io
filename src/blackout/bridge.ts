@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { busAtBridge, type Mission } from './mission'
 import { createCollapse } from './bridge-collapse'
+import { fallingWalkway } from './boot-scene'
 import { createAttacks } from './bridge-attacks'
 import { Geometry, Lights } from './boulevard-mesh'
 import { streetAtlas } from './boulevard-art'
@@ -498,6 +499,7 @@ export function createBridge(scene: T.Scene, cover: number[][]) {
   const deck = road(scene, cover, weather, sun.uniforms)
   scene.add(span, lights.mesh(lamps(1.35)), warning)
   const collapse = createCollapse(scene, weather)
+  const walkway = fallingWalkway(scene, weather)
   const attacks = createAttacks(scene)
   const carrier = createCarrier(scene)
   // Same vehicle and passengers the player escorted here. Park it behind
@@ -527,6 +529,7 @@ export function createBridge(scene: T.Scene, cover: number[][]) {
       }
       attacks(m)
       collapse(m)
+      walkway(m)
       dawn.update(m.time)
       barrage(m)
       deck.update(m)

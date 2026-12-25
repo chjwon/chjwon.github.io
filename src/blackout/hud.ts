@@ -1,5 +1,5 @@
 import { Vector3, type PerspectiveCamera } from 'three'
-import { speaker, conversation, openings, type Line } from './story'
+import { speaker, conversation, openings, interludes, type Line } from './story'
 import { chapters } from './chapters'
 import { drawRoute } from './route-map'
 import {
@@ -22,7 +22,7 @@ const messages: Record<Notice, [string, string]> = {
   mall: ['Shine the light into a drone lens to stun it.', '드론 렌즈에 손전등을 비추면 잠시 멈춥니다.'],
   fuse: ['Fuse secured. Follow the marker to the second fuse.', '첫 번째 퓨즈 연결 완료. 두 번째 퓨즈를 연결하세요.'],
   gate: ['Both circuits live. Find the west shelter.', '잠금 회로 복구 완료. 서쪽 대피소 문을 여세요.'],
-  cross: ['Shutter open. Get to street level.', '셔터 개방. 지상으로 이동하세요.'],
+  cross: ['Shutter open. Enter the transfer hall.', '셔터 개방. 환승홀로 이동하세요.'],
   street: ['Stay alongside the bus and protect it.', '버스 옆을 따라가며 차량을 보호하세요.'],
   escort: ['Road clear. Stay close to the bus.', '도로 확보. 버스 곁으로 이동하세요.'],
   ambush: ['Ambush! Destroy the drones attacking the bus.', '매복 공격! 버스를 공격하는 드론을 제거하세요.'],
@@ -167,6 +167,20 @@ export function createHud(canvas: HTMLCanvasElement) {
         ? 'EXTRACTION    ' + clock(Math.ceil(m.eta))
         : 'RELAY  ' + (m.power ? 'B' : 'A') + '    /    0' + (m.power + 1) + ' – 03'
     let symbol = ['A', 'B', '↑'][m.power]
+    if (chapter === 1 && !m.power && (m.time < 15 || m.clear)) {
+      const instruction = m.clear
+        ? touch
+          ? lang('Approach A and tap ◈', 'A에 접근해 ◈ 누르기')
+          : lang('Move up to A and press E', 'A에 접근해 E 누르기')
+        : !m.shots
+          ? touch
+            ? lang('Drag to aim, tap to fire', '오른쪽 드래그로 조준 후 사격')
+            : lang('Aim with your mouse  ·  Click to fire', '마우스로 조준  ·  좌클릭 사격')
+          : touch
+            ? lang('Dodge the laser by strafing', '조준선이 보이면 옆으로 이동')
+            : lang('A / D  ·  Dodge the laser', 'A / D  ·  좌우로 레이저 회피')
+      text(instruction, margin + 13, margin + 58, 13, mint)
+    }
     if (chapter === 1 && m.power === 2) {
       if (!m.routed) {
         head = 'SIGNAL   C   /   03 – 03'
@@ -201,7 +215,7 @@ export function createHud(canvas: HTMLCanvasElement) {
             : m.evacArrived
               ? m.eta > 0
                 ? lang('Opening shutter  ', '셔터 개방 중  ') + clock(Math.ceil(m.eta))
-                : lang('Take Exit 4 to the bus', '4번 출구로 버스에 합류')
+                : lang('Enter the transfer hall', '동호 환승홀로 이동')
               : !m.flashlight
                 ? lang('Turn the flashlight on', '손전등 켜기')
                 : !m.evacMoving
@@ -213,7 +227,22 @@ export function createHud(canvas: HTMLCanvasElement) {
         }
       }
     }
+    const doubleJump = touch ? lang('JUMP ×2', '점프 ×2') : 'SPACE ×2'
+    const nextStep = String(Math.min(m.stepIndex + 2, 3))
     if (chapter === 3) {
+      head =
+        'EXIT  04    /    ' +
+        (m.freedom === 1 ? lang('WAVE  ', '공격  ') + Math.max(1, m.wave) + ' / 3' : lang('RESCUE', '인질 구조'))
+      task = !m.freedom
+        ? lang('Start the manual release', '감시망 수동 해제 시작')
+        : m.freedom === 2
+          ? lang('Regroup at Exit 4', '4번 출구로 집결')
+          : m.enemies.length
+            ? lang('Defend the crew  ·  ', '구조대 보호  ·  ') + m.enemies.length
+            : lang('Watch both entrances', '양쪽 출입구 경계')
+      symbol = m.freedom === 2 ? '4' : m.freedom === 1 ? '+' : 'E'
+    }
+    if (chapter === 4) {
       head = '07    /   ' + lang('AMBUSH  ', '매복  ') + m.ambush + ' / 5     ' + lang('REPAIR  ', '수리  ') + m.repairs
       task =
         m.busZ <= -44
@@ -226,24 +255,41 @@ export function createHud(canvas: HTMLCanvasElement) {
                 ? lang('Catch up to bus', '버스에 접근')
                 : lang('Escort the bus', '버스 호위')
       symbol = '✚'
+      if (m.atGate) {
+        head = m.boots ? lang('JUMP BOOTS', '구조용 부츠') + '    /    ' + doubleJump : lang('ROADBLOCK', '도로 차단')
+        task = !m.boots
+          ? lang('Equip the jump boots', '2단 점프 부츠 장착')
+          : m.stepIndex === 2
+            ? lang('Use the switch', '차단기 수동 개방')
+            : lang('Climb the platforms  ', '발판 오르기  ') + nextStep + ' / 3'
+        symbol = !m.boots ? '↑' : m.stepIndex === 2 ? 'E' : nextStep
+      }
+    }
+    if (chapter === 3 || chapter === 4) {
+      const hall = chapter === 3
+      const health = hall ? m.hostageHP : m.busHP
       const by = margin + 85
       const bw = Math.min(360, Math.max(255, w * 0.49))
-      const col = m.busHP > 55 ? mint : m.busHP > 30 ? gold : red
-      const attacked = m.enemies.some((e) => e.attacksBus && e.target)
+      const col = health > 55 ? mint : health > 30 ? gold : red
+      const attacked = m.enemies.some((e) => (e.attacksBus || e.attacksHostages) && e.target)
       rect(x - bw / 2 - 10, by - 29, bw + 20, 48, '#030810c9')
       text(
-        lang('RESCUE 07', '구조 버스 07호') + (attacked ? lang('   •  LOCKED ON', '   •  피격 위험') : ''),
+        (hall
+          ? m.freedom === 2
+            ? lang('CREW SAFE', '구조대 확보')
+            : lang('HOSTAGES  ×3', '인질  3명')
+          : lang('RESCUE 07', '구조 버스 07호')) + (attacked ? lang('   •  LOCKED ON', '   •  피격 위험') : ''),
         x - bw / 2,
         by - 13,
         13,
         attacked ? red : white,
       )
-      text(Math.ceil(m.busHP) + '%', x + bw / 2, by - 13, 15, col, 'right', 'mono')
+      text(Math.ceil(health) + '%', x + bw / 2, by - 13, 15, col, 'right', 'mono')
       rect(x - bw / 2, by, bw, 7, '#491a1c')
-      rect(x - bw / 2, by, (bw * m.busHP) / 100, 7, col)
+      rect(x - bw / 2, by, (bw * health) / 100, 7, col)
       for (let i = 1; i < 10; i++) rect(x + bw * (i / 10 - 0.5), by, 1.5, 7, '#09151ccc')
     }
-    if (chapter === 4) {
+    if (chapter === 5) {
       const relay = (m.rebootPylon >= 0 ? m.rebootPylon : m.power) === 0 ? 'A' : 'B'
       head = 'PHASE   0' + (m.bossPhase + 1) + '    /    SHIELD   ' + (2 - m.power) + ' / 2'
       symbol = m.power < 2 ? relay : '↑'
@@ -255,18 +301,29 @@ export function createHud(canvas: HTMLCanvasElement) {
           : m.boss
             ? lang('Destroy command drone', '지휘 드론 격추')
             : lang('Signal bus 07 at the north end', '북단에서 07호에 신호 보내기')
+      if (m.boss && m.power === 2 && m.bossPhase === 2) {
+        head = 'PHASE   03    /    ' + doubleJump
+        task = m.coreExposed
+          ? lang('Fire at the exposed core', '노출된 코어 사격')
+          : lang('Climb fallen steel  ', '무너진 철골 오르기  ') + nextStep + ' / 3'
+        symbol = m.coreExposed ? '!' : nextStep
+      }
       if (m.boss) {
         const by = margin + 84
         const bw = Math.min(350, w * 0.54)
         const hp = m.boss.hp / m.boss.maxHp
         rect(x - bw / 2, by, bw, 5, '#140d0eaa')
-        rect(x - bw / 2, by, bw * hp, 5, m.power < 2 ? mint : red)
+        rect(x - bw / 2, by, bw * hp, 5, !m.coreExposed ? mint : red)
         text(
           (m.rebootPylon >= 0
             ? lang('REPAIRING', '자가 수리 중')
             : m.power < 2
               ? lang('SHIELDED', '보호막 가동')
-              : 'WARDEN') +
+              : !m.coreExposed
+                ? lang('ARMOURED', '장갑 폐쇄')
+                : m.bossPhase === 2
+                  ? lang('CORE OPEN', '코어 노출')
+                  : 'WARDEN') +
             '    ' +
             Math.max(1, Math.round(100 * hp)) +
             '%',
@@ -278,22 +335,28 @@ export function createHud(canvas: HTMLCanvasElement) {
           'mono',
         )
         for (const fraction of phaseThresholds) rect(x + bw * (fraction - 0.5) - 1, by - 1, 2, 7, '#151211')
-        const jump = m.waveETA
+        const aboveArc = m.bossPhase === 2 && m.height >= 1.55 && (m.grounded || m.stepIndex >= 0)
+        const jump = aboveArc ? Infinity : m.waveETA
         const missile = m.missileETA
-        if (jump < 1.4 || (!m.inBlastZone && (jump < 3.8 || m.waveCharge > 0 || m.missiles.length))) {
+        if (jump < 1.4 || (!m.inBlastZone && (jump < 3.8 || (!aboveArc && m.waveCharge > 0) || m.missiles.length))) {
           const pulse = jump < 1.4 || (!m.missiles.length && (jump < 3.8 || m.waveCharge > 0))
           const color = pulse ? '#83f4ff' : missile < Infinity ? '#ff8562' : gold
-          const urgent = pulse ? jump < 0.48 : missile < 0.68
+          const urgent = pulse ? jump < 0.86 : missile < 0.68
           const action = pulse
-            ? (jump < 0.48 ? lang('JUMP NOW', '지금 점프') : lang('SHOCKWAVE', '충격파 접근')) +
-              (touch ? (jump < 0.48 ? '' : lang('   /   JUMP', '   /   점프')) : '   /   SPACE')
+            ? urgent
+              ? m.boosted
+                ? lang('BOOST', '추진 중')
+                : m.grounded
+                  ? lang('JUMP NOW', '지금 점프') + '  /  ' + doubleJump
+                  : lang('JUMP AGAIN', '한 번 더 점프')
+              : lang('SURGE', '충격파 접근') + '  /  ' + doubleJump
             : missile < Infinity
               ? lang('MISSILES   /   MOVE', '미사일   /   이동하세요')
               : lang('SALVO   /   KEEP MOVING', '연속 폭격   /   계속 이동')
           const length = pulse ? jump : missile
           const long = Number.isFinite(length)
           const width = Math.min(300, w - 48)
-          const cy = y - 65
+          const cy = Math.max(margin + 117, y - 65)
           rect(x - width / 2, cy - 15, width, 31, urgent ? '#080d0ffc' : '#06131edd')
           text(action, x - (long ? 24 : 0), cy, urgent ? 17 : 15, color, 'center')
           if (long) {
@@ -314,6 +377,25 @@ export function createHud(canvas: HTMLCanvasElement) {
     rect(margin, margin, 3, 43, gold)
     text(head, margin + 13, margin + 7, 12, gold, 'left', 'mono')
     text(task, margin + 13, margin + 32, small ? 16 : 19)
+    if (m.boots && w >= 740) {
+      const color = m.boosted ? dim : !m.grounded ? gold : mint
+      for (let j = 0; j < 2; j++) {
+        const sy = margin + 64 - j * 5
+        line(margin + 13, sy, margin + 19, sy - 3, color, 2)
+        line(margin + 19, sy - 3, margin + 25, sy, color, 2)
+      }
+      text(
+        m.boosted
+          ? lang('BOOST SPENT', '착지 시 충전')
+          : !m.grounded
+            ? lang('JUMP AGAIN', '공중 점프 가능')
+            : lang('BOOTS READY', '부츠 준비'),
+        margin + 33,
+        margin + 61,
+        12,
+        color,
+      )
+    }
     if (w >= 790) {
       const yaw = (m.yaw * 180) / Math.PI
       for (let a = Math.round(yaw / 5) * 5 - 35; a < yaw + 36; a += 5) {
@@ -384,7 +466,7 @@ export function createHud(canvas: HTMLCanvasElement) {
       const back = pos.z > 1
       const side = Math.sin(Math.atan2(p.x - m.player.x, m.player.z - p.z) - m.yaw)
       const sx = back ? (side < 0 ? 36 : w - 36) : clamp((1 + pos.x) * x, 36, w - 36)
-      const sy = back ? y : clamp((1 - pos.y) * y, margin + 85, h - 115)
+      const sy = back ? y : clamp((1 - pos.y) * y, margin + (chapter >= 3 ? 127 : 85), h - 115)
       ctx.save()
       ctx.globalAlpha = 0.94 - 0.6 * m.aim
       ctx.translate(sx, sy)
@@ -406,14 +488,18 @@ export function createHud(canvas: HTMLCanvasElement) {
     }
     if (destination === m.boss) {
       if (offscreen(destination)) marker(destination, '!', red)
-    } else if (chapter === 3 && m.enemies.length && m.busGap < 8) {
+    } else if (chapter === 4 && m.enemies.length && m.busGap < 8) {
       // A drone may be hidden behind the bus. Point at the closest threat
       // when no contact is visible, even on displays without a radar.
       if (!m.enemies.some((e) => !offscreen(e) && m.canSee(m.player, e))) {
         const threat = m.enemies.reduce((a, b) => (distance(m.player, a) < distance(m.player, b) ? a : b))
         marker(threat, '!', red)
       }
-    } else if (chapter === 3 ? m.busGap > 2.5 : distance(destination, m.player) > 2.55)
+    } else if (
+      chapter === 4 && !m.atGate
+        ? m.busGap > 2.5
+        : !(chapter === 3 && m.freedom === 1) && distance(destination, m.player) > 2.55
+    )
       marker(destination, symbol, gold)
     const knife = m.weapon === 'knife'
     if (!knife && !m.reserve && m.ammo < 10) {
@@ -425,8 +511,11 @@ export function createHud(canvas: HTMLCanvasElement) {
     if (chapter === 1 && !m.recovered && (m.routed || distance(m.player, radio) < 10) && m.nearby !== 'radio')
       marker(radio, '?', mint)
     if (chapter === 1 && m.routed && !m.logRead && m.nearby !== 'logbook') marker(logbook, '+', mint)
-    if (
-      ((chapter === 2 && m.holdForDrones) || (chapter === 1 && m.power < 2)) &&
+    const incoming =
+      chapter === 3 && m.enemies.find((e) => e.attacksHostages && e.target && (offscreen(e) || !m.canSee(m.player, e)))
+    if (incoming) marker(incoming, '!', red)
+    else if (
+      (chapter === 3 || (chapter === 2 && m.holdForDrones) || (chapter === 1 && m.power < 2)) &&
       m.enemies.length &&
       !m.enemies.some((e) => !offscreen(e) && m.canSee(m.player, e))
     ) {
@@ -439,7 +528,8 @@ export function createHud(canvas: HTMLCanvasElement) {
       if (pos.z > 1 || Math.abs(pos.x) > 1 || Math.abs(pos.y) > 1) continue
       const sx = x * (1 + pos.x),
         sy = y * (1 - pos.y)
-      if (e.role && !e.stun && (e.charge || distance(e, m.player) < 14)) {
+      if (e.attacksHostages && e.target) text(lang('CREW LOCK', '인질 조준'), sx, sy - 10, 13, gold, 'center')
+      else if (e.role && !e.stun && (e.charge || distance(e, m.player) < 14)) {
         const sniper = e.role === 'sniper'
         text(
           sniper ? lang('SNIPER', '저격형') : lang('DIVER', '돌격형'),
@@ -491,9 +581,11 @@ export function createHud(canvas: HTMLCanvasElement) {
     if (!transmission && m.noticeTime > 0 && m.aim < 0.6 && !near && !m.missiles.length && m.waveZ === null) {
       ctx.globalAlpha = clamp(m.noticeTime * 3)
       const msg =
-        m.notice === 'bridge' && m.rebootPylon >= 0
-          ? lang('Overload the active relay to stop repairs.', '재가동된 장치를 과부하시켜 수리를 막으세요.')
-          : messages[m.notice][ko ? 1 : 0]
+        m.bossPhase === 2 && m.power === 2 && m.boss && !m.coreExposed
+          ? lang('Climb the fallen beams to expose the core.', '무너진 철골 꼭대기에 올라 코어를 노리세요.')
+          : m.notice === 'bridge' && m.rebootPylon >= 0
+            ? lang('Overload the active relay to stop repairs.', '재가동된 장치를 과부하시켜 수리를 막으세요.')
+            : messages[m.notice][ko ? 1 : 0]
       const cy = small ? margin + (chapter >= 3 ? 126 : 88) : bottom - 76
       ctx.font = 'bold 14px Arial, sans-serif'
       const size = Math.min(w - 20, ctx.measureText(msg).width + 34)
@@ -614,7 +706,7 @@ export function createHud(canvas: HTMLCanvasElement) {
         true,
         touch,
       )
-      const f = clamp(1 - Math.min(t, Math.abs(t - 1.85), transformationLength - t) * 10)
+      const f = clamp(1 - Math.min(t, Math.abs(t - 1.85), Math.abs(t - 3.03), transformationLength - t) * 10)
       if (f > 0) rect(0, 0, w, h, 'rgba(2,5,8,' + f + ')')
       ctx.restore()
       return
@@ -673,42 +765,30 @@ export function createHud(canvas: HTMLCanvasElement) {
     }
     const near = m.nearby
     const key = touch ? '◈' : '[ E ]'
-    const prompt =
-      near === 'turnout'
-        ? key + lang('  Set route to Dongho', '  동호 방면으로 전환')
-        : near === 'logbook'
-          ? key + lang('  Read incident log & resupply', '  운행 기록 확인 및 보급')
-          : near === 'shelter'
-            ? key + lang('  Open shelter', '  대피소 열기')
-            : near === 'fuse'
-              ? key + lang('  Connect fuse', '  퓨즈 연결')
-              : near === 'pylon'
-                ? key +
-                  (m.rebootPylon >= 0
-                    ? lang('  Overload backup', '  예비 회로 과부하')
-                    : lang('  Disable pylon', '  전력 장치 차단'))
-                : near === 'repair'
-                  ? key + lang('  Repair bus × ', '  차량 수리 × ') + m.repairs
-                  : near === 'stairs'
-                    ? key + lang('  Go upstairs', '  지상으로 이동')
-                    : near === 'evacuate'
-                      ? key +
-                        (m.chapter === 4 ? lang('  Signal bus 07', '  07호에 출발 신호') : lang('  Extract', '  탈출'))
-                      : near === 'radio'
-                        ? key + lang('  Relay distress call', '  구조 신호 발신')
-                        : near === 'board'
-                          ? key + lang('  Board train', '  열차 탑승')
-                          : near === 'switch'
-                            ? key + lang('  Restore power', '  전력 복구')
-                            : near === 'locked'
-                              ? lang('Eliminate all drones', '드론을 모두 제거하세요')
-                              : m.reload
-                                ? lang('RELOADING', '재장전 중')
-                                : !knife && m.ammo === 0 && !m.reserve
-                                  ? lang('Find a supply case', '보급 상자를 찾으세요')
-                                  : !knife && m.ammo <= m.capacity * 0.27 && !touch && m.reserve
-                                    ? lang('[ R ]   Reload', '[ R ]   재장전')
-                                    : ''
+    const actions: Partial<Record<NonNullable<Mission['nearby']>, string>> = {
+      release: lang('Override the scanner', '감시망 해제 시작'),
+      exitHall: lang('Board bus 07', '07호 탑승'),
+      boots: lang('Equip jump boots', '2단 점프 부츠 장착'),
+      openRoad: lang('Open the road', '차단기 개방'),
+      turnout: lang('Set route to Dongho', '동호 방면으로 전환'),
+      logbook: lang('Read incident log & resupply', '운행 기록 확인 및 보급'),
+      shelter: lang('Open shelter', '대피소 열기'),
+      fuse: lang('Connect fuse', '퓨즈 연결'),
+      pylon: m.rebootPylon >= 0 ? lang('Overload backup', '예비 회로 과부하') : lang('Disable pylon', '전력 장치 차단'),
+      repair: lang('Repair bus × ', '차량 수리 × ') + m.repairs,
+      stairs: lang('Enter the transfer hall', '환승홀 진입'),
+      evacuate: m.chapter === 5 ? lang('Signal bus 07', '07호에 출발 신호') : lang('Reach the bridge', '한강대교 진입'),
+      radio: lang('Relay distress call', '구조 신호 발신'),
+      board: lang('Board train', '열차 탑승'),
+      switch: lang('Restore power', '전력 복구'),
+    }
+    let prompt = ''
+    if (near && actions[near]) prompt = key + '  ' + actions[near]
+    else if (near === 'locked') prompt = lang('Eliminate all drones', '드론을 모두 제거하세요')
+    else if (m.reload) prompt = lang('RELOADING', '재장전 중')
+    else if (!knife && m.ammo === 0 && !m.reserve) prompt = lang('Find a supply case', '보급 상자를 찾으세요')
+    else if (!knife && m.ammo <= m.capacity * 0.27 && !touch && m.reserve)
+      prompt = lang('[ R ]   Reload', '[ R ]   재장전')
     if (prompt) {
       text(prompt, x, y + 68, 15, gold, 'center')
       if (m.reload) {
@@ -768,16 +848,18 @@ export function createHud(canvas: HTMLCanvasElement) {
           )
         : m.time < 9 && !touch
           ? lang(
-              'WASD  Move     LMB / F  Fire     RMB  Aim     1 / 2 / 3  Weapons',
-              'WASD 이동    좌클릭 / F 사격    우클릭 조준    1 / 2 / 3 무기 변경',
+              'WASD  Move     LMB / F  Fire     RMB  Aim     E  Use',
+              'WASD 이동    좌클릭 / F 사격    우클릭 조준    E 작동',
             )
           : ''
     if ((!small || (drag && !transmission)) && hint) text(hint, x, small ? bottom - 61 : bottom - 3, 12, dim, 'center')
   }
-  function intro(t: number, ko: boolean, touch: boolean, chapter: Chapter) {
+  function intro(t: number, ko: boolean, touch: boolean, chapter: Chapter, ending = false) {
     ctx.clearRect(0, 0, w, h)
-    const beat = t * openings[chapter].length
-    const lineData = openings[chapter][Math.floor(beat)]
+    if (t >= 1) return
+    const lines = (ending ? interludes : openings)[chapter]
+    const beat = t * lines.length
+    const lineData = lines[Math.floor(beat)]
     const x = w * 0.055
     const bar = Math.max(26, h * 0.068)
     ctx.save()
@@ -789,7 +871,15 @@ export function createHud(canvas: HTMLCanvasElement) {
     rect(0, 0, w, bar, '#040608')
     rect(0, h - bar, w, bar, '#040608')
     text('0' + chapter + '   /   ' + chapters[chapter].title[ko ? 1 : 0].toUpperCase(), x, bar / 2, 14, white)
-    text(chapters[chapter].hour + '   KST', w - x, bar / 2, 14, dim, 'right', 'mono')
+    text(
+      ending ? (ko ? '구간 확보' : 'CLEAR') : chapters[chapter].hour + '   KST',
+      w - x,
+      bar / 2,
+      14,
+      dim,
+      'right',
+      'mono',
+    )
     rect(x, h - bar / 2, Math.min(w * 0.3, 168), 2, '#65747d')
     rect(x, h - bar / 2, Math.min(w * 0.3, 168) * t, 2, gold)
     if (chapter === 1 && Math.floor(beat) === 4) drawRoute(ctx, w, h, beat - 4, ko)

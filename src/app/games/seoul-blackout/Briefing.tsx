@@ -64,7 +64,7 @@ function TouchDiagram({ ko }: { ko: boolean }) {
   )
 }
 
-function Bindings({ ko, brief }: { ko: boolean; brief?: boolean }) {
+function Bindings({ ko, brief, jumpStage }: { ko: boolean; brief?: boolean; jumpStage?: boolean }) {
   const l = (en: string, kr: string) => (ko ? kr : en)
   const fire = l('Fire / slash', '사격 / 베기')
   const aim = l('Aim / thrust', '조준 / 찌르기')
@@ -74,12 +74,15 @@ function Bindings({ ko, brief }: { ko: boolean; brief?: boolean }) {
   const swap = l('Switch weapon', '무기 변경')
   const torch = l('Flashlight · Ch. 2', '손전등 · 2장')
   const grenade = l('Grenade', '수류탄')
+  const boost = brief ? l('Double jump with boots', '부츠 착용 시 2단 점프') : l('Double jump', '2단 점프')
+  const showJump = !brief || jumpStage
   const keyboard = [
     [brief ? 'W A S D' : 'WASD / ↑↓←→', l('Move', '이동')],
     ['Shift', l('Sprint', '달리기')],
     ['1 2 3', l('Rifle / pistol / knife', '소총 / 권총 / 칼')],
     ['R', reload],
     ['E', use],
+    ...(showJump ? [['Space × 2', boost]] : []),
     ['Esc / P', pause],
   ]
   const touch = [
@@ -88,6 +91,7 @@ function Bindings({ ko, brief }: { ko: boolean; brief?: boolean }) {
     [<ArrowLeftRight key="swap" />, swap],
     [<RotateCw key="reload" />, reload],
     ['◈', use],
+    ...(showJump ? [[l('JUMP × 2', '점프 × 2'), boost]] : []),
     [<Pause key="pause" />, pause],
   ] as const
   const desktop = brief
@@ -100,7 +104,7 @@ function Bindings({ ko, brief }: { ko: boolean; brief?: boolean }) {
         [l('Q / wheel', 'Q / 휠'), swap],
         ['G', grenade],
         ['C', l('Crouch / slide', '앉기 / 슬라이딩')],
-        ['Space', l('Jump / skip intro', '점프 / 도입부 건너뛰기')],
+        ['Space', l('Jump / skip cutscene', '점프 / 컷신 건너뛰기')],
         ['L', torch],
       ]
   const mobile = brief ? touch : [...touch, ['G', grenade], [<Flashlight key="torch" />, torch]]
@@ -161,6 +165,11 @@ export function Controls({ ko }: { ko: boolean }) {
           : 'Drag on the left to move. Push farther up to sprint. Drag on the right to look.'}
       </div>
       <Bindings ko={ko} />
+      <p>
+        {ko
+          ? '4장에서 구조용 부츠를 장착하면 첫 점프의 정점에서 한 번 더 뛸 수 있습니다. 5장에서는 처음부터 부츠를 착용합니다.'
+          : 'Equip the boots in Chapter 4 and jump again at the top of your leap. You start Chapter 5 wearing them.'}
+      </p>
       <MouseTip ko={ko} />
       <FireTip ko={ko} />
       <p>
@@ -172,9 +181,9 @@ export function Controls({ ko }: { ko: boolean }) {
   )
 }
 
-type BriefingProps = { ko: boolean; onStart: () => void; onBack: () => void }
+type BriefingProps = { ko: boolean; jumpStage: boolean; onStart: () => void; onBack: () => void }
 
-export function Briefing({ ko, onStart, onBack }: BriefingProps) {
+export function Briefing({ ko, jumpStage, onStart, onBack }: BriefingProps) {
   const modal = useRef<HTMLDialogElement>(null)
   const start = useRef<HTMLButtonElement>(null)
   const heading = useId()
@@ -211,7 +220,7 @@ export function Briefing({ ko, onStart, onBack }: BriefingProps) {
           <TouchDiagram ko={ko} />
           <FireTip ko={ko} />
         </div>
-        <Bindings ko={ko} brief />
+        <Bindings ko={ko} brief jumpStage={jumpStage} />
       </div>
       <div className={s.actions}>
         <MouseTip ko={ko} />

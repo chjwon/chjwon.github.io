@@ -32,10 +32,16 @@ class Cloth extends Batch {
   }
 }
 
-function walker(index: number) {
-  const { coat, cuffs, pants, skin, hair, scale } = people[index]
-  const medic = index === 0,
-    elder = index === 1
+const stationStaff = [
+  { coat: 0x2b6183, cuffs: 0x162b3a, pants: 0x273745, skin: 0xc2886a, hair: 0x201d21, scale: 0.94 },
+  { coat: 0xe9c839, cuffs: 0x263948, pants: 0x213649, skin: 0xb47d58, hair: 0x3b3936, scale: 1.03 },
+  { coat: 0xad5538, cuffs: 0x28313a, pants: 0x3d4956, skin: 0xb77e5c, hair: 0x272328, scale: 0.98 },
+]
+
+export function walker(index: number, staff = false) {
+  const { coat, cuffs, pants, skin, hair, scale } = (staff ? stationStaff : people)[index]
+  const medic = staff || index === 0,
+    elder = !staff && index === 1
   const bones: T.Bone[] = []
   const chunks: T.BufferGeometry[] = []
   function joint(parent: T.Bone | null, x: number, y: number, z: number, model: (mesh: Cloth) => void) {
@@ -93,7 +99,17 @@ function walker(index: number) {
         b.box(side * 0.15, 0.487, -0.01, 0.055, 0.043, 0.203, webbing, 0, true)
       }
     }
-    if (medic) {
+    if (staff) {
+      b.shape(hiVis, [
+        [0.24, 0.207, 0.155],
+        [0.188, 0.2, 0.15],
+      ])
+      for (const side of [-1, 1]) b.box(side * 0.14, 0.373, 0.119, 0.029, 0.229, 0.045, hiVis, -side * 0.08)
+      b.box(-0.086, 0.343, 0.137, 0.074, 0.111, 0.018, 0xe8e9dc)
+      b.box(-0.086, 0.374, 0.15, 0.072, 0.017, 0.01, 0x206e91)
+      b.box(0.075, 0.402, 0.134, 0.064, 0.115, 0.038, webbing, 0, true)
+      b.box(0.086, 0.496, 0.134, 0.008, 0.09, 0.012, webbing)
+    } else if (medic) {
       b.shape(hiVis, [
         [0.243, 0.203, 0.149],
         [0.205, 0.192, 0.149],
@@ -165,7 +181,11 @@ function walker(index: number) {
         [0.067, 0.085, 0.071, 0.063],
         [0.014, 0.049, 0.051, 0.062],
       ])
-      if (medic) {
+      if (staff && index === 0) {
+        b.oval(0, 0.217, -0.01, 0.119, 0.081, 0.13, cuffs)
+        b.oval(0, 0.178, 0.1, 0.123, 0.013, 0.102, cuffs)
+        b.box(0, 0.211, 0.121, 0.049, 0.028, 0.008, hiVis)
+      } else if (medic) {
         b.oval(0, 0.194, 0, 0.126, 0.115, 0.136, hiVis)
         b.oval(0, 0.19, 0.011, 0.136, 0.019, 0.159, hiVis)
         b.box(0, 0.22, 0.132, 0.081, 0.047, 0.029, webbing, 0, true)
@@ -257,9 +277,9 @@ function walker(index: number) {
   mesh.scale.setScalar(scale)
   mesh.frustumCulled = false
   let walking = 0
-  function pose(travel: number, moving: boolean, dt: number, time: number) {
+  function pose(travel: number, moving: boolean, dt: number, time: number, flinch = 0) {
     walking = T.MathUtils.damp(walking, moving ? 1 : 0, 12, dt)
-    const stride = 1.24 * scale
+    const stride = (staff ? 1.72 : 1.24) * scale
     const cycle = travel / stride
     const beat = cycle * 2 * Math.PI
     const breath = Math.sin(time * 2 + index) * 0.006
@@ -272,9 +292,16 @@ function walker(index: number) {
     )
     head.rotation.set(
       -0.05 - breath,
-      0.142 * Math.sin(1.73 * time + index) + (1 - walking) * (medic ? 0.823 : -0.49),
+      0.142 * Math.sin(1.73 * time + index) + (1 - walking) * (staff ? (1 - index) * 0.41 : medic ? 0.823 : -0.49),
       0,
     )
+    const brace = staff && !travel ? 1 - walking : 0
+    if (staff) {
+      const duck = brace * ((index === 2 ? 0.19 : 0.028) + 0.16 * flinch)
+      hips.position.y -= duck
+      body.rotation.x += 1.31 * duck + 0.21 * walking
+      head.rotation.x += duck + 0.08 * brace - 0.18 * walking
+    }
     for (const { side, thigh, shin, foot, arm, forearm } of limbs) {
       // The loaded foot stays planted for half a cycle. Move the other
       // through a bent-knee swing and level its sole again before contact.
@@ -291,6 +318,15 @@ function walker(index: number) {
       foot.rotation.x = -(thigh.rotation.x + knee) + 0.2 * lift
       arm.rotation.set(0.08 + 0.34 * walking * step, 0, side * (elder ? 0.21 : 0.14))
       forearm.rotation.x = elder && side === -1 ? -1.19 : -0.45 - 0.135 * walking * (1 - step)
+      if (staff) {
+        // One worker surrenders, one reaches for the radio, one shields
+        // their head. Blend into the arm swing as the crew breaks cover.
+        const radio = index === 1
+        arm.rotation.x += 0.22 * walking * step - (radio && side > 0 ? 0.44 : 0.16) * brace
+        arm.rotation.z += side * brace * (radio ? 0.04 : 1.42)
+        forearm.rotation.x += (radio ? (side > 0 ? -1.94 : 0.27) : 0.22) * brace - 0.81 * walking
+        forearm.rotation.z = side * brace * (radio ? -0.42 : index === 2 ? 2.38 : 1.52)
+      }
     }
   }
   return { mesh, pose }

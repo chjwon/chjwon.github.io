@@ -140,7 +140,7 @@ export const crates = [
   [-5.8, -32, 2, 1.7, 1.35],
   [2.7, -37, 3, 1.35, 1.2],
 ]
-export type Chapter = 1 | 2 | 3 | 4
+export type Chapter = 1 | 2 | 3 | 4 | 5
 export type District = {
   spawn: Point
   halfWidth: number
@@ -180,6 +180,29 @@ export const districts: Record<Chapter, District> = {
     supplies: [point(-6, 0.6, 19), point(6, 0.6, 5), point(-5, 0.6, -21)],
   },
   3: {
+    spawn: point(0, 1.64, 21),
+    halfWidth: 12,
+    halfLength: 25,
+    cover: [
+      [-8, 14, 1.8, 9, 1.8],
+      [8, 14, 1.8, 9, 1.8],
+      [-8, 0, 1.8, 9, 1.8],
+      [8, 0, 1.8, 9, 1.8],
+      [-8, -14, 1.8, 9, 1.8],
+      [8, -14, 1.8, 9, 1.8],
+      [0, 2, 3.5, 1.14, 0.68],
+      [-5, 10, 3.6, 1.2, 1.2],
+      [5, 10, 3.6, 1.2, 1.2],
+      [-5, -9, 3.6, 1.2, 1.2],
+      [5, -9, 3.6, 1.2, 1.2],
+      [-1.5, -15, 2.1, 1.28, 0.8],
+      [2.4, 16, 2.1, 1.28, 0.8],
+    ],
+    nodes: [point(-3, 1.3, 1.5)],
+    finish: point(0, 1.2, -23),
+    supplies: [point(-9, 0.6, 7), point(8, 0.6, -6)],
+  },
+  4: {
     spawn: point(3.7, 1.64, 46),
     halfWidth: 14,
     halfLength: 60,
@@ -187,9 +210,9 @@ export const districts: Record<Chapter, District> = {
       [-7, 42, 2, 1.55, 4.7],
       [9, 36, 2.1, 1.6, 4.7],
       [-9, 26, 2.1, 1.55, 4.6],
-      [6, 24, 3.3, 1.22, 1],
+      [-6, 22, 3.3, 1.22, 1],
       [-5.8, 18, 2.05, 1.6, 4.5],
-      [7.1, 11, 2.05, 1.57, 4.5],
+      [7.1, 8.4, 2.05, 1.57, 4.5],
       [-7.6, 4, 4, 1.33, 1],
       [10, -3, 2.2, 1.6, 4.8],
       [-9, -8, 2.1, 1.56, 4.6],
@@ -204,7 +227,7 @@ export const districts: Record<Chapter, District> = {
     finish: point(0, 1.2, -44),
     supplies: [point(4, 0.6, 14), point(-4, 0.6, -6), point(4, 0.6, -29)],
   },
-  4: {
+  5: {
     spawn: point(0, 1.64, 40),
     halfWidth: 10,
     halfLength: 50,
@@ -224,7 +247,7 @@ export const districts: Record<Chapter, District> = {
     ],
     nodes: [point(-7, 1.32, 15), point(7, 1.32, -8)],
     finish: point(0, 1.2, -43),
-    supplies: [point(6, 0.6, 20), point(-7, 0.6, -2), point(0, 0.6, -14), point(6, 0.6, -23)],
+    supplies: [point(6, 0.6, 20), point(-7, 0.6, -2), point(0, 0.6, -14), point(-4, 0.6, -22)],
   },
 }
 
@@ -332,6 +355,7 @@ export type Enemy = Point & {
   stun: number
   sensorCooldown: number
   attacksBus: boolean
+  attacksHostages?: boolean
   id: number
   track: boolean
   hp: number
@@ -345,6 +369,20 @@ export type Enemy = Point & {
   radius: number
 }
 // Shared by the physics, the bridge rig and the close-up camera.
+export const bootsPickup = point(4, 0.85, 25)
+export const gateZ = 12.1
+export const roadSteps = [
+  [8.6, 23, 3.8, 1.55, 3.2],
+  [10.2, 18.9, 3.6, 3.1, 3.4],
+  [9.6, 14.8, 3.7, 4.65, 3.6],
+]
+export const gateSwitch = point(9.6, 5.8, 14.2)
+export const bridgeSteps = [
+  [8.25, -12.6, 3.2, 1.55, 3.35],
+  [7.7, -16.9, 3.65, 3.1, 3.3],
+  [5.2, -20.9, 4.1, 4.65, 3.7],
+]
+export const stepImpacts = [3.09, 3.38, 3.67]
 export const collapseCover = [
   [5.85, 0, 8.3, 2.3, 2.8],
   [-7.15, -10, 5.7, 1.95, 3.6],
@@ -354,7 +392,8 @@ export const phaseThresholds = [0.66, 0.33] as const
 export const transformationLength = 4.25
 export const busAtBridge = point(2.95, 0, 44.25)
 export const waveSpeed = 16
-export const waveClearance = 0.34
+export const waveClearance = 1.35
+export const waveLead = 0.85
 type Missile = { track: boolean; side: number; from: Point; at: Point; progress: number; radius: number }
 
 export type Sound =
@@ -362,6 +401,8 @@ export type Sound =
   | 'unfold'
   | 'rupture'
   | 'surge'
+  | 'knock'
+  | 'boost'
   | 'blackout'
   | 'emergency'
   | 'ready'
@@ -435,6 +476,30 @@ export class Mission {
   private airCover: Box[] = obstacles.filter((b) => b.y2 > 1.95)
   private walls: Box[] = solids
   private readonly busBox = box(0, 36, 2.6, 3.05, 7)
+  freedom: 0 | 1 | 2 = 0
+  hostageHP = 100
+  boots = false
+  gateOpen = false
+  // The gantry spans the road above the shutter. Vaulting over it from
+  // the switch would strand a player on the far side of a locked gate.
+  private readonly gate = box(0, gateZ, 28, 8, 0.6)
+  private steps: Box[] = []
+  private support: Box | null = null
+  private launch: Box | null = null
+  boosted = false
+  get grounded() {
+    return this.velocity === 0 && (this.height === 0 || this.support !== null)
+  }
+  get stepIndex() {
+    return this.steps.findIndex((b) => b === (this.support ?? this.launch))
+  }
+  get coreExposed() {
+    return (
+      !!this.boss &&
+      this.power === 2 &&
+      (this.bossPhase !== 2 || (this.stepIndex === 2 && this.height >= bridgeSteps[2][3]))
+    )
+  }
   busHP = 100
   repairs = 3
   bossPhase = 0
@@ -450,13 +515,16 @@ export class Mission {
   waveZ: number | null = null
   private wavePassed = false
   get waveETA() {
-    return this.waveZ === null || this.wavePassed ? Infinity : (this.player.z - this.waveZ) / waveSpeed
+    return this.waveZ === null || this.wavePassed ? Infinity : (this.player.z - this.waveZ - waveLead) / waveSpeed
   }
   get missileETA() {
     let soon = Infinity
     for (const rocket of this.missiles) {
       if (rocket.track && rocket.progress < 0) continue
-      if (Math.hypot(this.player.x - rocket.at.x, this.player.z - rocket.at.z) < rocket.radius)
+      if (
+        this.height - rocket.at.y < waveClearance &&
+        Math.hypot(this.player.x - rocket.at.x, this.player.z - rocket.at.z) < rocket.radius
+      )
         soon = Math.min(soon, (1 - rocket.progress) * this.flightTime)
     }
     return soon
@@ -574,7 +642,7 @@ export class Mission {
   events: Event[] = []
   notice: Notice = 'intro'
   noticeTime = 5.5
-  private wave = 0
+  wave = 0
   private nextWave = 0
   private serial = 0
   private shotTimer = 0
@@ -621,9 +689,12 @@ export class Mission {
         ...cover.map(([x, z, a, h, d]) => box(x, z, a, h, d)),
         ...nodes.map((n) => box(n.x, n.z, 1.14, 1.85, 0.82)),
       ]
-      if (chapter === 3) this.playerCover.push(this.busBox)
-      if (chapter === 4) this.playerCover.push(box(busAtBridge.x, busAtBridge.z, 2.6, 3.05, 7))
-      this.airCover = this.playerCover.filter((b) => b.y2 > 1.95)
+      if (chapter === 4) {
+        this.steps = roadSteps.map(([x, z, w, h, d]) => box(x, z, w, h, d))
+        this.playerCover.push(this.busBox, ...this.steps, this.gate)
+      }
+      if (chapter === 5) this.playerCover.push(box(busAtBridge.x, busAtBridge.z, 2.6, 3.05, 7))
+      this.airCover = this.playerCover.filter((b) => b.y2 > 1.95 || this.steps.includes(b))
       this.walls = [
         ...this.playerCover,
         box(w + 0.5, 0, 1, 10, l * 2),
@@ -638,9 +709,14 @@ export class Mission {
         this.spawn(5.6, 13)
         this.eta = 3.5
       } else if (chapter === 3) {
+        this.noticeTime = 0
+        this.spawn(-4, -4)
+        this.spawn(4, -5)
+      } else if (chapter === 4) {
         this.say('street', 6)
         this.nextWave = 1
       } else {
+        this.boots = true
         this.say('bridge', 6)
         this.spawn(-6, 22)
         this.spawn(6, 23)
@@ -725,10 +801,26 @@ export class Mission {
       if (!this.rescued) return shelter
       if (!this.evacArrived) return this.evacPosition
     }
-    if (this.chapter === 3) return point(0, 1.3, this.busZ)
+    if (this.chapter === 3)
+      return this.freedom === 0 ? this.area.nodes[0] : this.freedom === 1 ? point(0, 1.3, 0) : this.area.finish
+    if (this.chapter === 4) {
+      if (this.atGate)
+        return !this.boots ? bootsPickup : this.stepIndex === 2 ? gateSwitch : this.nextLanding(roadSteps)
+      return point(0, 1.3, this.busZ)
+    }
+    if (this.boss && this.power === 2 && !this.coreExposed) return this.nextLanding(bridgeSteps)
     if (this.rebootPylon >= 0) return this.area.nodes[this.rebootPylon]
     if (this.boss && this.power === 2) return this.boss
     return this.area.nodes[this.power] ?? this.area.finish
+  }
+  private nextLanding(steps: number[][]) {
+    const [x, z, , h] = steps[Math.min(2, this.stepIndex + 1)]
+    return point(x, h, z)
+  }
+  get atGate() {
+    return (
+      this.chapter === 4 && !this.gateOpen && (this.boots || this.busZ <= 26 || (this.wave > 0 && !this.enemies.length))
+    )
   }
   get canBoard() {
     return this.chapter === 1 && this.power === 2 && this.routed && this.eta <= 0
@@ -744,7 +836,8 @@ export class Mission {
   get inBlastZone() {
     const target = this.boss?.target
     if (!target) return false
-    const inside = (at: Point) => Math.hypot(this.player.x - at.x, this.player.z - at.z) < 3.6
+    const inside = (at: Point) =>
+      this.height - at.y < waveClearance && Math.hypot(this.player.x - at.x, this.player.z - at.z) < 3.6
     return inside(target) || this.flankingBlasts.some(inside)
   }
   get busGap() {
@@ -768,6 +861,20 @@ export class Mission {
       if (!this.logRead && distance(this.player, logbook) <= 2.45) return 'logbook'
     }
     if (this.chapter === 3) {
+      if (this.freedom === 0 && distance(this.player, this.area.nodes[0]) <= 2.55) return 'release'
+      if (this.freedom === 2 && distance(this.player, this.area.finish) <= 2.55) return 'exitHall'
+      return null
+    }
+    if (this.chapter === 4) {
+      if (!this.boots && distance(this.player, bootsPickup) <= 2.5) return 'boots'
+      if (
+        this.boots &&
+        !this.gateOpen &&
+        this.stepIndex === 2 &&
+        this.grounded &&
+        distance(this.player, gateSwitch) <= 2.55
+      )
+        return 'openRoad'
       if (this.busGap > 2.5) return null
       if (this.busZ <= -44) return 'evacuate'
       return this.repairs > 0 && this.busHP < 98 ? 'repair' : null
@@ -787,6 +894,25 @@ export class Mission {
   }
   private interact() {
     switch (this.nearby) {
+      case 'release':
+        this.freedom = 1
+        this.nextWave = this.time + 0.65
+        this.hp = 100
+        this.sound('alarm')
+        break
+      case 'boots':
+        this.boots = true
+        this.score += 350
+        this.sound('ready')
+        break
+      case 'openRoad':
+        this.gateOpen = true
+        this.playerCover = this.playerCover.filter((b) => b !== this.gate)
+        this.airCover = this.airCover.filter((b) => b !== this.gate)
+        this.walls = this.walls.filter((b) => b !== this.gate)
+        this.score += 600
+        this.sound('power')
+        break
       case 'turnout':
         this.routed = true
         this.score += 500
@@ -867,10 +993,12 @@ export class Mission {
         this.say(this.power === 1 ? 'alpha' : 'bravo', 5)
         this.sound('power')
         break
+      case 'exitHall':
       case 'stairs':
       case 'evacuate':
       case 'board':
-        if (this.chapter === 3) this.score += Math.round(this.busHP * 8)
+        if (this.chapter === 3) this.score += Math.round(this.hostageHP * 10)
+        if (this.chapter === 4) this.score += Math.round(this.busHP * 8)
         this.status = 'won'
         this.score += 1000 + Math.max(0, 1800 - Math.floor(this.time) * 6)
         this.sound('won')
@@ -956,21 +1084,60 @@ export class Mission {
       this.say('cross')
     }
   }
+  private defendHall() {
+    if (this.freedom !== 1 || this.time < this.nextWave || this.enemies.length) return
+    if (this.wave === 3) {
+      this.freedom = 2
+      this.score += 750
+      this.sound('power')
+      return
+    }
+    // Change the line of attack each time. Divers pursue the technician
+    // while the gunships lock on to the crew in the centre of the hall.
+    const fronts = [
+      [
+        [-4, -17],
+        [3, -17],
+        [10, -6],
+        [-10, 6],
+      ],
+      [
+        [-5, 18],
+        [5, 18],
+        [-10, -5],
+        [10, 6],
+        [0, -19],
+      ],
+      [
+        [-4, -18],
+        [5, -16],
+        [0, 18],
+        [10, -6],
+        [-10, 7],
+        [4, 17],
+      ],
+    ]
+    for (const [x, z] of fronts[this.wave]) this.spawn(x, z, this.wave > 0 && x < 0 && Math.abs(z) > 10)
+    this.wave++
+    this.restock(4)
+    this.sound('alarm')
+    this.nextWave = this.time + 8
+  }
   private escort(dt: number) {
     if (this.busZ <= -44) return
     // At each junction the bus stops until the ambush is cleared. It will
     // never run the player over or leave them behind while resupplying.
     if (this.wave < 5 && this.busZ <= 36 - 17 * this.wave && this.time >= this.nextWave) {
       for (const x of [-6, 5, 10, -10]) {
-        const z = this.busZ + (x === -10 ? 13 : -12) + (x === 5 ? -5 : 0)
-        this.spawn(x, z, this.wave >= 2 && x === 5)
+        const z = this.busZ + (x === -10 ? 13 : -12) + (x === 5 ? (this.wave === 0 ? -3 : -5) : 0)
+        this.spawn(x, this.wave === 0 && x === 10 ? 28 : z, this.wave >= 2 && x === 5)
       }
       this.wave++
       this.say('ambush')
       this.sound('alarm')
     }
     if (this.enemies.length || this.time < this.nextWave || this.busGap > 10 || this.blocked) return
-    this.busZ = Math.max(-44, this.busZ - 3.65 * dt)
+    this.busZ = Math.max(this.gateOpen ? -44 : 26, this.busZ - 3.65 * dt)
     this.busBox.z1 = this.busZ - 3.5
     this.busBox.z2 = this.busZ + 3.5
     if (this.busZ === -44) {
@@ -1000,6 +1167,13 @@ export class Mission {
       b.z - x * Math.sin(b.yaw) + z * Math.cos(b.yaw),
     )
   }
+  private impactHeight(x: number, z: number) {
+    let y = 0.06
+    for (const step of this.steps)
+      if (x >= step.x1 - 0.33 && x <= step.x2 + 0.33 && z >= step.z1 - 0.33 && z <= step.z2 + 0.33)
+        y = Math.max(y, step.y2 + 0.06)
+    return y
+  }
   private startSalvo(b: Enemy) {
     // The side impacts fence off two escape lanes. Later shots lock the
     // player's new position only when they leave the launch rails.
@@ -1009,6 +1183,7 @@ export class Mission {
       const side = i % 2 === 0 ? 1 : -1
       const dx = i === 1 || i === 2 ? side * 5 : 0
       const at = point(clamp(p.x + dx, -9.5, 9.5), 0.06, p.z)
+      at.y = this.impactHeight(at.x, at.z)
       const from = this.launcher(b, side)
       this.missiles.push({
         track: i >= 3,
@@ -1026,7 +1201,13 @@ export class Mission {
     this.nextMissiles = this.time + (this.bossPhase === 1 ? 7.2 : 8.1) * this.config.delay
   }
   private ordnance(dt: number, b: Enemy) {
-    if (!b.target && !this.missiles.length && this.time >= this.nextPulse && !this.waveCharge && this.waveZ === null) {
+    // The first surge can travel down the bridge during the salvo. Even
+    // sprinting towards it with a knife leaves time for two jump presses
+    // after the last impact. Near the north end delay the launch instead.
+    const lastMissile = this.missiles[this.missiles.length - 1]
+    const earliestContact = 1.25 + Math.max(0, this.player.z + 49 - waveLead) / (waveSpeed + 8.3)
+    const separated = !lastMissile || (1 - lastMissile.progress) * this.flightTime + 0.8 < earliestContact
+    if (!b.target && separated && this.time >= this.nextPulse && !this.waveCharge && this.waveZ === null) {
       this.waveCharge = 0.001
       this.sound('surge')
       this.nextPulse = this.time + 9.5 * this.config.delay
@@ -1035,7 +1216,7 @@ export class Mission {
       this.time >= this.nextMissiles &&
       !b.target &&
       !this.waveCharge &&
-      this.waveETA > 1.1 &&
+      (this.waveZ === null || this.wavePassed) &&
       !this.missiles.length
     ) {
       this.startSalvo(b)
@@ -1051,6 +1232,7 @@ export class Mission {
         if (missile.track) {
           at.x = p.x
           at.z = p.z
+          at.y = this.impactHeight(at.x, at.z)
         }
         b.flash = 1
       }
@@ -1058,7 +1240,11 @@ export class Mission {
       this.missiles.splice(i, 1)
       this.events.push({ type: 'burst', at, size: 2.05 })
       this.sound('blast', at)
-      if (this.time - this.missileHit > 0.65 && Math.hypot(p.x - at.x, p.z - at.z) < missile.radius) {
+      if (
+        this.time - this.missileHit > 0.65 &&
+        this.height - at.y < waveClearance &&
+        Math.hypot(p.x - at.x, p.z - at.z) < missile.radius
+      ) {
         this.damagePlayer(this.bossPhase === 2 ? 29 : 24, at)
         this.missileHit = this.time
       }
@@ -1075,17 +1261,17 @@ export class Mission {
     }
     if (this.waveZ !== null) {
       this.waveZ += dt * waveSpeed
-      if (!this.wavePassed && this.waveZ >= p.z - 0.85) {
+      if (!this.wavePassed && this.waveZ >= p.z - waveLead) {
         this.wavePassed = true
-        if (this.height < waveClearance) this.damagePlayer(32, b)
+        if (this.height < waveClearance || (this.bossPhase === 1 && !this.boosted)) this.damagePlayer(32, b)
         else this.sound('swing')
       }
       if (this.waveZ > 50) this.waveZ = null
     }
   }
-  private dropSpan(index: number) {
-    const [x, z, w, h, d] = collapseCover[index]
+  private dropSpan([x, z, w, h, d]: number[], landing = false) {
     const rubble = box(x, z, w, h, d)
+    if (landing) this.steps.push(rubble)
     this.playerCover.push(rubble)
     this.walls.push(rubble)
     this.airCover.push(rubble)
@@ -1122,12 +1308,14 @@ export class Mission {
     const t = (this.collapseAge += dt)
     b.x = ease(b.x, 0, 4, dt)
     b.y = ease(b.y, 5.1, 4, dt)
-    b.z = ease(b.z, -19, 4, dt)
+    b.z = ease(b.z, t < 1.85 ? -19 : -33, 4, dt)
     b.yaw = ease(b.yaw, 0, 4, dt)
     b.damage = Math.max(0, b.damage - 5 * dt)
     b.flash = clamp(1 - Math.abs(t - 1.93) * 4)
     if (t0 < 1.82 && t >= 1.82) this.sound('rupture')
-    for (let j = 0; j < collapseHits.length; j++) if (t0 < collapseHits[j] && t >= collapseHits[j]) this.dropSpan(j)
+    for (let j = 0; j < collapseHits.length; j++)
+      if (t0 < collapseHits[j] && t >= collapseHits[j]) this.dropSpan(collapseCover[j])
+    for (const [j, hit] of stepImpacts.entries()) if (t0 < hit && t >= hit) this.dropSpan(bridgeSteps[j], true)
     if (!this.transforming) {
       this.nextPulse = this.time
       this.nextMissiles = this.time + 4
@@ -1138,6 +1326,7 @@ export class Mission {
     this.bossPhase++
     if (this.bossPhase === 1) {
       this.nextMissiles = this.time + 0.35
+      this.nextPulse = this.time + 1.1
     } else {
       this.dropOrdnance()
       this.collapseAge = 0
@@ -1196,11 +1385,11 @@ export class Mission {
       // its original orbit. Keep it clear of the arch and the service gantry.
       const t = this.time * (1 + phase * 0.31)
       b.x = ease(b.x, 5 * Math.sin(t * 0.67), 2.4, dt)
-      b.y = ease(b.y, 4.8 + (0.7 + phase * 0.42) * Math.cos(t * 1.83), 3.5, dt)
-      b.z = ease(b.z, -27 + phase * 3.2 + Math.sin(0.4 * t) * (3 + phase), 1.8, dt)
+      b.y = ease(b.y, (phase === 2 ? 6.8 : 4.8) + (0.7 + phase * 0.42) * Math.cos(t * 1.83), 3.5, dt)
+      b.z = ease(b.z, (phase === 2 ? -33 : -27 + phase * 3.2) + Math.sin(0.4 * t) * (3 + phase), 1.8, dt)
       b.cooldown -= dt
       if (b.cooldown <= 0 && !this.missiles.length && !this.waveCharge && this.waveETA > 1.35) {
-        b.target = point(p.x, 0.04, p.z)
+        b.target = point(p.x, this.impactHeight(p.x, p.z), p.z)
         b.charge = 0.001
         const salvo = this.volleys++
         this.barrage = !phase || (phase === 1 && salvo % 3 === 0) ? 'strike' : salvo % 2 ? 'cross' : 'line'
@@ -1208,7 +1397,7 @@ export class Mission {
           for (const side of [-6.1, 6.1]) {
             const x = p.x + (this.barrage === 'cross' ? side : 0)
             const z = p.z + (this.barrage === 'line' ? side : 0)
-            if (Math.abs(x) < 10 && Math.abs(z) < 50) this.flankingBlasts.push(point(x, 0.04, z))
+            if (Math.abs(x) < 10 && Math.abs(z) < 50) this.flankingBlasts.push(point(x, this.impactHeight(x, z), z))
           }
         }
         this.sound('warn')
@@ -1237,7 +1426,8 @@ export class Mission {
   private mission(dt: number) {
     if (this.chapter === 1) this.station(dt)
     else if (this.chapter === 2) this.mall(dt)
-    else if (this.chapter === 3) this.escort(dt)
+    else if (this.chapter === 3) this.defendHall()
+    else if (this.chapter === 4) this.escort(dt)
     else this.bridge(dt)
     const { supplies } = this.area
     // An empty platform must never leave the player without a way to finish.
@@ -1263,7 +1453,7 @@ export class Mission {
     }
   }
   private hurt(enemy: Enemy, amount: number, critical: boolean) {
-    if (enemy === this.boss && this.power < 2) {
+    if (enemy === this.boss && !this.coreExposed) {
       this.sound('click')
       if (this.noticeTime < 0.2) this.say('bridge', 2)
       return
@@ -1299,7 +1489,7 @@ export class Mission {
         this.say('evac', 6)
       } else {
         this.enemies.splice(this.enemies.indexOf(enemy), 1)
-        if (this.chapter === 3 && !this.enemies.length) {
+        if (this.chapter === 4 && !this.enemies.length) {
           this.score += 250
           this.say('escort')
           this.sound('power')
@@ -1400,7 +1590,7 @@ export class Mission {
       // Resolve the arc before removing any drones from the live enemy list.
       contacts.sort((a, b) => a.rank - b.rank)
       for (const { target } of contacts.slice(0, stab ? 1 : 2)) {
-        if (this.chapter === 4 && !this.boss) break
+        if (this.chapter === 5 && !this.boss) break
         const at = 'kind' in target ? offset(target, d, -target.radius) : point(target.x, target.y, target.z)
         this.events.push({ type: 'burst', at, size: stab ? 0.59 : 0.34 })
         if ('kind' in target) this.hurt(target, stab ? 360 : 145, false)
@@ -1583,7 +1773,17 @@ export class Mission {
             : 2.45 + 0.43 * Math.sin(1.7 * t) + (heavy ? 0.27 : 0)
         e.y = ease(e.y, altitude, 5, dt)
         e.cooldown -= dt
-        if (this.chapter === 3 && e.id % 2 === 0 && e.cooldown <= 0 && Math.abs(e.z - this.busZ) < 24) {
+        if (this.chapter === 3 && this.freedom === 1 && !interceptor && e.cooldown <= 0) {
+          const crew = point(((e.id % 3) - 1) * 0.72, 1.26, 0)
+          if (this.canSee(e, crew)) {
+            e.target = crew
+            e.charge = 0.001
+            e.attacksHostages = true
+            this.sound('warn', e)
+            continue
+          }
+        }
+        if (this.chapter === 4 && e.id % 2 === 0 && e.cooldown <= 0 && Math.abs(e.z - this.busZ) < 24) {
           const target = point(Math.sign(e.x) * 1.32, 1.6, this.busZ)
           if (this.canSee(e, target)) {
             e.target = target
@@ -1594,13 +1794,14 @@ export class Mission {
         }
         const range = interceptor ? 6.75 : this.chapter === 2 && !this.flashlight ? 8 : sniper ? 38 : 26
         if (e.cooldown <= 0 && dist < range && this.canSee(e, p)) {
+          e.attacksHostages = false
           e.attacksBus = false
           e.target = { ...p }
           e.charge = 0.001
           if (dist < 14 || sniper) this.sound('warn', e)
         }
       } else {
-        const windup = sniper ? 1.65 : interceptor ? 1.13 : heavy ? 1.2 : 0.85
+        const windup = e.attacksHostages ? 2.25 : sniper ? 1.65 : interceptor ? 1.13 : heavy ? 1.2 : 0.85
         e.charge += dt / (windup * this.config.delay)
         const target = e.target
         if (interceptor && e.charge > 0.48) {
@@ -1616,21 +1817,29 @@ export class Mission {
           e.y = ease(e.y, 1.91, 7, dt)
         }
         if (e.charge >= 1) {
-          const onBus = e.attacksBus && this.canSee(e, target)
+          const protectedTarget = (e.attacksBus || e.attacksHostages) && this.canSee(e, target)
           const radius = sniper ? 0.62 : heavy || interceptor ? 1.25 : 0.86
           const hit =
             !e.attacksBus &&
+            !e.attacksHostages &&
             distance(p, target) < radius &&
             (!interceptor || distance(p, e) < 2.45) &&
             this.canSee(e, p)
           const dist = Math.max(distance(e, target), 0.001)
           const dir = point((target.x - e.x) / dist, (target.y - e.y) / dist, (target.z - e.z) / dist)
-          const to = hit ? { ...p } : onBus ? target : offset(e, dir, this.trace(e, dir, interceptor ? 2.45 : maxRange))
+          const to = hit
+            ? { ...p }
+            : protectedTarget
+              ? target
+              : offset(e, dir, this.trace(e, dir, interceptor ? 2.45 : maxRange))
           this.events.push({ type: 'tracer', from: { ...e }, to, hostile: true })
           this.sound('laser', e)
           if (hit) this.damagePlayer(sniper ? 28 : interceptor ? 19 : heavy ? 21 : 12, e)
           else {
-            if (onBus) this.busHP = Math.max(0, this.busHP - (heavy ? 6 : 4) * this.config.damage)
+            if (protectedTarget && e.attacksHostages)
+              this.hostageHP = Math.max(0, this.hostageHP - (heavy ? 12 : sniper ? 10 : 7) * this.config.damage)
+            if (protectedTarget && e.attacksBus)
+              this.busHP = Math.max(0, this.busHP - (heavy ? 6 : 4) * this.config.damage)
             this.events.push({ type: 'burst', at: to, size: 0.35 })
           }
           e.target = null
@@ -1668,6 +1877,42 @@ export class Mission {
     i.select = null
     i.press = i.thrust = i.light = i.interact = i.jump = i.grenade = i.reload = false
   }
+  // A charge belongs to the current flight. Only touching a real surface
+  // restores it. Walking off a ledge also allows one recovery boost.
+  private vertical(jump: boolean, dt: number) {
+    if (jump && this.grounded) {
+      this.velocity = 4.4
+      this.launch = this.support
+      this.support = null
+    } else if (jump && this.boots && !this.boosted) {
+      this.boosted = true
+      this.velocity = 7
+      this.sound('boost')
+    }
+    this.velocity -= dt * 13.6
+    const previous = this.height
+    this.height += this.velocity * dt
+    if (this.velocity > 0) return
+    let floor = 0
+    this.support = null
+    const { x, z } = this.player
+    if (this.boots) {
+      for (const b of this.playerCover) {
+        if (b.y2 > previous || b.y2 < this.height || b.y2 <= floor) continue
+        if (x > b.x1 - 0.33 && x < b.x2 + 0.33 && z > b.z1 - 0.33 && z < b.z2 + 0.33) {
+          floor = b.y2
+          this.support = b
+        }
+      }
+    }
+    if (this.height <= floor) {
+      if (this.boosted || this.velocity < -6) this.sound('step')
+      this.height = floor
+      this.velocity = 0
+      this.boosted = false
+      this.launch = null
+    }
+  }
   private campaignTick(i: Controls, dt: number) {
     this.pain = Math.max(0, this.pain - dt * 1.8)
     if (this.time - this.lastDamage > 5 && this.hp < 75) this.hp = Math.min(75, this.hp + dt * 6)
@@ -1696,12 +1941,9 @@ export class Mission {
       this.strike === 2 && this.slash > 0 && this.slash < 0.36 && !this.height
         ? dt * 7 * Math.sin((Math.PI * this.slash) / 0.36)
         : 0
-    if (i.jump && this.height === 0 && !i.crouch) this.velocity = 4.4
-    this.velocity -= dt * 13.6
-    this.height = Math.max(0, this.height + this.velocity * dt)
-    if (this.height === 0) this.velocity = 0
+    this.vertical(i.jump && !i.crouch, dt)
     this.foot += dt * amount * speed * 2.4
-    if (this.foot > this.nextStep && this.height === 0 && !this.slideTime) {
+    if (this.foot > this.nextStep && this.grounded && !this.slideTime) {
       this.sound('step')
       this.nextStep = this.foot + Math.PI
     }
@@ -1726,7 +1968,7 @@ export class Mission {
       this.mission(dt)
       this.weapons(i, dt)
       if (!this.transforming) this.drones(dt)
-      if (this.hp <= 0 || this.busHP <= 0) {
+      if (this.hp <= 0 || this.busHP <= 0 || this.hostageHP <= 0) {
         this.status = 'lost'
         this.sound('lost')
       }

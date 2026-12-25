@@ -253,6 +253,20 @@ function effect(name: Sound): Clip {
       for (let i = 0; i < 15; i++) clip.metal(0.23 + 0.118 * i, 0.26 - i * 0.012, 620 + random() * 460)
       return clip
     }
+    case 'knock': {
+      const shutter = new Clip(3.75)
+      for (const t of [0.22, 0.43, 0.64, 1.16, 1.68, 2.2, 2.9, 3.11, 3.32]) {
+        const length = t > 1 && t < 2.5 ? 0.36 : 0.14
+        shutter.metal(t, 0.15, 670).noise(t, length, 0.45, 77, 1110, 0.002).sweep(t, length, 0.25, 173, 126)
+      }
+      return shutter
+    }
+    case 'boost':
+      return new Clip(0.62)
+        .metal(0, 0.18, 820)
+        .sweep(0.007, 0.27, 0.37, 112, 46)
+        .noise(0.005, 0.55, 0.46, 130, 2900, 0.014, 0.048)
+        .sweep(0.036, 0.46, 0.085, 470, 1310, 0.028)
     case 'surge':
       return new Clip(1.8)
         .sweep(0, 1.26, 0.18, 80, 1200, 0.14, 0.85)

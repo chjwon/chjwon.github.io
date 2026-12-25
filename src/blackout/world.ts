@@ -1,10 +1,11 @@
 import * as T from 'three'
-import { direct, directCollapse } from './director'
-import { introSeconds, openings } from './story'
+import { direct, directCollapse, directDeparture } from './director'
+import { introSeconds, openings, outroSeconds } from './story'
 import { createMissionProps } from './mission-props'
 import { createEvacuees } from './evacuees'
 import { createBridge } from './bridge'
 import { createBoulevard } from './boulevard'
+import { createHall } from './hall'
 import { createMall } from './mall'
 import { createStation } from './station'
 import { createRangeScene } from './range-scene'
@@ -243,10 +244,12 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
     : chapter === 2
       ? createMall(scene, area.cover)
       : chapter === 3
-        ? createBoulevard(scene, area.cover)
+        ? createHall(scene, area.cover)
         : chapter === 4
-          ? createBridge(scene, area.cover)
-          : undefined
+          ? createBoulevard(scene, area.cover)
+          : chapter === 5
+            ? createBridge(scene, area.cover)
+            : undefined
   const props = range ? undefined : createProps(scene, chapter)
   const missionProps = !range && chapter <= 2 ? createMissionProps(scene, chapter) : undefined
   const survivors = chapter === 2 ? createEvacuees(scene) : undefined
@@ -267,11 +270,11 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
       tint.setRGB(0.84 + 0.28 * pool, 0.96 + 0.11 * pool, 1.14)
       if (restored) rim.setRGB(0.62, 1.24, 1.55)
       else rim.setRGB(1.6 + 0.42 * pool, 0.24 + 0.19 * pool, 0.14 + 0.16 * pool)
-    } else if (chapter === 2) {
+    } else if (chapter === 2 || chapter === 3) {
       const shop = 0.5 + 0.5 * Math.sin(z * 0.44 + x * 0.31 + side)
       tint.setRGB(0.7 + 0.15 * shop, 0.84, 0.94 - 0.19 * shop)
       rim.setRGB(0.71 + 0.52 * shop, 0.97, 1.12 - 0.48 * shop)
-    } else if (chapter === 3) {
+    } else if (chapter === 4) {
       const beacon = Math.exp(-Math.hypot(x, z - m.busZ) * 0.155) * Math.cos(m.time * 11)
       const sign = 0.5 + 0.5 * Math.sin(z * 0.25 - side * 1.55)
       tint.setRGB(0.82 + 0.34 * sign + 0.53 * beacon, 0.98, 1.27 - 0.66 * beacon)
@@ -285,7 +288,7 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
     tint.r += 1.2 * energy
     tint.g += 0.3 * energy
   }
-  const weather = !range && (chapter === 1 || chapter === 3) ? rain(scene, chapter === 3) : () => {}
+  const weather = !range && (chapter === 1 || chapter === 4) ? rain(scene, chapter === 4) : () => {}
   const fx = effects(scene, camera, chapter)
   const drones: Record<(typeof droneTypes)[number], ReturnType<typeof createDrone>[]> = {
     scout: [],
@@ -345,11 +348,13 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
     fx.update(m, dt)
     const light = range
       ? 1
-      : chapter === 4
+      : chapter === 5
         ? 1.08
-        : chapter === 3
+        : chapter === 4
           ? 0.88
-          : (m.power === 2 ? 1 : m.power === 1 ? 0.79 : 0.57) * (1 - 0.75 * dark)
+          : chapter === 3
+            ? 0.82
+            : (m.power === 2 ? 1 : m.power === 1 ? 0.79 : 0.57) * (1 - 0.75 * dark)
     station?.update(now, dt, m.power, m.train, false, grid, fx.muzzle, m.flash)
     environment?.update(m, dt, camera)
     weather(now)
@@ -417,31 +422,21 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
       fx.blast,
     )
     renderer.clearDepth()
-    if (intro > 0.85 && !m.transforming) renderer.render(weapon.scene, weapon.camera)
+    if (intro === 1 && !m.transforming) renderer.render(weapon.scene, weapon.camera)
   }
-  // Let the train leave the station, then close the campaign on the sunrise.
-  function departure(m: Mission, t: number, dt: number) {
-    if (chapter === 4) {
-      camera.position.set(-1.65 + t * 0.45, 1.38 + t * 0.35, -32 - t * 1.1)
-      camera.fov = 58 - 1.5 * t
-      camera.lookAt(-0.5, 1.65, -39 - t * 1.8)
-      camera.updateProjectionMatrix()
-      camera.updateMatrixWorld()
-      environment?.update(m, dt, camera)
-      fx.clear()
-      optics.draw(scene, camera, m.time + t, 0, 0, 0, m)
-      return
-    }
-    const travel = Math.max(t - 1, 0)
-    if (!station) return
-    station.update(m.time + 4 + t, dt, 2, 1 + (travel * travel * 1.65) / 115, true)
-    weather(m.time + 4 + t)
-    camera.position.set(6.3 + 0.18 * t, 1.36 + 0.07 * t, -26 - 0.27 * t)
-    camera.fov = 60
-    camera.rotation.set(0.035, -0.225 - 0.045 * t, 0, 'YXZ')
+  function departure(m: Mission, progress: number, dt: number) {
+    const seconds = progress * outroSeconds(chapter)
+    const now = m.time + introSeconds(chapter) + seconds
+    directDeparture(camera, chapter, progress, reduceMotion)
     camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    const travel = Math.max(seconds - 1, 0)
+    station?.update(now, dt, 2, 1 + (travel * travel * 1.65) / 115, true)
+    environment?.update(m, dt, camera)
+    survivors?.(m, dt)
+    weather(now)
     fx.clear()
-    optics.draw(scene, camera, m.time + t, 0, 0, 0, m)
+    optics.draw(scene, camera, now, 0, 0, 0, m)
   }
   function dispose() {
     optics.dispose()

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { crates, relays, districts, radio, type Chapter, type Mission } from './mission'
+import { crates, stationLift, relays, districts, radio, type Chapter, type Mission } from './mission'
 
 const black = 0x0a141a,
   steel = 0x748890,
@@ -127,6 +127,102 @@ class Hardware {
     const mesh = new THREE.Mesh(mergeGeometries(this.geometries), this.material)
     this.geometries.length = 0
     return mesh
+  }
+}
+
+// The double-sided bench and lockers fill the same cover volumes as freight.
+// Back panels are continuous to match the line-of-sight check during combat.
+function bench(b: Hardware, x: number, z: number, w: number, h: number, d: number) {
+  const count = Math.round(w / 0.57),
+    span = (w - 0.07) / count
+  const frame = 0x718183
+  b.box(x, 0.32, z, w - 0.35, 0.14, d * 0.62, trim, 0.027)
+  b.box(x, h * 0.55, z, w - 0.06, h * 0.9, 0.132, frame, 0.043)
+  b.box(x, h - 0.03, z, w, 0.06, 0.18, 0xadb2aa, 0.025)
+  for (const s of [-1, 1]) {
+    const post = x + s * (w * 0.5 - 0.31)
+    b.box(post, 0.2, z, 0.16, 0.4, d - 0.26, trim, 0.027)
+    b.box(post, 0.045, z, 0.23, 0.09, d - 0.19, black, 0.02)
+    const seat = s > 0 ? 0x4b6468 : 0x596b71
+    for (let i = 0; i < count; i++) {
+      const cx = x + span * (i + 0.5 - count * 0.5)
+      const tint = i === 0 && z < 0 ? 0x844a45 : seat
+      b.box(cx, 0.45, z + s * d * 0.27, span - 0.019, 0.113, d * 0.45, tint, 0.04)
+      b.box(cx, 0.57 + (h - 0.7) * 0.5, z + s * 0.103, span - 0.019, h - 0.7, 0.106, tint, 0.042)
+      b.box(cx, 0.526, z + s * 0.163, span - 0.053, 0.022, 0.032, black)
+      for (const y of [0.73, 0.89, 1.05]) b.box(cx, y, z + s * 0.156, span - 0.1, 0.009, 0.007, trim)
+    }
+    for (let i = 0; i <= count; i += 2) {
+      const ax = x + span * (i - count * 0.5)
+      b.box(ax, 0.534, z + s * 0.44, 0.033, 0.299, 0.044, frame)
+      b.box(ax, 0.69, z + s * 0.29, 0.049, 0.056, 0.379, frame, 0.022)
+    }
+  }
+  if (z !== 26) return
+  // Someone left a school bag on the seat facing the player.
+  const cx = x + span
+  b.box(cx, 0.73, z + 0.31, 0.35, 0.46, 0.227, 0x97411f, 0.083)
+  b.box(cx, 0.668, z + 0.448, 0.304, 0.244, 0.115, 0xb85727, 0.046)
+  b.box(cx, 0.707, z + 0.504, 0.263, 0.018, 0.005, 0xffcf79)
+  b.box(cx, 0.985, z + 0.283, 0.154, 0.028, 0.047, black, 0.01)
+  for (const s of [-1, 1]) b.box(cx + s * 0.07, 0.95, z + 0.283, 0.022, 0.08, 0.046, black)
+}
+
+function lift(b: Hardware) {
+  const [x, z, w, h, d] = stationLift
+  const front = z + d / 2
+  b.box(x, h / 2, z, w - 0.11, h, d - 0.12, 0x2a3235)
+  const panel = 0x65706d
+  for (const s of [-1, 1]) {
+    const side = x + s * (w / 2 - 0.02)
+    for (let i = 0; i < 5; i++) {
+      const at = z + ((i - 2) * d) / 5
+      b.box(side, 1.25, at, 0.04, 2.44, d / 5 - 0.02, i % 2 ? 0x495251 : 0x50595a)
+      b.box(side, 3.71, at, 0.03, 2.39, d / 5 - 0.024, 0x213037)
+      b.box(side, 1.36, at, 0.071, 0.11, d / 5 - 0.01, 0x6e4531)
+    }
+    b.box(x + s * 0.49, 1.16, front - 0.046, 0.969, 2.31, 0.046, 0x868a82)
+    b.box(x + s * 0.49, 1.16, front - 0.02, 0.93, 0.037, 0.012, 0x87422b)
+    b.box(x + s * 1.05, 1.18, front - 0.02, 0.12, 2.36, 0.06, steel)
+    b.box(x + s * 1.41, 1.25, front - 0.018, 0.54, 2.5, 0.055, panel)
+    b.box(x + s * 1.34, 3.75, front - 0.015, 0.68, 2.48, 0.05, panel)
+    b.box(x + s * 1.27, 2.5, z - d / 2 + 0.009, 0.09, h, 0.074, steel)
+    for (const y of [0.12, 2.49, 3.53, 4.92]) b.box(side, y, z, 0.085, 0.092, d, trim)
+    b.box(x, 0.14, z + s * (d / 2 - 0.011), w, 0.16, 0.068, trim)
+    b.box(x, 2.45, z + s * (d / 2 - 0.02), w, 0.12, 0.07, steel)
+    b.box(x, 3.5, z + s * (d / 2 - 0.02), w, 0.09, 0.07, steel)
+  }
+  b.box(x, 3.01, front - 0.03, 1.94, 0.84, 0.06, 0x1e272b, 0, Surface.Vents)
+  b.box(x, 2.27, front - 0.01, 2.07, 0.23, 0.049, trim)
+  b.box(x, 2.27, front + 0.016, 0.46, 0.15, 0.014, black)
+  b.box(x, 2.27, front + 0.026, 0.18, 0.023, 0.008, 0xdc5938)
+  b.box(x + 1.36, 1.16, front + 0.027, 0.163, 0.44, 0.055, 0x222b2f, 0.014)
+  for (const y of [1.06, 1.2]) b.box(x + 1.36, y, front + 0.06, 0.079, 0.08, 0.02, steel, 0.009)
+  b.box(x, 1.64, z - d / 2 - 0.01, 1.65, 0.77, 0.03, 0x939899, 0, Surface.Freight)
+}
+
+function lockers(b: Hardware, x: number, z: number, w: number, h: number, d: number) {
+  const count = Math.floor(w / 0.47),
+    width = (w - 0.11) / count
+  b.box(x, h * 0.5, z, w - 0.06, h, d - 0.16, trim, 0.03)
+  b.box(x, h - 0.041, z, w, 0.082, d, steel, 0.018)
+  b.box(x, 0.095, z, w, 0.19, d - 0.023, black, 0.016)
+  for (const s of [-1, 1]) {
+    const f = z + s * (d * 0.5 - 0.059)
+    for (let i = 0; i < count; i++) {
+      const cx = x + width * (i + 0.5 - count * 0.5)
+      const rows = i === count - 1 ? 2 : 3,
+        height = (h - 0.3) / rows
+      for (let j = 0; j < rows; j++) {
+        const y = 0.2 + height * (j + 0.5)
+        b.box(cx, y, f, width - 0.013, height - 0.014, 0.056, i === 0 ? 0x876842 : 0x89948b)
+        b.box(cx + width * 0.33 * s, y, f + 0.039 * s, 0.074, 0.117, 0.033, black)
+        b.box(cx + width * 0.33 * s, y + 0.032, f + 0.057 * s, 0.054, 0.021, 0.005, 0xacc8af)
+        b.box(cx - width * 0.3 * s, y + height * 0.34, f + 0.031 * s, 0.102, 0.045, 0.01, 0x414843)
+        for (let k = 0; k < 3; k++)
+          b.box(cx, y - height * 0.32 + k * 0.021, f + 0.029 * s, width * 0.36, 0.009, 0.006, trim)
+      }
+    }
   }
 }
 
@@ -265,8 +361,12 @@ export function createProps(scene: THREE.Scene, chapter: Chapter = 1) {
     footprints.push(new THREE.PlaneGeometry(w * 1.61, d * 1.68).rotateX(-Math.PI / 2).translate(x, 0.009, z))
   }
   const paints = [0x586265, 0x58685c, 0x677582, 0x83674a]
-  crates.forEach(([x, z, w, h, d], i) => {
-    freight(body, x, z, w, h, d, paints[i % paints.length])
+  crates.forEach((item, i) => {
+    const [x, z, w, h, d] = item
+    if (item === stationLift) lift(body)
+    else if (i === 0 || i === 2 || i === 8) bench(body, x, z, w, h, d)
+    else if (i === 1 || i === 5 || i === 10 || i === 12) lockers(body, x, z, w, h, d)
+    else freight(body, x, z, w, h, d, paints[i % paints.length])
     shadow(x, z, w, d)
   })
   const switches = relays.map(({ x, z }, i) => {
@@ -299,7 +399,7 @@ export function createProps(scene: THREE.Scene, chapter: Chapter = 1) {
     update(m: Mission, light = 1, muzzle?: THREE.Vector3) {
       if (muzzle) muzzlePos.value.copy(muzzle)
       flash.value = m.flash
-      material.color.setRGB(light, light * 0.97, light * 0.94)
+      material.color.setRGB(light * 0.68, light * 0.67, light * 0.64)
       for (let i = 0; i < switches.length; i++) {
         const online = m.power > i
         const color = switches[i].material.color

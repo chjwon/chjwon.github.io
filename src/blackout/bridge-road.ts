@@ -109,7 +109,7 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture, 
         weather: { value: null },
         mirror: { value: true },
         boss: { value: new T.Vector3() },
-        power: { value: 0 },
+        relays: { value: new T.Vector2() },
         muzzle: { value: 0 },
       },
       vertexShader: `
@@ -130,7 +130,7 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture, 
         varying vec3 world;
         varying vec2 coords;
         uniform vec3 boss;
-        uniform float power,muzzle;
+        uniform float muzzle;uniform vec2 relays;
         uniform bool mirror;
         uniform sampler2D tDiffuse,weather,paint;
         void main(){
@@ -160,7 +160,7 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture, 
           // the truss, cables, roadside barricades and guard rails.
           tar*=mix(vec3(.4,.62,.83),vec3(1.09,.87,.75),sun);
           vec2 lamp=vec2(abs(p.x)-7.4,mod(p.y+6.,12.)-6.);
-          tar+=vec3(.167,.069,.014)*exp(-dot(lamp,lamp)*.117)*(.3+grit);
+          tar+=vec3(.071,.042,.014)*exp(-dot(lamp,lamp)*.117)*(.3+grit);
           vec3 color=tar+reflection*(.58+ray.y*.46)*(.24+.54*wet+.15*n.r)*(1.-clean*.61);
           vec3 normal=normalize(vec3(warp.x*2.,1.,warp.y*3.));
           vec3 reflected=reflect(ray,normal);
@@ -171,9 +171,9 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture, 
           vec3 direct=vec3(1.,.411,.132)*sun;
           color+=direct*(fire*fire*3.1+fire*.36)*(.14+.58*wet+.49*grit);
           vec3 pole=normalize(vec3(-lamp.x*sign(p.x),7.48,-lamp.y));
-          color+=vec3(.81,.44,.13)*pow(max(.0,dot(pole,reflected)),91.)*(.29+.67*wet);
-          if(power<1.)color+=vec3(.021,.316,.48)*exp(-length(p-vec2(-7.,15.))*1.29);
-          if(power<2.)color+=vec3(.021,.316,.48)*exp(-length(p-vec2(7.,-8.))*1.29);
+          color+=vec3(.41,.25,.1)*pow(max(.0,dot(pole,reflected)),91.)*(.29+.67*wet);
+          color+=relays.x*vec3(.027,.105,.16)*exp(-length(p-vec2(-7.,15.))*1.29);
+          color+=relays.y*vec3(.027,.105,.16)*exp(-length(p-vec2(7.,-8.))*1.29);
           float under=exp(-.115*dot(p-boss.xz,p-boss.xz));
           vec2 projectedBoss=p-boss.xz+sunRay.xz*(boss.y/sunRay.y);
           float shade=exp(-dot(projectedBoss*vec2(.31,.11),projectedBoss*vec2(.31,.11)));
@@ -197,7 +197,7 @@ export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture, 
   scene.add(floor)
   return {
     update(m: Mission) {
-      uniforms.power.value = m.power
+      uniforms.relays.value.set(Number(m.pylonOnline(0)), Number(m.pylonOnline(1)))
       uniforms.muzzle.value = m.flash
       const carrier = m.boss ?? m.wreck?.body
       if (carrier) uniforms.boss.value.copy(carrier)

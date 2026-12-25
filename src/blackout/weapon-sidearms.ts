@@ -3,6 +3,7 @@ import type { GunParts } from './mission'
 import { accessories, coating, createReflex, reflexHeight } from './weapon-parts'
 import type { WeaponState } from './weapon'
 import { batch, texture } from './weapon-mesh'
+import { createKnifeMotion } from './weapon-knife'
 
 const pi = Math.PI
 const dark = 0x101318,
@@ -20,7 +21,7 @@ type Parts = ReturnType<typeof batch>
 
 // A sleeve rotates about the wrist independently of the hand. This keeps the
 // elbow out of frame even as the magazine or blade travels across the body.
-function forearm(root: T.Group, hand: T.Group, fabric: T.Material, left: boolean) {
+function forearm(root: T.Group, hand: T.Group, fabric: T.Material, left: boolean, pistol: boolean) {
   const { piece, box, cylinder, build } = batch()
   const profile = [
     [28, -23],
@@ -79,15 +80,33 @@ function forearm(root: T.Group, hand: T.Group, fabric: T.Material, left: boolean
   const up = new T.Vector3(0, 1, 0),
     axis = new T.Vector3(),
     inverse = new T.Quaternion()
-  const offset = new T.Vector3(left ? -44 : 25, left ? -28 : -25, left ? 32 : 50)
+  const offset = left ? new T.Vector3(-44, -28, 32) : pistol ? new T.Vector3(25, -25, 50) : new T.Vector3(17, -38, 37)
+  const pole = new T.Vector3()
   return () => {
-    root.updateMatrix()
     sleeve.position.copy(offset).applyQuaternion(hand.quaternion).add(hand.position)
-    axis.copy(sleeve.position).applyMatrix4(root.matrix)
-    axis.set((left ? -215 : 260) - axis.x, -310 - axis.y, 65 - axis.z)
-    axis.normalize().applyQuaternion(inverse.copy(root.quaternion).invert())
+    if (pistol) {
+      root.updateMatrix()
+      axis.copy(sleeve.position).applyMatrix4(root.matrix)
+      axis.set((left ? -215 : 260) - axis.x, -310 - axis.y, 65 - axis.z)
+      axis.normalize().applyQuaternion(inverse.copy(root.quaternion).invert())
+    } else {
+      // Solve the elbow between the moving wrist and the shoulder. Bias the
+      // elbow down and away from the chest as the forearm straightens.
+      axis.set(left ? -181 : 181, -200, 20).sub(sleeve.position)
+      const d = axis.length(),
+        fore = 285,
+        upper = 315
+      axis.normalize()
+      const mid = (fore * fore - upper * upper + d * d) / (2 * d)
+      pole.set(left ? -0.68 : 0.68, -1, 0)
+      pole.addScaledVector(axis, -axis.dot(pole)).normalize()
+      axis
+        .multiplyScalar(mid)
+        .addScaledVector(pole, Math.sqrt(Math.max(0, fore * fore - mid * mid)))
+        .normalize()
+    }
     sleeve.quaternion.setFromUnitVectors(up, axis)
-    sleeve.rotateY(left ? 0.8 : -0.8)
+    sleeve.rotateY((left ? 0.8 : -0.8) + (pistol ? 0 : hand.rotation.z * 0.5))
   }
 }
 
@@ -190,8 +209,8 @@ function grip(root: T.Group, fabric: T.Material, pistol: boolean) {
   leftHand(p, pistol)
   p.build(left, fabric)
   root.add(left, right)
-  const updateLeft = forearm(root, left, fabric, true)
-  const updateRight = forearm(root, right, fabric, false)
+  const updateLeft = forearm(root, left, fabric, true, pistol)
+  const updateRight = forearm(root, right, fabric, false, pistol)
   return {
     left,
     right,
@@ -580,68 +599,17 @@ export function createKnife(scene: T.Scene, metal: T.MeshPhongMaterial, fabric: 
   const hands = grip(root, fabric, false)
   const p = batch()
   handle(p)
-  p.build(hands.right, metal)
-  const polish = blade(hands.right, metal)
+  const knife = new T.Group()
+  hands.right.add(knife)
+  // Seat the tang diagonally in the palm. Animate the blade's axis and
+  // compensate at the wrist so that the grip never slides through the glove.
+  knife.rotation.x = -0.24
+  p.build(knife, metal)
+  const polish = blade(knife, metal)
+  const animate = createKnifeMotion(hands.left, hands.right)
   function update(s: WeaponState, walk: number, raise: number, settle: number) {
-    const progress = s.slash
-    const load = smooth(progress, 0, 0.18),
-      sweep = smooth(progress, 0.18, 0.54)
-    const rest = smooth(progress, 0.54, 1)
-    const wind = load - sweep,
-      follow = sweep - rest
-    const thrust = s.strike === 2
-    const sign = s.strike === 1 ? -1 : 1
-    const arc = thrust ? 0 : sign * (follow - wind)
-    const impact = smooth(progress, 0.13, 0.36) - smooth(progress, 0.37, 0.73)
-    const jab = thrust ? impact : 0
-    const ready = wind + follow
-    const narrow = Math.min(1, s.aspect / 1.45)
-    const throwArc = Math.sin(pi * s.grenade),
-      run = s.sprint
-    const drift = Math.sin(walk) * s.move,
-      bob = Math.cos(walk * 2) * s.move
-    const breath = Math.sin(s.time * 2)
-    hands.right.position.set(
-      (181 + 8 * drift - 10 * s.swayX - 84 * ready - 128 * arc + 43 * wind * (thrust ? 1 : 0) - 28 * jab - 32 * run) *
-        narrow,
-      -119 -
-        32 * (1 - narrow) -
-        7 * bob +
-        3 * breath +
-        4 * s.crouch -
-        8 * s.swayY -
-        52 * run -
-        220 * throwArc -
-        299 * raise +
-        8 * settle +
-        47 * (wind - follow) -
-        18 * ready +
-        42 * jab,
-      -317 + 11 * run + 11 * drift + 34 * wind - 110 * impact - 82 * jab,
-    )
-    hands.right.rotation.set(
-      -0.63 - 0.12 * run + 0.04 * breath - 0.47 * raise - 0.32 * jab - 0.18 * impact + 0.12 * arc,
-      0.17 - 0.05 * s.swayX + 0.55 * arc - 0.22 * wind,
-      0.48 * narrow +
-        0.04 * drift -
-        0.04 * s.swayX +
-        0.68 * arc +
-        0.6 * run * narrow +
-        0.17 * impact * narrow -
-        0.79 * raise,
-      'ZXY',
-    )
-    hands.left.position.set(
-      (-164 + 8 * drift - 57 * impact) * narrow,
-      -149 - 38 * (1 - narrow) - 3 * breath - 6 * bob - 31 * run - 28 * impact - 202 * raise + 65 * throwArc,
-      -321 - 4 * drift - 61 * throwArc,
-    )
-    hands.left.rotation.set(
-      0.61 + 0.04 * breath + 0.2 * wind - 0.98 * throwArc,
-      -0.63 + 0.04 * drift + 0.19 * impact,
-      -0.98 - 0.04 * breath + 0.3 * impact,
-      'YXZ',
-    )
+    const impact = animate(s, walk, raise, settle)
+    hands.right.rotateX(-knife.rotation.x)
     hands.update()
     polish(s, impact)
   }

@@ -138,8 +138,8 @@ export function emergencyLamps(uniforms: PowerUniforms) {
         float visibility=smoothstep(1.,3.1,d)*exp(-d*d*.0008);
         bool strip=kind>2.5;
         beam=kind==0.||strip?1.:0.;
-        float gain=strip?grid.x*.17:grid.y*(.84+.16*sin(circuit.w*1.43+p.z));
-        vec3 color=strip?(position.x>6.?vec3(1.,.68,.29):vec3(.45,.85,1.)):vec3(1.,.034,.01);
+        float gain=strip?grid.x*.092:grid.y*(.26+.051*sin(circuit.w*1.43+p.z));
+        vec3 color=strip?(position.x>6.?vec3(1.,.68,.29):vec3(.68,.83,.87)):vec3(1.,.119,.029);
         tint=color*gain*visibility;
         pos3=p;
         if(kind>4.5){

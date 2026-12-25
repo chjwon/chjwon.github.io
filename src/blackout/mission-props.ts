@@ -1,0 +1,125 @@
+import * as T from 'three'
+import { logbook, shelter, stationLift, turnout, type Chapter, type Mission } from './mission'
+
+// Physical controls stay legible in the emergency lighting, even with the
+// player's flashlight off. All materials are owned by the world scene.
+export function createMissionProps(scene: T.Scene, chapter: Chapter) {
+  const root = new T.Group()
+  scene.add(root)
+  const unit = new T.BoxGeometry()
+  const paints = new Map<number, T.MeshBasicMaterial>()
+  function box(parent: T.Group, x: number, y: number, z: number, w: number, h: number, d: number, color: number) {
+    if (!paints.has(color)) paints.set(color, new T.MeshBasicMaterial({ color }))
+    const mesh = new T.Mesh(unit, paints.get(color))
+    mesh.position.set(x, y, z)
+    mesh.scale.set(w, h, d)
+    parent.add(mesh)
+    return mesh
+  }
+  function sign(
+    parent: T.Group,
+    label: string,
+    detail: string,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    color: string,
+  ) {
+    const canvas = document.createElement('canvas')
+    canvas.width = 768
+    canvas.height = 224
+    const c = canvas.getContext('2d')!
+    c.fillStyle = color
+    c.fillRect(0, 0, 768, 224)
+    c.strokeStyle = '#d4d6c78c'
+    c.lineWidth = 3
+    c.strokeRect(10, 10, 748, 204)
+    c.fillStyle = '#e1e5da'
+    c.textAlign = 'center'
+    c.font = 'bold 86px sans-serif'
+    c.fillText(label, 384, 115, 700)
+    c.font = 'bold 42px monospace'
+    c.fillText(detail, 384, 183, 700)
+    const map = new T.CanvasTexture(canvas)
+    map.colorSpace = T.SRGBColorSpace
+    map.anisotropy = 4
+    const plate = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map }))
+    plate.position.set(x, y, z)
+    parent.add(plate)
+    return plate
+  }
+  if (chapter === 2) {
+    root.position.set(-9, 0, shelter.z)
+    root.rotation.y = Math.PI / 2
+    box(root, 0, 1.38, 0, 3.14, 2.76, 0.12, 0x11171a)
+    box(root, 0, 1.24, 0.07, 2.44, 2.49, 0.02, 0x050909)
+    for (const side of [-1, 1]) {
+      box(root, side * 1.36, 1.26, 0.13, 0.25, 2.52, 0.2, 0x4b5455)
+      box(root, side * 1.24, 1.2, 0.25, 0.025, 2.36, 0.02, 0x868979)
+      for (let i = 0; i < 6; i++)
+        box(root, side * 1.36, 0.22 + i * 0.38, 0.24, 0.17, 0.055, 0.02, 0xad833a).rotation.z = -0.4
+    }
+    const doors = [-1, 1].map((side) => {
+      const door = new T.Group()
+      root.add(door)
+      box(door, 0, 1.24, 0.105, 1.19, 2.48, 0.05, 0x324144)
+      box(door, side * 0.06, 1.33, 0.14, 0.88, 1.96, 0.01, 0x27383b)
+      box(door, -side * 0.48, 1.18, 0.2, 0.05, 0.45, 0.1, 0x869592)
+      for (let i = 0; i < 6; i++) box(door, 0, 0.4 + i * 0.05, 0.15, 0.54, 0.022, 0.01, 0x0e1517)
+      box(door, 0, 1.77, 0.15, 0.53, 0.48, 0.01, 0x12181a)
+      box(door, 0, 1.77, 0.16, 0.46, 0.39, 0.01, 0x172628)
+      for (const vertical of [true, false])
+        box(door, 0, 1.77, 0.17, vertical ? 0.08 : 0.28, vertical ? 0.28 : 0.08, 0.01, 0x6ac2a2)
+      return door
+    })
+    sign(root, '비상 대피소', 'WEST   /   SHELTER   04', 0, 2.76, 0.25, 2.34, 0.62, '#194838')
+    return (m: Mission, dt: number) => {
+      for (let i = 0; i < doors.length; i++) {
+        const side = i ? 1 : -1
+        const d = doors[i]
+        if (!m.rescued) d.position.x = side * 0.61
+        else d.position.x = T.MathUtils.damp(d.position.x, side * 1.65, 4.3, dt)
+      }
+    }
+  }
+  const [lx, lz, , , depth] = stationLift
+  const notice = new T.Group()
+  notice.position.set(lx, 0, lz + depth / 2 + 0.035)
+  scene.add(notice)
+  sign(notice, '승강기 운행 중지', 'ELEVATOR OUT OF SERVICE', 0, 1.64, 0, 0.96, 0.315, '#672c1c')
+  root.position.set(turnout.x, 0, turnout.z)
+  const base = new T.Group()
+  root.add(base)
+  box(base, 0, 0.65, 0, 1.08, 1.23, 0.8, 0x394347)
+  box(base, 0, 1.26, 0, 1.13, 0.08, 0.86, 0x75838a)
+  box(base, 0, 0.72, 0.403, 0.92, 0.92, 0.02, 0x202b2d)
+  box(base, 0, 0.14, 0, 1.14, 0.21, 0.86, 0x1b2427)
+  for (let k = 0; k < 5; k++) box(base, 0, 0.38 + 0.054 * k, 0.425, 0.68, 0.027, 0.024, 0x11181b)
+  sign(base, '선로 전환기  C', 'DONGHO   /   POINTS  03', 0, 0.951, 0.421, 0.85, 0.285, '#774123')
+  sign(base, '선로 전환기  C', 'DONGHO   /   POINTS  03', 0, 0.951, -0.405, 0.85, 0.285, '#774123').rotation.y = Math.PI
+  const lever = new T.Group()
+  lever.position.y = 1.31
+  root.add(lever)
+  box(lever, 0, 0.18, 0, 0.055, 0.43, 0.07, 0x735445)
+  box(lever, 0, 0.404, 0, 0.3, 0.084, 0.092, 0xca6a23)
+  box(root, 0, 1.31, 0, 0.19, 0.12, 0.55, 0x212a31)
+  const lamp = box(root, 0.37, 1.36, 0, 0.13, 0.13, 0.13, 0xff8628)
+  lamp.material = lamp.material.clone()
+  const kit = new T.Group()
+  kit.position.set(logbook.x, 1.36, logbook.z)
+  scene.add(kit)
+  box(kit, 0, 0.139, 0, 0.51, 0.27, 0.33, 0x712c1a)
+  box(kit, 0, 0.27, 0, 0.53, 0.06, 0.35, 0xa14627)
+  for (const side of [-1, 1]) box(kit, side * 0.2, 0.16, 0, 0.037, 0.29, 0.36, 0x272f2f)
+  sign(kit, '운행 기록', '23:58   /   REC', 0, 0.15, 0.168, 0.335, 0.128, '#532b1a')
+  box(kit, -0.46, 0.09, 0, 0.33, 0.18, 0.27, 0x929c8c)
+  box(kit, -0.46, 0.091, 0.14, 0.096, 0.028, 0.01, 0xac3e28)
+  box(kit, -0.46, 0.091, 0.14, 0.028, 0.096, 0.01, 0xac3e28)
+  return (m: Mission) => {
+    lever.rotation.z = m.routed ? 0.78 : -0.78
+    lamp.material.color.setHex(m.routed ? 0x76d297 : m.power === 2 ? 0xff9933 : 0x78402a)
+    kit.visible = !m.logRead
+  }
+}

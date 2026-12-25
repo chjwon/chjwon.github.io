@@ -17,8 +17,8 @@ export const enum Tile {
   Pharmacy,
   Hotel,
   Market,
-  Moon,
-  Wave,
+  Family,
+  Passenger,
   Gangnam,
   Bridge,
   Plate,
@@ -30,8 +30,8 @@ export const enum Tile {
   Karaoke,
   Clinic,
   Inn,
-  Metro,
-  Watch,
+  Exit,
+  Concourse,
   Safety,
   City,
   Park,
@@ -94,7 +94,7 @@ export function streetAtlas(random: () => number) {
       h = 512 / rows
     for (let j = 0; j < rows; j++) {
       const floor = j * h
-      const warm = random() < 0.33
+      const warm = random() < 0.6
       const metal = ['', '#303e4a', '#435561', '#2e3a46', '#254056', '#223544'][type]
       rect(metal, 0, floor, 512, h * 0.91)
       rect('#12202a', 0, floor + h * 0.85, 512, h * 0.06)
@@ -104,9 +104,9 @@ export function streetAtlas(random: () => number) {
           y = floor + (type === 4 ? 1 : h * 0.11)
         const width = w - 4,
           height = h * (type === 4 ? 0.85 : 0.68)
-        const lit = random() < (type === 5 ? 0.35 : type === 3 ? 0.48 : 0.25)
+        const lit = random() < (type === Tile.Skyline ? 0.12 : type === Tile.Suites ? 0.2 : 0.09)
         rect(ink, x - 1, y - 1, width + 2, height + 2)
-        rect(lit ? (warm ? '#c69976' : '#80bfcd') : random() > 0.52 ? '#101e2e' : '#0a1625', x, y, width, height)
+        rect(lit ? (warm ? '#dcaf80' : '#91aab6') : random() > 0.52 ? '#101e2e' : '#0a1625', x, y, width, height)
         if (lit) {
           rect(warm ? '#fff8b1' : '#ecfffb', x + width * 0.06, y + height * 0.14, width * 0.88, height * 0.069)
           rect('#08132838', x, y + height * 0.5, width, height * 0.5)
@@ -160,28 +160,38 @@ export function streetAtlas(random: () => number) {
     text(sub, 256, 400, 87, color, 415)
     rect(color, 0, 478, 512, 9)
   }
-  cell(Tile.Moon, ink)
-  gradient('#160e48', '#a42567', '#ff8531')
-  disc(255, 224, 132, '#ffe4b0')
-  for (let i = 0; i < 11; i++) rect('#d54665', 80, 251 + 9 * i, 361, 1 + i * 0.6)
-  for (let i = 0; i < 27; i++) {
-    const h = 15 + random() * 110
-    rect(ink, i * 20, 407 - h, 20, h + 112)
-  }
-  text('SEOUL', 256, 64, 67, white)
-  text('서울의  밤', 256, 443, 66, '#ffcd84')
-  led()
-  cell(Tile.Wave, ink)
-  gradient('#032263', '#0399bc', '#35dbd4')
-  for (let i = 0; i < 63; i++) {
-    c.strokeStyle = '#d6ffffa8'
+  // Silhouettes sit behind the wet glass, backlit by the coach's aisle light.
+  function passenger(x: number, y: number, scale: number, lean: number) {
+    c.save()
+    c.translate(x, y)
+    c.scale(scale, scale)
+    c.rotate(lean)
+    c.fillStyle = '#0d171e'
     c.beginPath()
-    for (let x = 0; x <= 512; x += 4) c.lineTo(x, 313 + Math.sin(0.011 * x + 0.055 * i) * 85 + 2.6 * i)
-    c.stroke()
+    c.moveTo(-97, 305)
+    c.quadraticCurveTo(-119, 75, -28, 73)
+    c.lineTo(-26, 22)
+    c.lineTo(19, 41)
+    c.bezierCurveTo(16, 113, 117, 22, 103, 305)
+    c.fill()
+    c.beginPath()
+    c.ellipse(0, 0, 43, 59, 0, 0, Math.PI * 2)
+    c.fill()
+    disc(-4, -21, 44, '#10171b')
+    c.restore()
   }
-  text('흐름', 256, 155, 126)
-  text('S E O U L    2 0 3 1', 256, 43, 34)
-  led()
+  for (const tile of [Tile.Family, Tile.Passenger]) {
+    cell(tile, ink)
+    gradient('#15232b', '#cca773', '#674f3d', '#111721')
+    rect('#f7d79c', 63, 55, 387, 11)
+    rect('#263338', 0, 263, 81, 249)
+    rect('#192531', 417, 263, 95, 249)
+    if (tile === Tile.Family) {
+      passenger(208, 216, 1, 0.23)
+      passenger(293, 280, 0.76, -0.21)
+    } else passenger(332, 239, 1.08, -0.27)
+    for (let i = 0; i < 390; i++) rect('#cccfd334', random() * 512, random() * 512, 1, random() * 39)
+  }
   for (const [i, [title, sub]] of [
     ['강남대로', 'Gangnam-daero'],
     ['한강대교', 'Hangang Bridge'],
@@ -198,13 +208,13 @@ export function streetAtlas(random: () => number) {
   rect('#175299', 0, 0, 42, 512)
   text('서울  08바  0815', 273, 270, 336, ink, 402)
   cell(Tile.Rescue, white)
-  text('긴급구조', 256, 177, 241, red, 404)
-  text('S E O U L    R E S C U E', 256, 400, 94, '#293345', 473)
+  text('주민 긴급수송', 256, 177, 213, red, 453)
+  text('동호 지하상가  4번 출구', 256, 400, 114, '#222e3b', 435)
   cell(Tile.Emergency, '#c11321')
-  text('119', 99, 265, 279, white, 167)
-  rect(white, 194, 64, 5, 384)
-  text('서울특별시 소방재난본부', 342, 190, 151, white, 265)
-  text('SEOUL FIRE & DISASTER', 342, 372, 79, white, 264)
+  text('구조 07', 115, 265, 296, white, 202)
+  rect(white, 230, 64, 3, 384)
+  text('동호 지하상가 4번 출구', 371, 176, 172, white, 254)
+  text('주민 긴급수송', 371, 365, 142, white, 207)
   cell(Tile.Cabin, ink)
   gradient('#102032', '#283d48', '#090f15')
   rect('#587080', 0, 32, 512, 9)
@@ -219,7 +229,7 @@ export function streetAtlas(random: () => number) {
   rect('#a99b8b1f', 7, 0, 23, 512)
   for (let i = 0; i < 360; i++) rect('#ccffff32', random() * 512, random() * 512, 1, random() * 42)
   cell(Tile.Back, '#05090c')
-  text('긴급 출동', 256, 259, 334, '#ffb530', 427)
+  text('구조 07', 256, 259, 366, '#ffb530', 402)
   led()
   cell(Tile.Warning, '#181d22')
   for (let j = -1; j < 6; j++) {
@@ -233,10 +243,9 @@ export function streetAtlas(random: () => number) {
     c.fill()
   }
   for (const [i, [label, fg, bg]] of [
-    ['노래방', '#ff4ca1', '#310d21'],
-    ['피부과', '#59e4ff', '#010e36'],
-    ['호텔', '#ffa763', '#3b182a'],
-    ['강남역', '#92ffb1', '#064232'],
+    ['노래방', '#edb2ac', '#35121a'],
+    ['피부과', '#acb8be', '#101e29'],
+    ['호텔', '#e2ad79', '#251b15'],
   ].entries()) {
     cell(Tile.Karaoke + i, bg)
     c.fillStyle = fg
@@ -249,23 +258,12 @@ export function streetAtlas(random: () => number) {
       text(letter, 81, ((k + 0.5) * 512) / label.length, 127, fg, 133)
     c.restore()
   }
-  cell(Tile.Watch, ink)
-  gradient('#020504', '#2d3540', '#0f1013')
-  disc(256, 252, 171, '#b39976')
-  disc(256, 252, 162, '#070e14')
-  c.save()
-  c.translate(256, 252)
-  for (let j = 0; j < 60; j++) {
-    c.rotate(Math.PI / 30)
-    rect(j % 5 ? '#b2997d' : '#ffdc9a', -2, 129, 5, j % 5 ? 10 : 21)
-  }
-  c.rotate(0.9)
-  rect('#dbc098', -4, -118, 8, 134)
-  c.rotate(-1.96)
-  rect('#ffe5b2', -7, -96, 14, 106)
-  c.restore()
-  text('S I   G A N', 256, 44, 43, '#ffe2c1')
-  text('시간을 새기다', 256, 464, 44, '#ffe2c1')
+  cell(Tile.Exit, '#f3b636')
+  text('4', 256, 253, 452, ink)
+  cell(Tile.Concourse, '#10212b')
+  rect('#f3b636', 0, 0, 512, 20)
+  text('동호 지하상가', 256, 195, 209, white, 424)
+  text('DONGHO SHOPPING CENTER', 256, 393, 94, '#bbcccf', 416)
   cell(Tile.Safety, '#0d0c0d')
   text('차량 통제', 259, 163, 184, '#ff5916', 429)
   text('우회하세요', 259, 366, 172, '#ffa644', 417)

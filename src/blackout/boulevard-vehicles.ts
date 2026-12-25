@@ -54,7 +54,8 @@ export function rescue(b: Geometry, l: Lights) {
     b.box(1.274 * s, 1.932, 0.07, 0.033, 1.087, 6.273, rubber)
     for (let i = 0; i < 5; i++) {
       const z = -2.459 + i * 1.251
-      b.panel(face, 1.293 * s, 1.945, z, 1.184, 0.96, Tile.Cabin)
+      const occupied = i === (s > 0 ? 3 : 2) ? Tile.Family : i === 1 || (i === 4 && s < 0) ? Tile.Passenger : Tile.Cabin
+      b.panel(face, 1.293 * s, 1.945, z, 1.184, 0.96, occupied)
       b.box(1.294 * s, 2.167, z, 0.008, 0.023, 1.2, steel)
       b.box(1.292 * s, 1.383, z, 0.012, 0.041, 0.171, rubber)
     }
@@ -102,7 +103,9 @@ export function sedan(
   d: number,
   paint: number,
   lit: boolean,
+  direction: number,
 ) {
+  const first = b.vertexCount
   const u = w / 2,
     v = d / 2
   b.box(x, 0.317, z, w - 0.14, 0.234, d - 0.2, rubber)
@@ -111,6 +114,10 @@ export function sedan(
   b.taper(x, 0.86, z, w - 0.056, d - 0.083, 0.102, w - 0.156, d - 0.194, paint)
   b.taper(x, 0.962, z + 0.12, w - 0.17, d * 0.707, h - 1.032, w - 0.474, d * 0.419, 0xd4e6f1, 0.115, true)
   b.taper(x, h - 0.07, z + 0.235, w - 0.469, d * 0.42, 0.071, w - 0.653, d * 0.354, paint)
+  if (paint === 0xe6d67c) {
+    b.box(x, h + 0.035, z - 0.17, 0.62, 0.065, 0.251, rubber)
+    b.taper(x, h + 0.063, z - 0.17, 0.53, 0.202, 0.147, 0.413, 0.14, 0xd6bd68)
+  }
   b.box(x, 0.697, z + v - 0.009, w - 0.32, 0.022, 0.025, steel)
   b.box(x, 0.841, z + v - 0.036, w - 0.132, 0.037, 0.042, 0x1b2228)
   b.box(x, 0.728, z + v - 0.007, 0.092, 0.061, 0.021, 0x839797)
@@ -162,14 +169,15 @@ export function sedan(
     b.box(x + s * (u - 0.36), 0.755, z - v + 0.016, 0.554, 0.124, 0.054, lit ? white : 0x516875, true)
     b.box(x + s * (u - 0.36), 0.615, z - v + 0.012, 0.44, 0.041, 0.029, 0xb55e1e)
     if (lit) {
-      l.add(x + s * (u - 0.36), 0.747, z + v + 0.021, 0.814, tail, 0.66, 0.455)
-      l.add(x + s * (u - 0.36), 0.753, z - v - 0.042, 1.256, 0xceebff, 0.64, 0.746)
+      l.add(x + s * (u - 0.36), 0.747, z - direction * (v + 0.021), 0.814, tail, 0.66, 0.455)
+      l.add(x + s * (u - 0.36), 0.753, z + direction * (v + 0.042), 1.256, 0xceebff, 0.64, 0.746)
     }
-    b.panel(s === 1 ? 'z' : '-z', x, 0.533, z + s * (v + 0.013), 0.527, 0.117, Tile.Plate, 0xadbdc6)
+    b.panel(s === 1 ? 'z' : '-z', x, 0.533, z + s * (v + 0.013), 0.527, 0.117, Tile.Metal, 0xadbdc6)
   }
   b.box(x, 0.684, z - v + 0.017, 0.723, 0.25, 0.042, rubber)
   for (let i = 0; i < 4; i++) b.box(x, 0.614 + 0.045 * i, z - v - 0.006, 0.64, 0.016, 0.009, steel)
   b.box(x, 0.401, z + v - 0.014, w - 0.24, 0.082, 0.06, rubber)
+  if (direction > 0) b.turnAround(first, x, z)
 }
 
 export function barricade(b: Geometry, x: number, z: number, w: number, h: number, d: number) {

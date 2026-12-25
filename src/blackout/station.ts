@@ -143,7 +143,7 @@ function supports(b: Batch, glow: Glows, arriving: Batch) {
       b.box(x, 0.12, z, 1.02, 0.24, 1.02, deep)
       b.box(x, 0.26, z, 1, 0.045, 1, trim)
       b.box(x, 0.5, z, 0.91, 0.45, 0.91, 0x253d44)
-      b.box(x, 2.43, z, 0.89, 0.085, 0.89, 0xe23662)
+      b.box(x, 2.43, z, 0.89, 0.085, 0.89, 0x99394c)
       b.box(x, 2.56, z, 0.89, 0.04, 0.89, 0x93afad)
       b.box(x, 3.18, z, 0.9, 0.9, 0.9, 0x1d2e36)
       b.box(x, 4.91, z, 1.03, 0.28, 1.03, 0x22333b)
@@ -152,20 +152,22 @@ function supports(b: Batch, glow: Glows, arriving: Batch) {
       for (const s of [-1, 1]) {
         for (const t of [-1, 1]) {
           b.box(x + 0.403 * s, 2.65, z + 0.403 * t, 0.069, 4.65, 0.069, 0x62717b)
-          b.box(x + 0.405 * s, 3.2, z + 0.435 * t, 0.062, 0.94, 0.027, 0x95faf6, true)
+          b.box(x + 0.405 * s, 3.2, z + 0.435 * t, 0.062, 0.94, 0.027, 0x546766)
         }
-        b.panel(s === 1 ? 'z' : '-z', x, 3.17, z + 0.454 * s, 0.69, 0.71, Art.Gate)
-        b.panel(s === 1 ? 'x' : '-x', x + 0.454 * s, 3.17, z, 0.72, 0.7, Art.Gate)
-        b.panel(s === 1 ? 'z' : '-z', x, 1.565, z + 0.427 * s, 0.62, 0.46, i % 2 ? Art.Map : Art.Timetable, 0x879fa0)
+        const face = s === 1 ? 'z' : '-z'
+        if (Math.sign(x) === (i % 2 ? 1 : -1)) b.panel(face, x, 3.17, z + 0.454 * s, 0.69, 0.71, Art.Gate)
+        if (s > 0 && x < 0 && i === 2) b.panel(face, x, 1.565, z + 0.433, 0.68, 0.51, Art.WorkOrder)
+        else if (s > 0 && x > 0 && i === 1) b.panel(face, x, 1.565, z + 0.433, 0.67, 0.46, Art.Assembly)
+        else if (i === 0 && s === Math.sign(x))
+          b.panel(face, x, 1.565, z + 0.433 * s, 0.62, 0.46, Art.Timetable, 0x879fa0)
         // Edge guards and reflective safety bands
         for (const t of [-1, 1]) {
           b.box(x + 0.414 * t, 1.48, z + 0.425 * s, 0.041, 1.52, 0.036, 0x829a9b)
           b.box(x + 0.414 * t, 0.91, z + 0.429 * s, 0.039, 0.27, 0.038, amber)
           b.box(x + 0.414 * t, 0.86, z + 0.434 * s, 0.043, 0.032, 0.04, deep)
         }
-        b.panel(s === 1 ? 'x' : '-x', x + 0.427 * s, 1.5, z, 0.63, 0.58, Art.Name, 0xadc4c7)
-        b.box(x, 3.7, z + 0.45 * s, 0.85, 0.05, 0.062, 0x7becef, true)
-        glow.add(x, 3.68, z + 0.53 * s, 0.55, cyan, 0.19, 1.8)
+        if (i % 2 && s === -Math.sign(x))
+          b.panel(s === 1 ? 'x' : '-x', x + 0.46 * s, 3.17, z, 0.76, 0.56, Art.Name, 0xadc4c7)
       }
       // Battery-backed floodlights above the inner faces of the columns.
       const inner = -Math.sign(x)
@@ -173,35 +175,34 @@ function supports(b: Batch, glow: Glows, arriving: Batch) {
       b.box(x + inner * 0.83, 3.85, z, 0.34, 0.23, 0.42, steel)
       b.box(x + inner * 0.86, 3.655, z, 0.265, 0.16, 0.36, 0xff391f, true)
       b.box(x + inner * 0.86, 3.58, z, 0.254, 0.038, 0.383, 0xffb07e, true)
-      // Surface-mount emergency box on the outward face.
+      // Emergency intercom, only on the track side.
+      if (x < 0 || i % 2) continue
       const s = Math.sign(x)
       b.box(x + 0.47 * s, 1.2, z, 0.092, 0.85, 0.46, 0x681918)
-      b.panel(s > 0 ? 'x' : '-x', x + 0.522 * s, 1.37, z, 0.39, 0.25, Art.Emergency)
+      b.panel(s > 0 ? 'x' : '-x', x + 0.522 * s, 1.37, z, 0.39, 0.25, Art.Warning)
       b.box(x + 0.527 * s, 1.08, z, 0.014, 0.13, 0.16, red, true)
-      glow.add(x + 0.565 * s, 1.08, z, 0.34, red, 0.95)
+      glow.add(x + 0.565 * s, 1.08, z, 0.25, red, 0.48)
     }
-    // Overhead information boards, all clear of the walkable volume.
-    for (const s of [-1, 1]) {
-      if (i % 2 !== 0) continue
-      const x = s * 1.42
-      const kind = s === 1 ? Art.Transfer : Art.Exit
-      b.box(x, 3.77, z, 2.8, 0.76, 0.24, deep)
-      b.box(x, 3.39, z, 2.8, 0.045, 0.25, trim)
+    // Boards are suspended at decision points, clear of the playable volume.
+    function hang(x: number, width: number, height: number, art: Art) {
+      b.box(x, 3.7, z, width + 0.1, height + 0.1, 0.21, deep)
+      b.box(x, 3.64 - height * 0.5, z, width + 0.1, 0.03, 0.23, trim)
       for (const side of [-1, 1]) {
-        b.panel(side === 1 ? 'z' : '-z', x, 3.77, z + 0.124 * side, 2.7, 0.66, kind)
-        b.box(x + side * 0.91, 4.73, z, 0.044, 1.2, 0.044, steel)
+        const face = side === 1 ? 'z' : '-z'
+        b.panel(face, x, 3.7, z + 0.11 * side, width, height, art)
+        if (art === Art.Departure) arriving.panel(face, x, 3.7, z + 0.122 * side, width, height, Art.Incoming)
+        b.box(x + width * 0.36 * side, 4.52, z, 0.041, 1.16, 0.041, steel)
       }
     }
-    for (const s of [-1, 1]) {
-      if (s !== (i % 2 === 0 ? 1 : -1)) continue
-      const x = 6.6 * s
-      b.box(x, 3.76, z, 2.43, 0.91, 0.22, 0x070f16)
-      for (const side of [-1, 1]) {
-        b.panel(side === 1 ? 'z' : '-z', x, 3.76, z + 0.114 * side, 2.32, 0.79, s === 1 ? Art.Departure : Art.Name)
-        if (s === 1) arriving.panel(side === 1 ? 'z' : '-z', x, 3.76, z + 0.123 * side, 2.32, 0.79, Art.Incoming)
-        b.box(x + 0.92 * side, 4.65, z, 0.045, 1.02, 0.045, trim)
-      }
-      glow.add(x, 3.76, z + 0.13, 0.7, s === 1 ? amber : cyan, 0.06, 1.6)
+    if (i === 2) {
+      hang(-1.58, 0.91, 0.91, Art.Clock)
+      hang(0.69, 3.27, 0.84, Art.Departure)
+      hang(6.46, 2.65, 0.68, Art.Transfer)
+    } else if (i === 0) {
+      hang(-1.47, 2.73, 0.68, Art.Exit)
+      hang(1.47, 2.73, 0.68, Art.Transfer)
+    } else if (i === -2) {
+      hang(6.47, 2.77, 0.82, Art.Departure)
     }
   }
 }
@@ -230,13 +231,13 @@ function canopy(b: Batch, glow: Glows) {
   for (let z = -39; z <= 39; z += 6) {
     for (const x of [-6.8, -2.7, 2.7, 6.8]) {
       const warm = x === 6.8 || (z % 15 === 0 && x < 0)
-      const color = warm ? 0xffdb9b : 0xbcfffc
+      const color = warm ? 0xffe4bd : 0xe3efe7
       b.box(x, 4.58, z, 0.43, 0.22, 4.46, 0x27343c)
       b.box(x, 4.47, z, 0.47, 0.05, 4.51, 0x506572)
       for (const dx of [-0.09, 0.09]) {
         b.box(x + dx, 4.42, z, 0.097, 0.072, 4.28, color, true)
       }
-      for (const dz of [-1.66, -0.55, 0.55, 1.66]) glow.add(x, 4.34, z + dz, 1.07, color, 0.13)
+      for (const dz of [-1.66, -0.55, 0.55, 1.66]) glow.add(x, 4.34, z + dz, 0.88, color, 0.082)
       b.panel('-y', x, 5.79, z, 0.77, 5.43, Art.Steel, warm ? 0x765437 : 0x37575b)
       for (const k of [-1.81, 0, 1.81]) {
         b.box(x, 4.41, z + k, 0.45, 0.11, 0.046, 0x3d5156)
@@ -267,12 +268,12 @@ function canopy(b: Batch, glow: Glows) {
     }
   }
   // Emergency edge lights.
-  for (let z = -42; z <= 42; z += 6) {
-    const s = z % 12 ? 1 : -1
+  for (let z = -36; z <= 36; z += 12) {
+    const s = z % 24 ? 1 : -1
     b.box(8.53, 4.35, z, 0.26, 0.42, 0.28, deep)
     b.box(8.53, 4.11, z, 0.2, 0.2, 0.21, s > 0 ? red : amber, true)
-    glow.add(8.45, 4.09, z + 0.16, 1.5, s > 0 ? red : amber, 0.67)
-    glow.add(8.45, 4.09, z - 0.16, 1.35, s > 0 ? red : amber, 0.56)
+    glow.add(8.45, 4.09, z + 0.16, 0.85, s > 0 ? red : amber, 0.29)
+    glow.add(8.45, 4.09, z - 0.16, 0.85, s > 0 ? red : amber, 0.29)
   }
 }
 
@@ -281,33 +282,51 @@ function stores(b: Batch, glow: Glows) {
   b.box(-8.81, 4.28, 0, 0.47, 0.42, 86, 0x182832)
   b.box(-8.75, 0.16, 0, 0.52, 0.29, 86, 0x131e26)
   b.box(-8.67, 4.13, 0, 0.35, 0.035, 86, 0x92bcbd)
-  const names = [Art.Bakery, Art.Convenience, Art.Security]
-  for (let i = -3; i <= 3; i++) {
-    const z = i * 12
-    const name = names[(i + 3) % 3]
-    const warm = name === Art.Bakery
+  const names = [Art.Security, null, null, Art.Convenience, null, Art.Bakery, null]
+  for (const [i, name] of names.entries()) {
+    const z = (i - 3) * 12
+    if (name === null) {
+      // Worn ceramic tile, skirting and the line 8 band continue behind fixtures.
+      for (const s of [-1, 1]) b.panel('x', -8.99, 2.13, z + s * 3, 5.99, 3.94, Art.Tiles, 0x9b9c94)
+      b.box(-8.97, 2.73, z, 0.04, 0.17, 11.99, 0xb6395b)
+      b.box(-8.97, 2.56, z, 0.04, 0.038, 11.99, 0xedeade)
+      b.box(-8.85, 0.38, z, 0.21, 0.15, 11.99, steel)
+      for (const s of [-1, 1]) b.box(-8.84, 2.1, z + 5.8 * s, 0.28, 4.03, 0.22, trim)
+      if (z === 36 || z === -12) {
+        const art = z === 36 ? Art.Assembly : Art.Map
+        b.box(-8.82, 1.56, z, 0.21, 1.58, 2.7, deep)
+        b.panel('x', -8.705, 1.56, z, 2.56, 1.42, art)
+        b.box(-8.72, 2.43, z, 0.39, 0.1, 2.63, steel)
+        b.box(-8.6, 2.37, z, 0.09, 0.045, 2.5, 0xfffae4, true)
+        glow.add(-8.58, 2.31, z, 0.6, 0xffecc6, 0.19)
+      } else {
+        b.box(-8.8, 1.72, z, 0.34, 1.06, 3.79, steel)
+        b.panel('x', -8.61, 1.72, z, 3.63, 0.92, Art.Name)
+      }
+      if (z === 12 || z === -24) {
+        const pos = z - 3.69
+        b.box(-8.75, 1.06, pos, 0.44, 1.5, 1.29, 0x6c2520)
+        for (const s of [-1, 1]) {
+          b.box(-8.514, 1.06, pos + 0.31 * s, 0.039, 1.42, 0.59, 0x92342c)
+          b.box(-8.477, 1.1, pos + 0.084 * s, 0.035, 0.19, 0.03, trim)
+        }
+        b.panel('x', -8.487, 1.56, pos, 0.54, 0.23, Art.Hose)
+        b.box(-8.48, 1.34, pos, 0.06, 0.094, 0.094, red, true)
+      }
+      continue
+    }
     b.box(-8.85, 3.42, z, 0.3, 1.07, 10.56, 0x0a1b20)
-    b.panel('x', -8.69, 3.42, z, 4.68, 0.9, name)
-    b.panel('x', -8.675, 3.44, z + 3.83, 2.4, 0.82, Art.Bars)
-    b.panel('x', -8.675, 3.44, z - 3.83, 2.4, 0.82, Art.Bars)
+    b.panel('x', -8.69, 3.42, z, 3.6, 0.81, name, 0xccccca)
     b.box(-8.62, 2.87, z, 0.16, 0.1, 10.63, steel)
-    b.box(-8.61, 2.8, z, 0.1, 0.05, 10.53, warm ? 0xff8d4a : 0x83dbd6, true)
-    glow.add(-8.54, 3.23, z, 2.6, warm ? 0xff723d : 0x63dbee, 0.13)
     for (const s of [-1, 1]) {
+      b.panel('x', -8.675, 3.44, z + s * 3.83, 2.4, 0.82, Art.Bars)
       b.box(-8.74, 1.65, z + s * 5.51, 0.44, 3.28, 0.63, 0x405361)
-      b.box(-8.69, 2.17, z + s * 5.51, 0.34, 0.68, 0.5, deep)
-      b.panel('x', -8.48, 2.18, z + s * 5.51, 0.52, 0.5, Art.Name)
       b.box(-8.73, 1.48, z + 2.02 * s, 0.57, 2.83, 0.12, steel)
       b.panel('x', -8.995, 1.5, z + 3.64 * s, 3.08, 2.74, Art.Shutter)
-      const art = s === 1 ? (i % 2 ? Art.Map : Art.Night) : i % 2 ? Art.Poster : Art.Timetable
-      b.box(-8.75, 1.56, z + 3.67 * s, 0.18, 1.72, 2.1, deep)
-      b.panel('x', -8.65, 1.56, z + 3.67 * s, 1.96, 1.57, art, 0xa9c4cb)
-      b.box(-8.61, 2.41, z + 3.67 * s, 0.15, 0.055, 2.02, 0xc2feff, true)
-      glow.add(-8.55, 2.4, z + 3.67 * s, 0.75, cyan, 0.13)
     }
     if (name !== Art.Convenience) {
       b.panel('x', -8.96, 1.48, z, 4.22, 2.69, Art.Shutter)
-      b.panel('x', -8.94, 1.59, z, 1.4, 0.52, Art.Warning, 0x789394)
+      if (name === Art.Security) b.panel('x', -8.94, 1.59, z, 1.4, 0.52, Art.Closed, 0xb6b5b0)
     } else {
       b.panel('x', -8.975, 1.42, z, 4.18, 2.55, Art.Shop)
       for (let j = -1; j <= 1; j++) {
@@ -323,7 +342,7 @@ function stores(b: Batch, glow: Glows) {
 
 function debris(b: Batch, rng: () => number) {
   // Crumpled timetables, fliers and loose tickets in irregular groups.
-  const paper = [Art.Timetable, Art.Map, Art.Steel, Art.Night, Art.Poster]
+  const paper = [Art.Timetable, Art.Map, Art.Steel, Art.Steel, Art.Steel]
   for (let i = 0; i < 26; i++) {
     const tx = rng() * 12.9 - 6.7,
       tz = rng() * 79 - 39
@@ -359,7 +378,7 @@ function track(b: Batch, glow: Glows) {
   }
   for (let z = -68; z <= 68; z += 1.12) b.box(11.42, -1.44, z, 4.51, 0.15, 0.32, 0x27353b)
   b.box(8.89, 0.012, 0, 0.17, 0.046, 86, trim)
-  b.box(8.59, 0.009, 0, 0.105, 0.013, 86, 0xffad36, true)
+  b.box(8.59, 0.009, 0, 0.105, 0.013, 86, 0xdbad51)
   b.box(7.69, 0.009, 0, 0.045, 0.018, 86, 0xc5b58f)
   for (let z = -42; z <= 42; z += 2) {
     b.panel('y', 8.07, 0.018, z, 0.44, 1.96, Art.Tactile, 0xc7b8a2)
@@ -368,7 +387,7 @@ function track(b: Batch, glow: Glows) {
   for (let z = -42; z <= 42; z += 6) {
     b.box(15.1, 0.69, z, 0.18, 2.06, 0.18, steel)
     b.box(15.1, 1.78, z, 0.19, 0.17, 0.19, 0xff4021, true)
-    glow.add(14.95, 1.81, z, 0.79, red, 0.77)
+    glow.add(14.95, 1.81, z, 0.61, red, 0.31)
   }
   for (const y of [0.25, 0.61, 0.97, 1.44]) b.box(15.1, y, 0, 0.08, 0.07, 92, trim)
   for (const side of [-1, 1]) {
@@ -376,24 +395,23 @@ function track(b: Batch, glow: Glows) {
     b.box(0, 0.48, z, 18, 0.95, 0.13, steel)
     b.box(0, 1.33, z, 18, 0.095, 0.16, trim)
     for (let j = -8; j <= 8; j++) b.box(j, 1.15, z, 0.064, 0.42, 0.072, steel)
-    for (const x of [-6, 6]) {
+    for (const x of [side * 5]) {
       b.box(x, 2, z, 0.19, 2.12, 0.14, steel)
-      b.box(x, 2.7, z, 2.4, 1.33, 0.18, deep)
-      b.panel(side === 1 ? '-z' : 'z', x, 2.7, z - 0.095 * side, 2.27, 1.22, Art.Emergency)
-      glow.add(x, 2.67, z - 0.14 * side, 1.4, red, 0.32, 1.4)
+      b.box(x, 2.7, z, 1.99, 0.98, 0.18, deep)
+      b.panel(side === 1 ? '-z' : 'z', x, 2.7, z - 0.095 * side, 1.88, 0.88, side > 0 ? Art.Closed : Art.Emergency)
+      glow.add(x, 2.67, z - 0.14 * side, 0.84, red, 0.17, 1.4)
     }
   }
 }
 
 function skyline(b: Batch, glow: Glows, rng: () => number) {
-  function tower(x: number, z: number, width: number, height: number, neon: boolean) {
+  function tower(x: number, z: number, width: number, height: number, office: boolean) {
     const y = height * 0.5 - 9
-    const panel = neon ? Art.Window : Art.Facade
-    const hue = neon ? 0xb8daf5 : 0x779dc2
+    const panel = office ? Art.Window : Art.Facade
+    const hue = office ? 0x8497a1 : 0x647789
     b.box(x, y, z, width, height, width, 0x162530)
     for (let h = -15; h < height - 21; h += 11.5) {
       b.box(x, h - 0.5, z, width + 0.21, 0.42, width + 0.21, 0x253647)
-      if (h > 0 && neon) b.box(x, h - 0.7, z, width + 0.23, 0.07, width + 0.23, 0xe6a66a, true)
       b.panel('-x', x - width * 0.5 - 0.035, h + 4.7, z, width * 0.9, 10.3, panel, hue)
       b.panel(z < 0 ? 'z' : '-z', x, h + 4.7, z - Math.sign(z) * (width * 0.5 + 0.035), width * 0.89, 10.3, panel, hue)
     }
@@ -406,18 +424,6 @@ function skyline(b: Batch, glow: Glows, rng: () => number) {
     b.box(x, top + 3, z, 0.21, 3, 0.21, steel)
     b.box(x, top + 4.5, z, 0.16, 0.19, 0.15, red, true)
     glow.add(x, top + 4.5, z, 0.96, red, 0.74)
-    if (neon) {
-      const face = z < 0 ? 'z' : '-z'
-      const s = z < 0 ? 1 : -1
-      const art =
-        Math.abs(z) > 50 ? Art.Cine : z < -21 ? Art.Hotel : z > 21 ? Art.Terminal : z < 0 ? Art.Pharos : Art.Skyline
-      const color = art === Art.Hotel ? red : art === Art.Cine ? 0xff72ce : cyan
-      b.panel('-x', x - width * 0.5 - 0.226, 4, z, width * 0.83, 3.58, art)
-      b.panel(face, x, 8, z + s * (width * 0.5 + 0.056), width * 0.9, 3.9, art)
-      b.box(x - width * 0.5, 2, z + s * width * 0.5, 0.2, 19, 0.2, color, true)
-      glow.add(x - width * 0.5 - 0.15, 4, z, 6, color, 0.36, 1.5)
-      glow.add(x, 8, z + s * (width * 0.5 + 0.15), 6, color, 0.32, 1.5)
-    }
   }
   for (let i = -5; i <= 5; i++) {
     tower(29 + rng() * 10, i * 14 + 0.2, 7 + rng() * 5, 15 + Math.floor(rng() * 4) * 10, i % 2 !== 0)
@@ -510,8 +516,8 @@ export function createStation(scene: THREE.Scene) {
   // Repeatable city lights and surface grain across restarts.
   let seed = 127
   const rng = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-  scene.background = new THREE.Color(0x254658)
-  scene.fog = new THREE.FogExp2(0x254658, 0.017)
+  scene.background = new THREE.Color(0x19252b)
+  scene.fog = new THREE.FogExp2(0x19252b, 0.017)
   const sky = new THREE.HemisphereLight(0xb0e8ff, 0x486a7f, 1.36)
   const key = new THREE.DirectionalLight(0xdcfeff, 2.08)
   key.position.set(6, 12, 3)
@@ -552,8 +558,8 @@ export function createStation(scene: THREE.Scene) {
         float cyan=exp(-abs(p.y-3.7)*1.8);
         float led=exp(-abs(p.y-2.8)*2.)*smoothstep(6.,9.,-p.x);
         float alarm=exp(-length(vec3(p.x-8.5,p.y-4.1,mod(p.z+3.,12.)-6.))*.66);
-        vec3 cool=vec3(.28,.66,.68);
-        vec3 tint=vec3(.77+alt-pool*.41)+cool*(cyan*1.3+led)+vec3(2.4,.41,.14)*alarm;
+        vec3 cool=vec3(.34,.46,.48);
+        vec3 tint=vec3(.77+alt-pool*.41)+cool*(cyan*.8+led*.7)+vec3(2.4,.41,.14)*alarm;
         tint*=.33+.67*smoothstep(.02,1.41,p.y);
         if(p.y<.04) tint=max(tint,vec3(.42));
         vec3 mapColor=diffuseColor.rgb;
@@ -565,11 +571,11 @@ export function createStation(scene: THREE.Scene) {
         float spill=exp(-abs(p.y-3.34)*1.47-abs(abs(p.x)-4.5)*1.19);
         float edge=smoothstep(1.,9.,p.x);
         // Cool spill from the track mixes with the recessed red lamp wash.
-        vec3 blue=vec3(.17,.39,.63)*(.18+edge*.39+.32*spill);
-        vec3 warm=vec3(1.,.05,.022)*(radiance*4.48+rim*.31);
+        vec3 blue=vec3(.29,.41,.52)*(.16+edge*.26+.21*spill);
+        vec3 warm=vec3(1.,.16,.043)*(radiance*2.24+rim*.14);
         float signMask=smoothstep(.04,.38,level)*step(p.y,4.21);
         vec3 evac=mapColor*(blue+warm)+warm*.013;
-        evac+=mapColor*signMask*.41;
+        evac+=mapColor*signMask*.26;
         if(p.y>4.25)evac*=.12+.88*standard;
         if(p.x>9.24) evac+=lit*.57;
         // Couple the floor wash to the structure. Steel and glazing pick
@@ -580,26 +586,26 @@ export function createStation(scene: THREE.Scene) {
         float fresnel=pow(clamp(1.-dot(n,view),0.,1.),3.);
         vec3 field=stationField(p.xz,state);
         float windows=sideLight(p)*(mains*.8+backup);
-        vec3 trackLight=vec3(.3,.78,1.)*windows;
+        vec3 trackLight=vec3(.32,.45,.58)*windows;
         vec3 fieldTint=mix(vec3(.46),vec3(.98),smoothstep(.2,2.6,p.y));
-        vec3 diffuse=lit*(.006+.70*mains)+backup*evac;
+        vec3 diffuse=lit*(.006+.51*mains)+backup*evac;
         diffuse+=(field*fieldTint+trackLight*max(.036,dot(n,vec3(.85,.47,-.23))))*(mapColor+.016)*standard;
         // The wall wash falls off across shutter slats and beam undersides.
         float store=exp(-abs(p.x+8.8)*1.1-abs(p.y-2.76)*1.53);
-        vec3 storefront=mix(vec3(.22,.82,1.),vec3(1.,.36,.09),1.-smoothstep(5.,6.,abs(mod(p.z+18.,36.)-18.)));
-        diffuse+=store*storefront*(mapColor*1.22+.018)*(mains+backup*.57);
+        vec3 storefront=mix(vec3(.46,.53,.62),vec3(.84,.56,.29),1.-smoothstep(5.,6.,abs(mod(p.z+18.,36.)-18.)));
+        diffuse+=store*storefront*(mapColor*.85+.013)*(mains+backup*.57);
         vec3 specLight=vec3(0.);
         if(ray.y>.014){
           vec2 high=p.xz+ray.xz*(4.41-p.y)/ray.y;
           vec2 tube=vec2(abs(abs(high.x)-2.7),abs(abs(high.x)-6.8));
           float mask=exp(-min(tube.x,tube.y)*3.8)*smoothstep(.18,.85,abs(mod(high.y,6.)-3.));
-          specLight+=mask*mains*(high.x>5.?vec3(1.,.72,.48):vec3(.51,.92,1.));
+          specLight+=mask*mains*(high.x>5.?vec3(1.,.72,.48):vec3(.76,.86,.9));
           vec2 battery=p.xz+ray.xz*(3.66-p.y)/ray.y;
           vec2 lensDelta=vec2(abs(battery.x)-3.64,mod(battery.y+6.,12.)-6.);
           specLight+=backup*vec3(1.,.072,.022)*exp(-length(lensDelta)*1.74);
         }
         float nearTrack=smoothstep(6.,9.,p.x);
-        specLight+=(vec3(.097,.26,.41)*edge*(.58+.42*cos(p.z*1.047))+warm*.34+field*.27)*(mains+backup);
+        specLight+=(vec3(.12,.19,.24)*edge*(.58+.42*cos(p.z*1.047))+warm*.34+field*.27)*(mains+backup);
         diffuse+=specLight*(.03+.33*fresnel)*(.14+.86*standard);
         diffuse+=vec3(1.,.77,.52)*headlamp(p)*(mapColor+.14);
         if(p.x>9.24) {
@@ -608,8 +614,8 @@ export function createStation(scene: THREE.Scene) {
         }
         // Emissive tube diffuser and emergency lens peak above diffuse white.
         bool lens=all(lessThan(abs(lamp),vec3(.149,.095,.197)));
-        if(lens)diffuse=vec3(2.45,.122,.047)*backup*(1.+.35*step(p.y,3.60))+vec3(.093,.023,.014)*mains;
-        if(abs(p.y-4.42)<.04&&level>.4)diffuse=mapColor*(2.31*mains+.018*backup);
+        if(lens)diffuse=vec3(1.75,.22,.075)*backup*(1.+.35*step(p.y,3.60))+vec3(.093,.023,.014)*mains;
+        if(abs(p.y-4.42)<.04&&level>.4)diffuse=mapColor*(1.63*mains+.018*backup);
         diffuse+=vec3(.28,.64,1.)*arcGlow(p)*backup*(mapColor*4.+.082);
         diffuseColor.rgb=diffuse+flare(p)*vec3(1.,.45,.17)*(.29+mapColor);
       }else {
@@ -649,8 +655,8 @@ export function createStation(scene: THREE.Scene) {
     aStart = 0,
     bStart = 0
   const blackout = new THREE.Color(0x07121b),
-    normal = new THREE.Color(0x254658),
-    emergency = new THREE.Color(0x142e40)
+    normal = new THREE.Color(0x19252b),
+    emergency = new THREE.Color(0x0f1821)
   const fog = scene.fog.color,
     bg = scene.background
   return {

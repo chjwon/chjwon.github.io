@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, Minus, Plus, RotateCcw, Rotate3D, Scan, Wrench } from 'lucide-react'
+import { ArrowLeft, Check, Minus, Plus, RotateCcw, Rotate3D, Scan, Target, Wrench } from 'lucide-react'
 import { defaultLoadout, gunStats, type Gun, type GunParts, type Loadout } from '@/blackout/mission'
 import type { createWorkbench } from '@/blackout/workbench'
 import s from './armory.module.css'
@@ -126,8 +126,16 @@ function Stats({ gun, parts, l }: { gun: Gun; parts: GunParts; l: Translate }) {
   )
 }
 
-type Props = { ko: boolean; initial: Loadout; onSave: (value: Loadout) => void; onBack: () => void }
-export default function Armory({ ko, initial, onSave, onBack }: Props) {
+type Props = {
+  ko: boolean
+  initial: Loadout
+  ready: boolean
+  testing: boolean
+  onTest: (draft: Loadout, gun: Gun) => void
+  onSave: (value: Loadout) => void
+  onBack: () => void
+}
+export default function Armory({ ko, initial, ready, testing, onTest, onSave, onBack }: Props) {
   const l: Translate = (en, kr) => (ko ? kr : en)
   const [gun, setGun] = useState<Gun>('rifle')
   const [draft, setDraft] = useState(initial)
@@ -167,12 +175,13 @@ export default function Armory({ ko, initial, onSave, onBack }: Props) {
     }
   }, [preview, gun, parts])
   useEffect(() => {
+    if (testing) return
     const close = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onBack()
+      if (e.key === 'Escape' && !e.repeat) onBack()
     }
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
-  }, [onBack])
+  }, [testing, onBack])
   function focusSlot(key: Slot) {
     setSlot(key)
     const selected = panel.current?.querySelector<HTMLButtonElement>(
@@ -186,7 +195,7 @@ export default function Armory({ ko, initial, onSave, onBack }: Props) {
     setDraft({ ...draft, [gun]: { ...parts, [key]: value } })
   }
   return (
-    <div className={s.armory} role="dialog" aria-modal="true" aria-label={l('Armory', '무기고')}>
+    <div className={s.armory} hidden={testing} role="dialog" aria-modal="true" aria-label={l('Armory', '무기고')}>
       <header className={s.bar}>
         <button onClick={onBack} ref={back} className={s.back}>
           <ArrowLeft />
@@ -196,6 +205,15 @@ export default function Armory({ ko, initial, onSave, onBack }: Props) {
           <Wrench />
           {l('ARMORY', '무기고')}
         </h2>
+        <button
+          className={s.test}
+          disabled={!ready}
+          title={l('Try these parts without saving', '저장하지 않고 현재 파츠로 시험 사격')}
+          onClick={() => onTest(draft, gun)}
+        >
+          <Target />
+          {l('Firing range', '사격장')}
+        </button>
         <button className={s.apply} onClick={() => onSave(draft)}>
           <Check />
           {l('Save & equip', '저장 및 장착')}

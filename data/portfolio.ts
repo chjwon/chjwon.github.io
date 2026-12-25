@@ -94,8 +94,8 @@ export interface PortfolioData {
 export const portfolio: PortfolioData = {
   game: {
     title: 'Seoul Blackout',
-    category: 'Single-player FPS',
-    description: 'Fight through a citywide blackout in four chapters, from a Seoul metro platform to the Han River.',
+    category: 'Story-driven FPS',
+    description: 'As night-shift signal technician Han Seojin, rescue three people trapped beneath Seoul and escort their bus across the Han River.',
     cover: '/games/seoul-blackout/haejin.webp',
     url: '/games/seoul-blackout/',
   },

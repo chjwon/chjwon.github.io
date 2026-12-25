@@ -52,8 +52,22 @@
   color: var(--hot);
   width: 19px;
 }
-.armory button.apply {
+.armory[hidden] {
+  display: none;
+}
+.armory button.test {
   margin-left: auto;
+  color: #ff916c;
+  border: 1px solid #ff7954ba;
+  background: #ff613910;
+  padding: 11px 21px;
+  white-space: nowrap;
+}
+.armory .bar .test:hover {
+  color: #fff;
+  background: #ff613931;
+}
+.armory button.apply {
   color: #150b04;
   background: var(--hot);
   padding: 12px 24px;
@@ -491,14 +505,20 @@
     bottom: 10px;
   }
 }
+@media (max-width: 640px) {
+  .bar h2 {
+    display: none;
+  }
+  .armory button.test {
+    padding: 7px 10px;
+  }
+}
 @media (max-width: 360px) {
   .bar {
     gap: 7px;
   }
-  .bar h2 {
-    padding: 0 8px;
-  }
-  .armory .bar .apply svg {
+  .armory .bar .apply svg,
+  .armory .bar .back svg {
     display: none;
   }
 }

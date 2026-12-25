@@ -25,14 +25,14 @@ export const enum Tile {
   Bookshop,
   Beauty,
   Pharmacy,
-  Ice,
+  Tailor,
   Hair,
   Shoes,
   Optics,
   Print,
-  Film,
-  Launch,
-  Garden,
+  Note,
+  Shelter,
+  Warning,
 }
 
 export function paintMall(random: () => number) {
@@ -91,6 +91,16 @@ export function paintMall(random: () => number) {
     rect('#112837', i * 85, 0, 3, 256)
     rect('#b2bec2', i * 85 + 4, 0, 3, 256)
     rect('#293633', 0, i * 42, 512, 2)
+  }
+  // Slow seepage below the grout and dust around the tile skirting.
+  for (let i = 0; i < 226; i++) {
+    const x = random() * 502,
+      y = Math.floor(random() * 6) * 42
+    rect('#46362414', x, y, random() * 7, 6 + random() * 36)
+  }
+  for (let i = 0; i < 320; i++) {
+    const height = random() * 26
+    rect('#51423218', random() * 507, 256 - height, random() * 5, height)
   }
   begin(Tile.Books, '#151317')
   const bindings = ['#a28070', '#d8ceac', '#856a54', '#35605b', '#964956', '#3886a1']
@@ -156,28 +166,41 @@ export function paintMall(random: () => number) {
   rect('#ffbb35', 0, 0, 108, 256)
   label('↑', 54, 119, 211, 80, '#071118')
   label('나가는 곳', 279, 100, 91, 239, '#ffcf59')
-  label('Exit   /   Street', 270, 186, 44, 214, '#ffdf85')
-  label('03', 452, 126, 111, 88, '#ffe590')
+  label('Exit   Gangnam-daero', 270, 186, 44, 214, '#ffdf85')
+  label('04', 452, 126, 111, 88, '#ffe590')
   begin(Tile.Back, '#091723')
   circle(61, 128, 48, '#d94165')
   label('8', 61, 131, 69, 41, '#ffffff')
-  label('해진역', 282, 100, 93, 204, '#bcebed')
-  label('Haejin Station', 282, 190, 43, 191, '#93cfde')
+  label('동호역', 282, 100, 93, 204, '#bcebed')
+  label('Dongho Station', 282, 190, 43, 191, '#93cfde')
   label('↑', 452, 110, 154, 58, '#eaffff')
   begin(Tile.Level, '#0d191c')
-  rect('#72efe2', 0, 0, 13, 256)
-  label('B1', 120, 135, 154, 163, '#8afff1')
-  label('해진상가', 356, 102, 73, 227, '#eeffff')
-  label('ARCADE', 350, 182, 44, 221, '#bffffe')
-  begin(Tile.Map, '#18323b')
-  label('상가 안내도   DIRECTORY', 195, 32, 31, 355, '#ffffff')
+  rect('#ccb077', 0, 0, 13, 256)
+  label('B1', 120, 135, 154, 163, '#ecd098')
+  label('동호지하상가', 356, 102, 73, 227, '#eeffff')
+  label('Dongho Arcade', 350, 182, 44, 221, '#cfdad2')
+  const paper = '#e4e1cb',
+    ink = '#1f2830',
+    red = '#a02c22'
+  // South entrance on the left. The two rows of bays match the playable mall.
+  begin(Tile.Map, paper)
+  rect(ink, 0, 0, 512, 50)
+  label('동호지하상가 안내도', 184, 28, 29, 295, '#ffffff')
+  label('B1', 451, 28, 26, 85, paper)
   for (let row = 0; row < 2; row++)
-    for (let i = 0; i < 11; i++) {
-      rect(['#64beb9', '#cc809b', '#b7a35d'][(row + i) % 3], 17 + 44 * i, 56 + row * 103, 39, 67)
-      label(String(101 + row * 11 + i), 36 + 44 * i, 95 + row * 103, 13, 29, '#142127')
+    for (let i = 0; i < 14; i++) {
+      const x = 39 + 31 * i,
+        y = 66 + row * 125,
+        shelter = row === 0 && i === 10
+      rect(shelter ? red : i % 3 ? '#95ac9d' : '#c6a66e', x, y, 28, 45)
+      if (!shelter) label(String(101 + row * 14 + i), x + 14, y + 21, 13, 24, ink)
     }
-  rect('#fffbde', 17, 138, 479, 4)
-  circle(282, 140, 11, '#ff6936')
+  rect(red, 88, 149, 312, 5)
+  streak(398, 136, 414, 151, 6, red)
+  streak(413, 150, 398, 164, 6, red)
+  label('동호역', 45, 153, 22, 72, ink)
+  label('출구 4', 463, 153, 22, 72, ink)
+  label('대피소', 363, 126, 18, 75, red)
   for (const k of [0, 1]) {
     begin(k ? Tile.FuseB : Tile.FuseA, '#211c11')
     rect('#ffb938', 2, 2, 508, 252)
@@ -202,42 +225,79 @@ export function paintMall(random: () => number) {
       rect('#142225', x + 2, y + 2, 19, 27)
       rect(random() > 0.76 ? '#ff7539' : '#62b18e', x + 4, y + 4, 12, 4)
     }
-  const shops = [
-    ['한빛사진', 'STUDIO   /   1994', '#9efffa'],
-    ['수연꽃집', 'FLOWER  MARKET', '#ff80cc'],
-    ['해진음반', 'VINYL   &   TAPE', '#bda3fd'],
-    ['정시당', 'WATCH  REPAIR', '#c0ffec'],
-    ['은하다방', 'COFFEE   /   TEA', '#ffba82'],
-    ['한결문고', 'BOOKS   B1', '#79ffce'],
-    ['미광뷰티', 'COSMETICS', '#ec75ef'],
-    ['새봄약국', 'PHARMACY', '#89ffcc'],
-    ['빙하당', 'ICE  CREAM', '#beebff'],
-    ['미소미용실', 'HAIR  SALON', '#ff88d2'],
-    ['동화구두', 'HANDMADE', '#d599eb'],
-    ['빛나안경', 'OPTICAL', '#84e9ff'],
-  ]
-  for (let i = 0; i < shops.length; i++) {
-    const [name, sub, color] = shops[i]
-    begin(Tile.Photo + i, '#07151c')
-    rect(color, 11, 16, 490, 3)
-    rect(color, 11, 238, 490, 3)
-    c.shadowBlur = 13
-    c.shadowColor = color
-    label(name, 256, 102, 111, 376, color)
-    c.shadowBlur = 0
-    label(sub, 256, 197, 38, 274, color)
-  }
-  for (let k = 0; k < 4; k++) {
-    begin(Tile.Print + k, ['#20233d', '#731f52', '#122e37', '#182634'][k])
-    const ink = ['#cf9aff', '#ffd295', '#94ffee', '#fb84c6'][k]
-    for (let j = 0; j < 10; j++) {
-      circle(365, 126, 112 - j * 10, ink)
-      circle(365, 126, 108 - j * 10, '#101c2a')
-    }
-    label(['자정', '심야', '달빛', '정원'][k], 122, 126, 94, 196, ink)
-    label(['MIDNIGHT', 'NOIR', 'LUNAR', 'GARDEN'][k], 131, 211, 23, 190, ink)
-    rect(ink, 21, 31, 112, 5)
-  }
+  // Painted signs use different local business identities and slightly
+  // sun-faded inks instead of a template or an emissive halo on every bay.
+  begin(Tile.Photo, '#243b42')
+  for (const x of [32, 457]) for (let y = 15; y < 251; y += 32) rect('#91afa4', x, y, 23, 19)
+  label('한빛사진관', 256, 102, 92, 361, paper)
+  label('증명사진   ·   즉석 인화', 256, 194, 31, 320, paper)
+  begin(Tile.Bloom, '#e8d7b6')
+  label('수 연 꽃 집', 251, 145, 102, 442, '#5e392c')
+  rect('#50754f', 0, 0, 512, 24)
+  begin(Tile.Music, '#322f28')
+  circle(116, 128, 87, '#160f0e')
+  circle(116, 128, 32, '#b7833e')
+  circle(116, 128, 7, paper)
+  label('청음사', 335, 107, 82, 223, paper)
+  label('중고 음반 매입', 335, 189, 30, 210, '#d4ae81')
+  begin(Tile.Clock, '#673a29')
+  rect('#e7c894', 12, 15, 488, 226)
+  rect('#673a29', 17, 21, 478, 214)
+  label('정 시 당', 246, 110, 82, 339, paper)
+  label('시계 수리  ·  귀금속', 256, 192, 32, 312, '#e7c894')
+  begin(Tile.Cafe, '#403129')
+  label('은하 다방', 254, 117, 99, 405, '#f7d39a')
+  label('커피  ·  쌍화차', 254, 203, 30, 215, paper)
+  begin(Tile.Bookshop, '#2b503e')
+  label('한결문고', 203, 130, 108, 328, paper)
+  rect(paper, 385, 43, 3, 169)
+  label('도서', 447, 93, 41, 88, paper)
+  label('문구', 447, 163, 41, 88, paper)
+  begin(Tile.Beauty, '#e9dbcb')
+  label('미광화장품', 252, 137, 95, 407, '#632f3a')
+  rect('#632f3a', 0, 228, 512, 28)
+  begin(Tile.Pharmacy, '#ffffef')
+  rect('#1a7761', 36, 108, 123, 42)
+  rect('#1a7761', 77, 63, 41, 135)
+  label('새봄약국', 325, 134, 91, 278, red)
+  begin(Tile.Tailor, '#203049')
+  label('옷 수 선', 248, 106, 110, 330, paper)
+  label('지퍼 교체   ·   기장 수선', 252, 199, 31, 321, '#bbcdcc')
+  begin(Tile.Hair, '#bfad93')
+  rect('#524539', 16, 12, 480, 230)
+  label('미소 미용실', 251, 140, 87, 426, '#ffedcb')
+  begin(Tile.Shoes, '#163125')
+  label('동화구두', 251, 109, 92, 343, paper)
+  label('맞춤   /   수선', 251, 195, 32, 230, paper)
+  begin(Tile.Optics, '#cedcd9')
+  label('빛나안경', 246, 125, 108, 380, '#1c4145')
+  rect('#29605e', 0, 222, 512, 34)
+
+  begin(Tile.Print, paper)
+  rect(red, 0, 0, 154, 256)
+  label('07', 75, 136, 101, 122, paper)
+  label('구조 버스', 327, 86, 63, 287, ink)
+  label('4번 출구 집결', 326, 181, 46, 296, red)
+  begin(Tile.Note, '#eee3bc')
+  for (let i = 0; i < 6; i++) rect('#71829755', 0, i * 43 + 36, 512, 2)
+  c.save()
+  c.translate(5, 13)
+  c.rotate(-0.042)
+  label('지우야, 엄마는', 220, 60, 48, 400, '#263665')
+  label('4번 출구 앞에서', 257, 129, 49, 435, '#263665')
+  label('기다릴게!', 319, 199, 50, 346, '#263665')
+  streak(89, 157, 289, 159, 5, red)
+  c.restore()
+  for (const x of [14, 392]) rect('#a87f3b70', x, 0, 105, 29)
+  begin(Tile.Shelter, '#245447')
+  label('←', 91, 115, 142, 118, paper)
+  label('임시 대피소', 329, 98, 64, 308, paper)
+  label('SHELTER', 328, 186, 46, 257, paper)
+  begin(Tile.Warning, paper)
+  rect(red, 8, 8, 496, 71)
+  label('긴 급 공 지', 256, 47, 42, 349, paper)
+  label('경비 로봇 오작동', 256, 130, 49, 432, ink)
+  label('순찰 구역 접근 금지', 256, 208, 38, 392, red)
   const tex = new T.CanvasTexture(canvas)
   tex.colorSpace = T.SRGBColorSpace
   tex.anisotropy = 4

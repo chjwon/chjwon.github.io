@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
-type Variant = 'scout' | 'heavy'
+export const droneTypes = ['scout', 'heavy', 'interceptor', 'sniper'] as const
+type Variant = (typeof droneTypes)[number]
 const graphite = 0x252d36
 const rubber = 0x0b1018
 const steel = 0x77838d
@@ -51,12 +52,16 @@ class Parts {
   }
 }
 
-function buildChassis(heavy: boolean) {
+function buildChassis(kind: Variant) {
+  const heavy = kind === 'heavy',
+    interceptor = kind === 'interceptor',
+    sniper = kind === 'sniper'
   const hull = new Parts()
   const lit = new Parts()
   const blades = new Parts()
-  const paint = heavy ? 0x697784 : porcelain
-  const stripe = heavy ? 0xff9a22 : 0xc02619
+  const paint = heavy ? 0x697784 : interceptor ? 0xdf7620 : sniper ? 0x53677c : porcelain
+  const stripe = heavy ? 0xff9a22 : interceptor ? 0x361d16 : sniper ? 0x8eb7d5 : 0xc02619
+  const signal = interceptor ? 0xffb63b : sniper ? 0x74cbff : ember
   const fanMounts: THREE.Matrix4[] = []
 
   // Battery case, heat exchanger and undercarriage.
@@ -69,7 +74,7 @@ function buildChassis(heavy: boolean) {
   for (let i = -4; i <= 4; i++) hull.box(steel, i * 0.037, 0.145, -0.369, 0.015, 0.098, 0.012, 0.28)
   hull.box(graphite, 0, -0.184, -0.1, 0.365, 0.175, 0.479, 0, 0.033)
   hull.box(steel, 0, -0.263, -0.016, 0.254, 0.045, 0.374, 0, 0.017)
-  lit.box(ember, 0, -0.083, -0.353, 0.234, 0.019, 0.01)
+  lit.box(signal, 0, -0.083, -0.353, 0.234, 0.019, 0.01)
   for (let i = 0; i < 3; i++) hull.box(rubber, 0, 0.246, -0.211 + i * 0.032, 0.238, 0.009, 0.018)
 
   // Armoured optical assembly, range scale and illuminated nested apertures.
@@ -122,6 +127,27 @@ function buildChassis(heavy: boolean) {
       hull.box(graphite, 0.379 * s, -0.12, 0.041, 0.153, 0.208, 0.374, 0.122 * s, 0.034)
       hull.box(steel, 0.168 * s, 0.324, -0.18, 0.075, 0.217, 0.114, -0.26 * s, 0.015)
       lit.box(ember, 0.187 * s, 0.388, -0.119, 0.042, 0.042, 0.015, -0.26 * s)
+    } else if (interceptor) {
+      // Swept stabilisers and a reinforced underbody for the diving pair.
+      hull.box(graphite, s * 0.482, -0.112, -0.103, 0.69, 0.097, 0.327, -s * 0.62, 0.02)
+      hull.box(paint, s * 0.635, -0.244, -0.052, 0.38, 0.106, 0.268, -s * 0.62, 0.02)
+      for (let i = 0; i < 3; i++) {
+        hull.box(stripe, s * (0.676 - 0.059 * i), -0.272 + 0.042 * i, 0.086, 0.032, 0.128, 0.01, -s * 0.33)
+      }
+      hull.tube(rubber, s * 0.76, -0.336, -0.015, 0.073, 0.372, 8)
+      hull.tube(steel, s * 0.76, -0.336, 0.2, 0.047, 0.072, 8, 0.071)
+      lit.tube(signal, s * 0.76, -0.336, 0.237, 0.034, 0.006, 10)
+    } else if (sniper) {
+      // A vertical receiver and a suspended, stabilised rangefinder.
+      hull.box(graphite, s * 0.176, -0.36, -0.028, 0.146, 0.34, 0.335, s * 0.21, 0.023)
+      hull.box(stripe, s * 0.15, -0.494, -0.043, 0.091, 0.13, 0.248, s * 0.21, 0.011)
+      hull.tube(graphite, s * 0.095, -0.55, -0.014, 0.108, 0.39, 10)
+      hull.tube(steel, s * 0.095, -0.55, 0.203, 0.094, 0.061, 12)
+      hull.tube(rubber, s * 0.095, -0.55, 0.238, 0.079, 0.009)
+      lit.tube(signal, s * 0.095, -0.55, 0.245, 0.049, 0.009)
+      hull.box(paint, s * 0.127, 0.398, -0.112, 0.085, 0.411, 0.244, -s * 0.13, 0.016)
+      hull.box(steel, s * 0.16, 0.615, -0.15, 0.018, 0.22, 0.045, -s * 0.13)
+      lit.box(signal, s * 0.139, 0.493, 0.015, 0.029, 0.126, 0.011, -s * 0.13)
     } else {
       hull.box(steel, 0.225 * s, 0.312, -0.195, 0.013, 0.212, 0.024, -0.34 * s)
       hull.box(graphite, 0.25 * s, 0.396, -0.195, 0.026, 0.08, 0.029, -0.34 * s)
@@ -138,13 +164,14 @@ function buildChassis(heavy: boolean) {
     hull.tube(graphite, x, y, 0.388, heavy ? 0.078 : 0.064, 0.083, 12)
     hull.tube(steel, x, y, 0.426, 0.053, 0.012, 12)
     hull.tube(rubber, x, y, 0.431, 0.04, 0.008, 12)
-    lit.tube(0x8a1809, x, y, 0.434, 0.023, 0.005, 10)
+    lit.tube(signal, x, y, 0.434, 0.023, 0.005, 10)
     for (let i = 0; i < 3; i++) hull.box(rubber, x, y - 0.1, 0.12 - 0.041 * i, 0.144, 0.015, 0.022)
 
     // Cant each duct upward and toward the target, keeping the props in a
     // separate local transform. The rings are open on both sides.
-    const mount = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.36, 0, s * 0.39))
-    mount.setPosition(s * (heavy ? 0.55 : 0.507), heavy ? 0.1 : 0.042, -0.01)
+    const cant = sniper ? 0.89 : interceptor ? -0.53 : 0.39
+    const mount = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.36, 0, s * cant))
+    mount.setPosition(s * (heavy ? 0.55 : 0.507), heavy ? 0.1 : sniper ? 0.195 : interceptor ? 0.13 : 0.042, -0.01)
     fanMounts.push(mount)
     hull.mount = lit.mount = mount
     const duct = (r: number, h: number, y: number, color: number, inward = false) => {
@@ -167,7 +194,7 @@ function buildChassis(heavy: boolean) {
       hull.add(new THREE.CylinderGeometry(0.009, 0.011, 0.129, 6), rubber, 0.205 * Math.cos(a), 0, 0.205 * Math.sin(a))
     }
     hull.box(graphite, 0, 0.012, 0.219, 0.146, 0.068, 0.031)
-    for (let i = -2; i <= 2; i++) lit.box(ember, i * 0.024, 0.012, 0.237, 0.019, 0.02, 0.009)
+    for (let i = -2; i <= 2; i++) lit.box(signal, i * 0.024, 0.012, 0.237, 0.019, 0.02, 0.009)
     hull.mount = lit.mount = new THREE.Matrix4()
   }
 
@@ -182,7 +209,7 @@ function buildChassis(heavy: boolean) {
 const chassis: Partial<Record<Variant, ReturnType<typeof buildChassis>>> = {}
 let flareMap: THREE.DataTexture | undefined
 let paintMap: THREE.DataTexture | undefined
-let eyeMap: THREE.DataTexture | undefined
+const eyes: Partial<Record<Variant, THREE.DataTexture>> = {}
 
 function dataMap(pixels: Uint8Array, size: number) {
   const map = new THREE.DataTexture(pixels, size, size)
@@ -195,7 +222,7 @@ function dataMap(pixels: Uint8Array, size: number) {
 
 // Render the concentric iris, reflection and status segments at construction
 // time so they mip-filter to a single bright point on a distant target.
-function lensMap() {
+function lensMap(kind: Variant) {
   const size = 256
   const pixels = new Uint8Array(size * size * 4)
   for (let i = 0; i < size * size; i++) {
@@ -217,6 +244,10 @@ function lensMap() {
       light ** 4 * 0.11 + spec + hotspot * 1.55,
       light * 0.06 + spec + 0.98 * hotspot,
     ]
+    if (kind === 'sniper') {
+      rgb.reverse()
+      rgb[1] += light * 0.57
+    } else if (kind === 'interceptor') rgb[1] += light * 0.58
     for (let j = 0; j < 3; j++) pixels[i * 4 + j] = r > 1.11 ? 255 : Math.min(255, 255 * rgb[j])
     pixels[i * 4 + 3] = 255
   }
@@ -243,8 +274,10 @@ function texture(size: number, flare: boolean) {
 }
 
 export function createDrone(kind: Variant) {
-  const heavy = kind === 'heavy'
-  const model = (chassis[kind] ??= buildChassis(heavy))
+  const heavy = kind === 'heavy',
+    interceptor = kind === 'interceptor',
+    sniper = kind === 'sniper'
+  const model = (chassis[kind] ??= buildChassis(kind))
   const root = new THREE.Group()
   root.scale.setScalar(heavy ? 1.38 : 1)
   const airframe = new THREE.Group()
@@ -256,7 +289,8 @@ export function createDrone(kind: Variant) {
     specular: 0x5b6670,
     emissive: 0x10161e,
   })
-  const optics = new THREE.MeshBasicMaterial({ map: (eyeMap ??= lensMap()), vertexColors: true, fog: false })
+  const lens = heavy ? 'scout' : kind
+  const optics = new THREE.MeshBasicMaterial({ map: (eyes[lens] ??= lensMap(lens)), vertexColors: true, fog: false })
   airframe.add(new THREE.Mesh(model.hull, armor), new THREE.Mesh(model.lit, optics))
   const fans = model.fanMounts.map((mount) => {
     const joint = new THREE.Group()
@@ -287,12 +321,13 @@ export function createDrone(kind: Variant) {
   const pulse = Math.random() * tau
   let angle = pulse
   function update(time: number, dt: number, charge: number, flash: number, damage: number) {
-    angle = (angle + dt * (heavy ? 27 : 36)) % tau
+    const dive = interceptor ? THREE.MathUtils.smoothstep(charge, 0.39, 0.58) : 0
+    angle = (angle + dt * (heavy ? 27 : 36 + dive * 38)) % tau
     // The stabiliser levels the housing during target lock, then the
     // gun mounts kick the body back against the rotors.
     const drift = Math.sin(time * 2.8 + pulse)
     airframe.rotation.z = 0.054 * drift * (1 - charge) + damage * 0.123 * Math.cos(pulse)
-    airframe.rotation.x = 0.024 * Math.sin(time * 3.6 + pulse) - 0.085 * flash + 0.097 * damage
+    airframe.rotation.x = 0.024 * Math.sin(time * 3.6 + pulse) - 0.085 * flash + 0.097 * damage + dive * 0.21
     airframe.position.z = -0.081 * flash - 0.061 * damage
     fans[0].rotation.y = angle
     fans[1].rotation.y = -angle
@@ -304,7 +339,9 @@ export function createDrone(kind: Variant) {
     const hot = charge * charge + flash * 0.47
     armor.emissive.setRGB(0.007 + damage * 0.92 + hot * 0.08, 0.013 + damage * 0.27, 0.023 + damage * 0.108)
     optics.color.setRGB(1, 1 + hot * 3, 1 + hot)
-    glow.material.color.setRGB(1, 0.026 + hot * 0.29, 0.015 + hot * 0.06)
+    if (sniper) glow.material.color.setRGB(0.042 + hot * 0.22, 0.45 + hot * 0.37, 1)
+    else if (interceptor) glow.material.color.setRGB(1, 0.38 + hot * 0.28, 0.026 + hot * 0.06)
+    else glow.material.color.setRGB(1, 0.026 + hot * 0.29, 0.015 + hot * 0.06)
     glow.material.opacity = 0.78 + 0.13 * Math.sin(time * 4.8 + pulse) + hot * 1.5
     glow.scale.setScalar(1.14 + hot * 1.17 + flash * 0.57)
   }

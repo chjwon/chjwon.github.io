@@ -18,6 +18,7 @@ import {
   Minimize2,
   Pause,
   RotateCw,
+  RotateCcw,
   Settings2,
   Wrench,
   Volume2,
@@ -114,6 +115,7 @@ export default function Game({ cover }: { cover: string }) {
           overlay.current,
           (screen, stats) => {
             setScreen(screen)
+            if (screen === 'error') setArmory(false)
             if (stats) {
               setResult(stats)
               if (screen === 'won') setCleared((c) => (c.includes(stats.chapter) ? c : [...c, stats.chapter]))
@@ -182,7 +184,13 @@ export default function Game({ cover }: { cover: string }) {
       return
     }
     if (next) update({ chapter: next })
-    engine.current?.start(next ? { ...settings, chapter: next } : settings, resume, loadout)
+    engine.current?.start(
+      next ? { ...settings, chapter: next } : settings,
+      resume,
+      loadout,
+      undefined,
+      screen === 'lost',
+    )
   }
   function enterMission() {
     seenGuide.current = true
@@ -204,7 +212,8 @@ export default function Game({ cover }: { cover: string }) {
   const paused = screen === 'paused',
     won = screen === 'won',
     failed = screen === 'lost',
-    playing = screen === 'playing'
+    range = screen === 'range',
+    playing = screen === 'playing' || range
   const next = order[chapter]
   const headline = paused
     ? l('Paused', '일시정지')
@@ -217,19 +226,19 @@ export default function Game({ cover }: { cover: string }) {
       : l('Signal lost', '작전 실패')
   const board = result && (won || failed)
   return (
-    <main lang={ko ? 'ko' : 'en'} className={s.root} data-playing={playing}>
+    <main lang={ko ? 'ko' : 'en'} className={s.root} data-playing={playing} data-range={range}>
       <canvas className={s.world} ref={canvas} aria-label="Seoul Blackout" />
       <canvas className={s.hud} ref={overlay} aria-hidden />
       <div className={s.touch} hidden={!playing}>
         <div className={s.stick}>
           <i data-stick />
         </div>
-        {chapter === 2 && (
+        {!range && chapter === 2 && (
           <button data-action="torch" aria-label={l('Flashlight', '손전등')}>
             <Flashlight />
           </button>
         )}
-        <button data-action="pause" aria-label={l('Pause', '일시정지')}>
+        <button hidden={range} data-action="pause" aria-label={l('Pause', '일시정지')}>
           <Pause />
         </button>
         <button data-action="swap" aria-label={l('Cycle weapon', '무기 변경')}>
@@ -244,15 +253,37 @@ export default function Game({ cover }: { cover: string }) {
         <button hidden={weapon === 'knife'} data-action="reload" aria-label={l('Reload', '재장전')}>
           <RotateCw />
         </button>
-        <button data-action="grenade" aria-label={l('Grenade', '수류탄')}>
+        <button hidden={range} data-action="grenade" aria-label={l('Grenade', '수류탄')}>
           G
         </button>
-        <button data-action="use" aria-label={l('Interact', '상호작용')}>
+        <button hidden={range} data-action="use" aria-label={l('Interact', '상호작용')}>
           ◈
         </button>
       </div>
       {guide && <Briefing ko={ko} onStart={enterMission} onBack={() => setGuide(false)} />}
-      {armory && <Armory ko={ko} initial={loadout} onSave={saveParts} onBack={() => setArmory(false)} />}
+      {armory && (
+        <Armory
+          ko={ko}
+          initial={loadout}
+          onSave={saveParts}
+          onBack={() => setArmory(false)}
+          testing={range}
+          ready={ready}
+          onTest={(draft, gun) => engine.current?.start(settings, false, draft, gun)}
+        />
+      )}
+      {range && (
+        <div className={s.rangeActions}>
+          <button onClick={() => engine.current?.resetRange()} aria-label={l('Reset range', '사격장 초기화')}>
+            <RotateCcw /> <span>{l('Reset', '초기화')}</span>
+            <kbd>T</kbd>
+          </button>
+          <button onClick={() => engine.current?.pause()} aria-label={l('Back to armory', '무기고로 돌아가기')}>
+            <Wrench /> {l('Armory', '무기고')}
+            <kbd>Esc</kbd>
+          </button>
+        </div>
+      )}
       {!playing && !armory && (
         <div
           className={s.menu}
@@ -358,8 +389,8 @@ export default function Game({ cover }: { cover: string }) {
                   {won
                     ? (chapter === 1
                         ? result?.recovered
-                          ? l('Survivors rescued. ', '생존자 구조 완료. ')
-                          : l('Distress signal missed. ', '구조 신호 미수신. ')
+                          ? l('Track crew rescued. ', '선로 정비반 구조 완료. ')
+                          : l('Track crew signal missed. ', '정비반 무전 미수신. ')
                         : '') + stage.complete[language]
                     : failed
                       ? result?.busHP === 0
@@ -368,8 +399,8 @@ export default function Game({ cover }: { cover: string }) {
                             '구조 버스가 파괴되었습니다. 차량 가까이에서 수리하세요.',
                           )
                         : l(
-                            'Use cover and move sideways when you see a red targeting beam.',
-                            '엄폐물을 이용하고 붉은 레이저가 보이면 옆으로 이동하세요.',
+                            'Break line of sight. Sidestep amber divers and take cover from blue sniper beams.',
+                            '주황색 돌격기는 옆으로 피하고 파란 조준선이 보이면 엄폐하세요.',
                           )
                       : stage.mission[language]}
                 </p>

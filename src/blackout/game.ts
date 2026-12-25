@@ -1,5 +1,6 @@
 import { WebGLRenderer } from 'three'
 import { createWorld } from './world'
+import { introSeconds } from './story'
 import { createHud } from './hud'
 import {
   clamp,
@@ -7,6 +8,7 @@ import {
   distance,
   Mission,
   weapons,
+  type Gun,
   type Loadout,
   type Weapon,
   type Chapter,
@@ -26,7 +28,7 @@ export type Summary = Pick<
   Mission,
   'time' | 'score' | 'frags' | 'accuracy' | 'recovered' | 'power' | 'difficulty' | 'chapter' | 'busHP'
 >
-export type Screen = 'menu' | 'paused' | 'playing' | 'won' | 'lost' | 'error'
+export type Screen = 'menu' | 'paused' | 'playing' | 'range' | 'won' | 'lost' | 'error'
 export function createGame(
   canvas: HTMLCanvasElement,
   overlay: HTMLCanvasElement,
@@ -90,7 +92,13 @@ export function createGame(
     if (!running) return
     stop()
     audio.pause()
-    change('paused')
+    change(m.range ? 'menu' : 'paused')
+  }
+  function resetRange() {
+    if (!running || !m.range) return
+    m = new Mission('standard', 1, m.loadout, m.weapon)
+    resetInput()
+    world.clear()
   }
   coarsePointer.addEventListener(
     'change',
@@ -102,7 +110,7 @@ export function createGame(
   )
   // Consume the press that skips the cutscene, even if held into gameplay.
   function consumeSkip() {
-    if (intro >= 4) return false
+    if (intro >= 1) return false
     skipIntro = true
     return true
   }
@@ -129,22 +137,23 @@ export function createGame(
       i.sprint = !!held('ShiftLeft', 'ShiftRight')
       i.crouch = keys.has('KeyC')
     }
-    if (intro < 4) {
-      const skip = skipIntro || i.jump || i.interact || i.aim
+    if (intro < 1) {
+      const skip = skipIntro
       const prev = intro
-      intro = skip ? 4 : Math.min(4, intro + dt * (m.chapter === 1 ? 1 : 1.7))
+      intro = skip ? 1 : Math.min(1, intro + dt / introSeconds(m.chapter))
       if (!skip) {
-        if (m.chapter === 1 && prev < 0.85 && intro >= 0.85) audio.play('blackout', 0, 0)
-        if (m.chapter === 1 && prev < 2.1 && intro >= 2.1) audio.play('emergency', 0, 0)
-        if (prev < 3.1 && intro >= 3.1) audio.play('ready', 0, 0)
+        if (m.chapter === 1 && prev < 0.213 && intro >= 0.213) audio.play('blackout', 0, 0)
+        if (m.chapter === 1 && prev < 0.32 && intro >= 0.32) audio.play('emergency', 0, 0)
+        if (prev < 0.405 && intro >= 0.405) audio.play('radio', 0, 0)
+        if (prev < 0.925 && intro >= 0.925) audio.play('ready', 0, 0)
       }
-      i.jump = i.interact = i.grenade = i.reload = false
-      if (intro < 4) {
-        world.render(m, dt, 0, 0, intro / 4)
-        hud.intro(intro / 4, settings.ko, touch, m.chapter)
+      if (intro < 1) {
+        world.render(m, dt, 0, 0, intro)
+        hud.intro(intro, settings.ko, touch, m.chapter)
         frame = requestAnimationFrame(loop)
         return
       }
+      canvas.removeAttribute('data-intro')
     }
     const previousWeapon = m.weapon
     const fire = i.fire
@@ -191,19 +200,22 @@ export function createGame(
       change(m.status, { time, score, frags, accuracy, recovered, power, difficulty, chapter, busHP })
     }
   }
-  function start(value: Settings, resume: boolean, loadout: Loadout) {
+  function start(value: Settings, resume: boolean, loadout: Loadout, rangeGun?: Gun, retry = false) {
     if (running) return
     clearTimeout(afterAction)
     cancelAnimationFrame(frame)
     settings = value
     if (!resume) {
-      intro = matchMedia('(prefers-reduced-motion: reduce)').matches ? 4 : 0
-      m = new Mission(value.difficulty, value.chapter, loadout)
+      intro = rangeGun || retry ? 1 : 0
+      canvas.toggleAttribute('data-intro', intro < 1)
+      m = rangeGun
+        ? new Mission('standard', 1, loadout, rangeGun)
+        : new Mission(value.difficulty, value.chapter, loadout)
       onWeapon?.(m.weapon)
-      if (world.chapter !== value.chapter) {
+      if (world.chapter !== m.chapter || world.range !== !!m.range) {
         world.dispose()
         try {
-          world = createWorld(renderer, value.chapter)
+          world = createWorld(renderer, m.chapter, !!m.range)
         } catch (e) {
           console.error(e)
           change('error')
@@ -226,13 +238,13 @@ export function createGame(
       }
     }
     audio.mute(value.muted)
-    audio.start()
+    audio.start(!!m.range)
     resize()
-    change('playing')
+    change(m.range ? 'range' : 'playing')
     frame = requestAnimationFrame(loop)
   }
   function look(dx: number, dy: number) {
-    if (intro < 4) return
+    if (intro < 1) return
     const sensitivity = (touch ? 0.0044 : 0.0022) * settings.sensitivity * (1 - 0.58 * m.aim)
     m.yaw += dx * sensitivity
     m.pitch = clamp(m.pitch - dy * sensitivity, -1.45, 1.45)
@@ -260,7 +272,7 @@ export function createGame(
   canvas.addEventListener(
     'wheel',
     (e) => {
-      if (!running || touch || !e.deltaY || e.ctrlKey) return
+      if (!running || intro < 1 || touch || !e.deltaY || e.ctrlKey) return
       e.preventDefault()
       if (e.timeStamp - wheelTime > 160) cycle(Math.sign(e.deltaY))
       wheelTime = e.timeStamp
@@ -276,7 +288,11 @@ export function createGame(
         return
       }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault()
-      if (e.repeat || (e.code === 'KeyF' && consumeSkip())) return
+      if (e.repeat) return
+      if (intro < 1) {
+        if (['Space', 'KeyF', 'KeyE'].includes(e.code)) consumeSkip()
+        return
+      }
       keys.add(e.code)
       switch (e.code) {
         case 'Digit1':
@@ -292,6 +308,9 @@ export function createGame(
           break
         case 'KeyR':
           i.reload = true
+          break
+        case 'KeyT':
+          resetRange()
           break
         case 'KeyG':
           i.grenade = true
@@ -344,6 +363,7 @@ export function createGame(
         }
       }
       if (e.button === 2) {
+        if (consumeSkip()) return
         if (m.selected === 'knife') i.thrust = true
         else i.aim = true
       }
@@ -387,12 +407,12 @@ export function createGame(
     'pointerdown',
     (e) => {
       if (!running || !touch || !(e.target instanceof HTMLElement)) return
+      if (e.target.dataset.action !== 'pause' && consumeSkip()) return
       switch (e.target.dataset.action) {
         case 'torch':
           i.light = true
           return
         case 'fire':
-          if (consumeSkip()) return
           fireId = e.pointerId
           fireX = e.clientX
           fireY = e.clientY
@@ -419,7 +439,7 @@ export function createGame(
           return
       }
       if (e.target !== canvas) return
-      if (e.clientX < canvas.clientWidth * 0.4 && moveId < 0) {
+      if (!m.range && e.clientX < canvas.clientWidth * 0.4 && moveId < 0) {
         moveId = e.pointerId
         startX = e.clientX
         startY = e.clientY
@@ -496,6 +516,8 @@ export function createGame(
   )
   return {
     start,
+    resetRange,
+    pause,
     title() {
       stop()
       audio.dispose()

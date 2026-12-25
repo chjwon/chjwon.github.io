@@ -165,8 +165,8 @@ export function Controls({ ko }: { ko: boolean }) {
       <FireTip ko={ko} />
       <p>
         {ko
-          ? '타이틀 화면의 무기고에서 총기 파츠를 바꿀 수 있습니다.'
-          : 'Change gun parts in the Armory on the title screen.'}
+          ? '무기고에서 파츠를 고르고 사격장을 누르면 저장 전에 시험 사격을 할 수 있습니다.'
+          : 'Choose parts in the Armory and open the firing range to try them before saving.'}
       </p>
     </div>
   )

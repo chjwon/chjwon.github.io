@@ -1,12 +1,17 @@
 import * as T from 'three'
+import { direct } from './director'
+import { introSeconds } from './story'
+import { createMissionProps } from './mission-props'
+import { createEvacuees } from './evacuees'
 import { createBridge } from './bridge'
 import { createBoulevard } from './boulevard'
 import { createMall } from './mall'
 import { createStation } from './station'
+import { createRangeScene } from './range-scene'
 import { createOptics } from './optics'
 import { createImpacts } from './impacts'
 import { createWeapon } from './weapon'
-import { createDrone } from './drone'
+import { createDrone, droneTypes } from './drone'
 import { createProps } from './props'
 import { clamp, districts, type Chapter, type Mission, type Point, type Event } from './mission'
 
@@ -90,6 +95,7 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
   scene.add(flash, muzzle)
   const temp = new T.Object3D(),
     orange = new T.Color(0xff481d),
+    locks = { sniper: new T.Color(0x63baf7), interceptor: new T.Color(0xffac35) },
     yellow = new T.Color(0xffdc96)
   function add(e: Event) {
     impacts.add(e)
@@ -163,7 +169,7 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
       direction.subVectors(end, start)
       let length = direction.length()
       if (length < 0.001) return
-      if (color === orange) {
+      if (color !== yellow) {
         // Trim the last part of an incoming laser where it crosses the eye.
         // Otherwise its near-plane intersection can cover the whole reticle.
         direction.divideScalar(length)
@@ -192,7 +198,8 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
     }
     if (m.boss?.target) line(m.boss, m.boss.target, 0.02 + m.boss.charge * 0.08, orange)
     for (const e of m.enemies) {
-      if (e.target && m.canSee(e, e.target)) line(e, e.target, 0.004 + e.charge * 0.013, orange)
+      if (e.target && m.canSee(e, e.target))
+        line(e, e.target, (e.role === 'sniper' ? 0.012 : 0.004) + e.charge * 0.013, e.role ? locks[e.role] : orange)
     }
     sparks.count = count
     sparks.instanceMatrix.needsUpdate = true
@@ -217,41 +224,32 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
   }
 }
 
-export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
+export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range = false) {
   const canvas = renderer.domElement
   const optics = createOptics(renderer)
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(66, 1, 0.04, 200)
   const area = districts[chapter]
-  const station = chapter === 1 ? createStation(scene) : undefined
+  const station = !range && chapter === 1 ? createStation(scene) : undefined
   const environment:
     | {
         update(m: Mission, dt: number, camera: T.PerspectiveCamera): void
         dispose(): void
         setReflections?: (enabled: boolean) => void
       }
-    | undefined =
-    chapter === 2
+    | undefined = range
+    ? createRangeScene(scene)
+    : chapter === 2
       ? createMall(scene, area.cover)
       : chapter === 3
         ? createBoulevard(scene, area.cover)
         : chapter === 4
           ? createBridge(scene, area.cover)
           : undefined
-  const warning = new T.Mesh(
-    new T.RingGeometry(3.42, 3.6, 64),
-    new T.MeshBasicMaterial({ color: 0xff2407, transparent: true, depthWrite: false, side: T.DoubleSide }),
-  )
-  const center = new T.Mesh(
-    new T.CircleGeometry(3.5, 64),
-    new T.MeshBasicMaterial({ color: 0xff4411, transparent: true, depthWrite: false, side: T.DoubleSide }),
-  )
-  warning.rotation.x = -Math.PI / 2
-  warning.add(center)
-  warning.visible = false
-  scene.add(warning)
-  const props = createProps(scene, chapter)
+  const props = range ? undefined : createProps(scene, chapter)
+  const missionProps = !range && chapter <= 2 ? createMissionProps(scene, chapter) : undefined
+  const survivors = chapter === 2 ? createEvacuees(scene) : undefined
   const weapon = createWeapon()
   const tint = new T.Color(),
     rim = new T.Color()
@@ -261,15 +259,18 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
     const { x, z } = m.player
     const side = Math.sin(m.yaw)
     const pool = 0.5 + 0.5 * Math.cos((Math.PI * z) / 3)
-    if (chapter === 1) {
+    if (range) {
+      tint.setRGB(0.92, 1.06, 1.19)
+      rim.setRGB(1.51, 0.84, 0.52)
+    } else if (chapter === 1) {
       const restored = m.power === 2 || (m.power === 1 && z > 0)
       tint.setRGB(0.84 + 0.28 * pool, 0.96 + 0.11 * pool, 1.14)
       if (restored) rim.setRGB(0.62, 1.24, 1.55)
       else rim.setRGB(1.6 + 0.42 * pool, 0.24 + 0.19 * pool, 0.14 + 0.16 * pool)
     } else if (chapter === 2) {
       const shop = 0.5 + 0.5 * Math.sin(z * 0.44 + x * 0.31 + side)
-      tint.setRGB(0.76 + 0.52 * shop, 1.21 - 0.43 * shop, 1.3)
-      rim.setRGB(0.34 + 1.3 * shop, 1.48 - 1.11 * shop, 1.68)
+      tint.setRGB(0.7 + 0.15 * shop, 0.84, 0.94 - 0.19 * shop)
+      rim.setRGB(0.71 + 0.52 * shop, 0.97, 1.12 - 0.48 * shop)
     } else if (chapter === 3) {
       const beacon = Math.exp(-Math.hypot(x, z - m.busZ) * 0.155) * Math.cos(m.time * 11)
       const sign = 0.5 + 0.5 * Math.sin(z * 0.25 - side * 1.55)
@@ -284,9 +285,14 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
     tint.r += 1.2 * energy
     tint.g += 0.3 * energy
   }
-  const weather = chapter === 1 || chapter === 3 ? rain(scene, chapter === 3) : () => {}
+  const weather = !range && (chapter === 1 || chapter === 3) ? rain(scene, chapter === 3) : () => {}
   const fx = effects(scene, camera, chapter)
-  const drones: Record<'scout' | 'heavy', ReturnType<typeof createDrone>[]> = { scout: [], heavy: [] }
+  const drones: Record<(typeof droneTypes)[number], ReturnType<typeof createDrone>[]> = {
+    scout: [],
+    heavy: [],
+    interceptor: [],
+    sniper: [],
+  }
   const bombs = new T.InstancedMesh(
     new T.IcosahedronGeometry(0.093, 1),
     new T.MeshBasicMaterial({ color: 0xffb13a }),
@@ -309,9 +315,10 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
   }
   function render(m: Mission, dt: number, swayX: number, swayY: number, intro = 1) {
     const smooth = T.MathUtils.smoothstep
-    const dark = chapter !== 1 ? 0 : smooth(intro, 0.21, 0.39) * (1 - smooth(intro, 0.5, 0.66))
-    const now = m.time + intro * 4
-    const settle = 1 - smooth(intro, 0.32, 1)
+    const grid = chapter === 1 && intro > 0.2 ? Math.min(1, 0.2 + (intro - 0.2) * 2.65) : intro
+    const dark = chapter !== 1 ? 0 : smooth(grid, 0.21, 0.39) * (1 - smooth(grid, 0.5, 0.66))
+    const now = m.time + intro * introSeconds(chapter)
+    const settle = reduceMotion ? 0 : 1 - smooth(intro, 0.68, 1)
     const roll = reduceMotion ? 0 : Math.sin(m.foot) * m.move * 0.006 * (1 - m.aim) + m.slideTime * 0.08
     const tremor = reduceMotion ? 0 : fx.shock * 0.027 + m.kick * 0.005 + m.pain * 0.012
     camera.position.copy(m.player)
@@ -323,42 +330,50 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
       'YXZ',
     )
     camera.fov = 66 + 5 * m.sprint - (m.weapon === 'pistol' ? 12 : 6) * m.aim + 4 * m.slideTime
+    if (m.slash && !reduceMotion) {
+      const follow = Math.sin(m.slash * Math.PI)
+      if (m.strike === 2) camera.fov -= 2.3 * follow
+      else camera.rotation.z += (m.strike === 0 ? 1 : -1) * 0.026 * follow * Math.sin((m.slash - 0.36) * 6)
+    }
+    if (intro < 1) direct(camera, chapter, intro, reduceMotion)
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     for (const e of m.events) fx.add(e)
     fx.update(m, dt)
-    const light =
-      chapter === 4
+    const light = range
+      ? 1
+      : chapter === 4
         ? 1.08
         : chapter === 3
           ? 0.88
           : (m.power === 2 ? 1 : m.power === 1 ? 0.79 : 0.57) * (1 - 0.75 * dark)
-    station?.update(now, dt, m.power, m.train, false, intro, fx.muzzle, m.flash)
+    station?.update(now, dt, m.power, m.train, false, grid, fx.muzzle, m.flash)
     environment?.update(m, dt, camera)
-    warning.visible = !!m.boss?.target
-    if (m.boss?.target) {
-      warning.position.copy(m.boss.target)
-      center.material.opacity = 0.065 + m.boss.charge * 0.37
-      center.scale.setScalar(m.boss.charge)
-    }
     weather(now)
-    props.update(m, light, fx.muzzle)
-    const active = { heavy: 0, scout: 0 }
+    props?.update(m, light, fx.muzzle)
+    missionProps?.(m, dt)
+    survivors?.(m, dt)
+    const active = { heavy: 0, scout: 0, interceptor: 0, sniper: 0 }
     for (const e of m.enemies) {
-      const pool = drones[e.kind]
-      const index = active[e.kind]++
+      const type = e.role ?? e.kind
+      const pool = drones[type]
+      const index = active[type]++
       if (!pool[index]) {
-        const model = createDrone(e.kind)
+        const model = createDrone(type)
         pool.push(model)
         scene.add(model.root)
       }
       const drone = pool[index]
-      drone.root.visible = intro === 1 || intro > 0.48 + e.id * 0.065
+      drone.root.visible = chapter !== 1 || intro > 0.18 + e.id * 0.03
       drone.root.position.copy(e)
-      drone.root.rotation.set(0, e.yaw, 0.052 * Math.sin(now * 2.1 + e.id) + Math.min(1, e.stun * 3) * 0.45)
+      const bank =
+        type === 'interceptor'
+          ? -0.31 * Math.cos(3.35 * (m.time + e.id * 4)) * (1 - e.charge)
+          : 0.052 * Math.sin(now * 2.1 + e.id)
+      drone.root.rotation.set(0, e.yaw, bank + Math.min(1, e.stun * 3) * 0.45, 'YXZ')
       drone.update(m.time + e.id, dt, e.charge, e.flash, e.damage)
     }
-    for (const kind of ['heavy', 'scout'] as const)
+    for (const kind of droneTypes)
       for (let j = active[kind]; j < drones[kind].length; j++) drones[kind][j].root.visible = false
     bombs.count = m.bombs.length
     m.bombs.forEach((b, i) => bombs.setMatrixAt(i, translation.makeTranslation(b.p.x, b.p.y, b.p.z)))
@@ -373,7 +388,7 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
       tint,
       rim,
       time: now,
-      ready: smooth(intro, 0.71, 1) * m.ready,
+      ready: smooth(intro, 0.85, 1) * m.ready,
       light,
       dt,
       aspect: width / height,
@@ -399,7 +414,7 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
       fx.blast,
     )
     renderer.clearDepth()
-    renderer.render(weapon.scene, weapon.camera)
+    if (intro > 0.85) renderer.render(weapon.scene, weapon.camera)
   }
   // Let the train leave the station, then close the campaign on the sunrise.
   function departure(m: Mission, t: number, dt: number) {
@@ -443,5 +458,5 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter) {
       mat.dispose()
     }
   }
-  return { chapter, camera, resize, render, dispose, departure, clear: fx.clear }
+  return { chapter, range, camera, resize, render, dispose, departure, clear: fx.clear }
 }

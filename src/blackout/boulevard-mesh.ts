@@ -10,6 +10,16 @@ export class Geometry {
   private rgb: number[] = []
   private ids: number[] = []
   private color = new T.Color()
+  get vertexCount() {
+    return this.p.length / 3
+  }
+  // Turn a parked vehicle around its own centre without another draw call.
+  turnAround(first: number, x: number, z: number) {
+    for (let i = 3 * first; i < this.p.length; i += 3) {
+      this.p[i] = 2 * x - this.p[i]
+      this.p[i + 2] = 2 * z - this.p[i + 2]
+    }
+  }
   quad(a: P, b: P, c: P, d: P, tint: number, tile = Tile.Metal, shade = 1) {
     const k = this.p.length / 3
     this.p.push(...a, ...b, ...c, ...d)

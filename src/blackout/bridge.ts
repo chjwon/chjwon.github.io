@@ -15,7 +15,7 @@ const paint = 0x366470,
   ochre = 0xfca93e,
   white = 0xffecc5,
   red = 0xff4116,
-  blue = 0x2adaff
+  blue = 0x8ec1d1
 
 function arch(b: Batch, lit: Batch, beacons: Batch) {
   const height = (z: number) => 1.16 + 17.9 * (1 - (z / 48) ** 2)
@@ -24,7 +24,7 @@ function arch(b: Batch, lit: Batch, beacons: Batch) {
     for (let z = -48; z < 48; z += 3) {
       const h = height(z),
         next = height(z + 3)
-      // Upper and lower box chords with welded flange and light strips.
+      // Upper and lower box chords with welded flanges.
       for (const off of [0, 1.46]) {
         b.beam([x, h + off, z], [x, next + off, z + 3], 0.92, 0.56, paint)
         for (const k of [-1, 1])
@@ -44,7 +44,6 @@ function arch(b: Batch, lit: Batch, beacons: Batch) {
         0.21,
         steel,
       )
-      lit.beam([x - side * 0.483, h - 0.11, z], [x - side * 0.483, next - 0.11, z + 3], 0.032, 0.056, 0xff9a3f)
       if (z % 6 === 0) {
         b.box(x, h * 0.5, z, 0.49, h, 0.59, paint)
         for (const dz of [-0.284, 0.284]) b.box(x, h * 0.5, z + dz, 0.612, h, 0.069, steel)
@@ -97,7 +96,7 @@ function arch(b: Batch, lit: Batch, beacons: Batch) {
         b.beam([side * 10.8, h + 0.8, z], [-side * 10.8, height(z + 12) + 0.8, z + 12], 0.274, 0.26, steel)
       }
       b.box(side * 6.37, h - 0.26, z, 0.91, 0.21, 0.59, deep)
-      lit.box(side * 6.37, h - 0.378, z, 0.78, 0.036, 0.43, white)
+      if (z % 24 || side < 0) lit.box(side * 6.37, h - 0.378, z, 0.78, 0.036, 0.43, white)
     }
   }
 }
@@ -115,7 +114,7 @@ function rails(b: Batch, lit: Batch) {
       b.box(x, 0.76, z, 0.21, 0.684, 0.104, steel)
       if (z % 3 === 0) {
         b.box(x - 0.17 * side, 0.53, z, 0.062, 0.36, 0.197, seam)
-        lit.box(x - 0.205 * side, 0.565, z, 0.045, 0.18, 0.114, ochre)
+        b.box(x - 0.205 * side, 0.565, z, 0.045, 0.18, 0.114, ochre)
       }
       if (z % 12 === 0) {
         // Sodium street lighting and alternating red navigation beacons.
@@ -125,9 +124,10 @@ function rails(b: Batch, lit: Batch) {
         b.beam([center, 7.2, z], [side * 7.69, 7.66, z], 0.126, 0.126, pale)
         b.beam([center, 6.3, z], [side * 8.62, 7.52, z], 0.058, 0.058, pale)
         b.box(side * 7.29, 7.62, z, 1.18, 0.254, 0.51, deep)
-        lit.box(side * 7.29, 7.489, z, 1.03, 0.088, 0.456, white)
-        lit.box(side * 7.29, 7.518, z + 0.25, 0.87, 0.048, 0.021, ochre)
-        lit.box(side * 7.29, 7.518, z - 0.25, 0.87, 0.048, 0.021, ochre)
+        const bulb = z === 0 || z > 0 === side > 0 ? lit : b
+        bulb.box(side * 7.29, 7.489, z, 1.03, 0.088, 0.456, white)
+        bulb.box(side * 7.29, 7.518, z + 0.25, 0.87, 0.048, 0.021, ochre)
+        bulb.box(side * 7.29, 7.518, z - 0.25, 0.87, 0.048, 0.021, ochre)
       }
     }
   }
@@ -161,7 +161,7 @@ function barricades(b: Batch, lit: Batch, cover: number[][]) {
         for (let j = -3; j <= 3; j++)
           b.box(x + j * w * 0.067, h * 0.551, z + side * d * 0.542, 0.052, h * 0.451, 0.033, 0x313935)
         b.box(x + w * 0.38 * side, h * 0.55, z + 0.51 * d, 0.19, 0.35, 0.09, trim)
-        lit.box(x + w * 0.38 * side, h * 0.75, z + 0.516 * d, 0.119, 0.068, 0.057, red)
+        b.box(x + w * 0.38 * side, h * 0.75, z + 0.516 * d, 0.119, 0.068, 0.057, red)
       }
       for (const y of [0.08, h - 0.093]) b.box(x, y, z, w + 0.03, 0.146, d + 0.064, deep)
     } else {
@@ -174,7 +174,7 @@ function barricades(b: Batch, lit: Batch, cover: number[][]) {
         for (let j = -4; j <= 4; j++)
           b.box(x + (j * (w - 0.54)) / 8, h * 0.7, z + 0.283 * d * side, 0.182, 0.372, 0.039, ochre, -0.53)
         b.box(x + side * (w * 0.5 - 0.282), h + 0.021, z, 0.25, 0.065, 0.196, seam)
-        lit.box(x + side * (w * 0.5 - 0.282), h + 0.062, z, 0.174, 0.044, 0.139, red)
+        if (index % 4 === 2) lit.box(x + side * (w * 0.5 - 0.282), h + 0.062, z, 0.174, 0.044, 0.139, red)
         b.box(x + side * w * 0.33, 0.105, z, 0.293, 0.21, d + 0.03, seam)
         for (const k of [-1, 1]) {
           b.box(x + side * w * 0.391, h - 0.071, z + k * d * 0.26, 0.24, 0.031, 0.013, steel)
@@ -324,6 +324,7 @@ function plates(scene: T.Scene, cover: number[][]) {
   const matrix = new T.Matrix4()
   let index = 0
   for (const [j, [x, z, , h, d]] of cover.entries()) {
+    if (j % 4 !== 0) continue
     for (const s of [-1, 1]) {
       const crate = j % 3 === 1
       matrix.makeRotationY(s > 0 ? 0 : Math.PI)
@@ -332,6 +333,7 @@ function plates(scene: T.Scene, cover: number[][]) {
       panels.setMatrixAt(index++, matrix)
     }
   }
+  panels.count = index
   scene.add(panels)
 }
 
@@ -342,16 +344,17 @@ function objective(scene: T.Scene, b: Batch, x: number, z: number, index: number
   for (const dx of [-0.45, 0.45]) {
     b.box(x + dx, 1.024, z, 0.22, 1.64, 0.683, steel, 0, true)
     b.box(x + dx, 0.991, z, 0.243, 0.82, 0.696, deep)
-    bars.box(x + dx, 1.065, z, 0.091, 1.174, 0.713, blue)
+    b.box(x + dx, 1.065, z, 0.086, 1.174, 0.713, ochre)
+    for (let j = 0; j < 5; j++) b.box(x + dx, 0.57 + j * 0.24, z, 0.1, 0.101, 0.72, seam, 0.32)
   }
   b.box(x, 1.709, z, 1.131, 0.258, 0.815, pale, 0, true)
-  for (let j = 0; j < 6; j++) bars.box(x, 0.466 + j * 0.071, z, 0.617, 0.039, 0.61, blue)
-  bars.box(x, 1.83, z, 0.791, 0.056, 0.588, blue)
-  const signal = bars.mesh(lamps(2.1))
+  for (let j = 0; j < 6; j++) bars.box(x, 0.466 + j * 0.071, z, 0.617, 0.025, 0.61, 0xffffff)
+  bars.box(x, 1.83, z, 0.791, 0.056, 0.588, 0xffffff)
+  const signal = bars.mesh(lamps())
   const label = canvas(256, 256)
   label.fillStyle = '#061221'
   label.fillRect(0, 0, 256, 256)
-  label.fillStyle = '#9bffff'
+  label.fillStyle = '#d0dfdd'
   label.font = 'bold 159px Arial'
   label.textAlign = 'center'
   label.fillText(index === 0 ? 'A' : 'B', 128, 161)
@@ -362,20 +365,20 @@ function objective(scene: T.Scene, b: Batch, x: number, z: number, index: number
   const rear = dial.clone()
   rear.position.z = z - 0.309
   rear.rotation.y = Math.PI
-  const cone = beacon(blue, 0.38, 5.7)
-  cone.position.set(x, 1.86, z)
   const floor = new T.Mesh(
     new T.RingGeometry(1.14, 1.19, 58).rotateX(-Math.PI / 2),
     new T.MeshBasicMaterial({ color: blue }),
   )
   floor.position.set(x, 0.018, z)
-  scene.add(signal, dial, rear, cone, floor)
+  scene.add(signal, dial, rear, floor)
   return (m: Mission) => {
-    const on = m.power <= index
-    signal.material.color.setScalar(on ? 1.71 + 0.7 * Math.sin(m.time * 4) : 0.019)
-    dial.material.color.setScalar(on ? 1.1 : 0.077)
-    cone.visible = floor.visible = on
-    cone.material.uniforms.time.value = m.time
+    const on = m.pylonOnline(index)
+    const emergency = m.rebootPylon === index
+    const tint = emergency ? 0xff5622 : blue
+    signal.material.color.setHex(tint).multiplyScalar(on ? 1.9 + 0.83 * Math.sin(m.time * (emergency ? 9 : 4)) : 0.019)
+    dial.material.color.setHex(emergency ? 0xff9955 : 0xffffff).multiplyScalar(on ? 1 : 0.077)
+    floor.visible = on
+    floor.material.color.setHex(tint)
     floor.scale.setScalar(1 + 0.06 * Math.sin(4 * m.time))
   }
 }
@@ -407,7 +410,7 @@ function beacon(color: number, radius: number, height: number) {
 
 function extraction(scene: T.Scene) {
   const group = new T.Group()
-  const marker = beacon(0xffb23f, 1.93, 13)
+  const marker = beacon(0xffb23f, 1.93, 2.6)
   group.position.set(0, 0.021, -43)
   group.add(marker)
   const markings = new Batch()
@@ -428,13 +431,41 @@ function extraction(scene: T.Scene) {
   }
 }
 
+// A fixed rim marks the blast radius. The centre fills to that rim on the
+// same clock as the Warden's emitter, including the two secondary strikes.
+function createBarrage(scene: T.Scene) {
+  const ring = new T.RingGeometry(3.43, 3.6, 56).rotateX(-Math.PI / 2)
+  const fill = new T.CircleGeometry(3.43, 56).rotateX(-Math.PI / 2)
+  const rim = new T.MeshBasicMaterial({ color: 0xff3311, transparent: true, depthWrite: false })
+  const center = new T.MeshBasicMaterial({ color: 0xff481b, transparent: true, depthWrite: false })
+  const warning = Array.from({ length: 3 }, () => {
+    const marker = new T.Mesh(ring, rim)
+    const progress = new T.Mesh(fill, center)
+    marker.add(progress)
+    scene.add(marker)
+    return { marker, progress }
+  })
+  return (m: Mission) => {
+    const charge = m.boss?.charge ?? 0
+    center.opacity = 0.08 + 0.41 * charge
+    for (let i = 0; i < warning.length; i++) {
+      const { marker, progress } = warning[i]
+      const at = i === 0 ? m.boss?.target : m.flankingBlasts[i - 1]
+      marker.visible = !!at
+      if (!at) continue
+      marker.position.copy(at)
+      progress.scale.setScalar(charge)
+    }
+  }
+}
+
 export function createBridge(scene: T.Scene, cover: number[][]) {
   scene.fog = new T.FogExp2(0xb28f84, 0.0091)
-  const key = new T.DirectionalLight(0xffb66f, 3.21)
+  const key = new T.DirectionalLight(0xffb66f, 2.55)
   key.position.copy(sunDirection)
-  const fill = new T.DirectionalLight(0x87d2fa, 0.62)
+  const fill = new T.DirectionalLight(0x87d2fa, 0.45)
   fill.position.set(-0.6, 0.62, 0.421)
-  scene.add(key, fill, new T.HemisphereLight(0xcbe7ff, 0x5f5467, 1.44))
+  scene.add(key, fill, new T.HemisphereLight(0xcbe7ff, 0x5f5467, 1.05))
   const weather = makeWeather()
   const dawn = createDawn(scene, weather)
 
@@ -454,12 +485,14 @@ export function createBridge(scene: T.Scene, cover: number[][]) {
   const sun = sunAtlas(scene, truss)
   const span = new T.Mesh(truss, weatheredPaint(weather, sun.uniforms))
   const deck = road(scene, cover, weather, sun.uniforms)
-  scene.add(span, lights.mesh(lamps(2.6)), warning)
+  scene.add(span, lights.mesh(lamps(1.35)), warning)
   const carrier = createCarrier(scene)
+  const barrage = createBarrage(scene)
   return {
     setReflections: deck.setReflections,
     update(m: Mission, dt: number, camera: T.PerspectiveCamera) {
       dawn.update(m.time)
+      barrage(m)
       deck.update(m)
       alpha(m)
       bravo(m)

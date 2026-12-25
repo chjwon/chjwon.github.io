@@ -8,14 +8,20 @@ const dark = 0x192331,
   copper = 0xb77c63,
   steel = 0x566475,
   pale = 0xffffff
-const jewel = 0x55ffe8,
-  lilac = 0xd987ff,
+const online = 0x55e59a,
+  tube = 0xdbefe8,
   amber = 0xffbc49,
   gold = 0xfed296,
   ink = 0x0a1117
 const fixtures = [
   [-6.8, 15, 1.14, 1.85, 0.82],
   [6.6, -14, 1.14, 1.85, 0.82],
+]
+
+// From the stairs back to the platforms, one sign per tenant.
+const shopsByBay = [
+  [null, Tile.Hair, null, null, Tile.Music, null, Tile.Beauty, null, null, Tile.Clock, null, Tile.Optics, null, null],
+  [Tile.Shoes, null, null, Tile.Bloom, null, null, null, Tile.Photo, null, null, null, null, null, null],
 ]
 
 function shops(b: Surfaces, random: () => number) {
@@ -27,25 +33,49 @@ function shops(b: Surfaces, random: () => number) {
     b.box(8.96 * side, 3.51, 0, 0.25, 0.18, 86, steel)
     for (let k = -7; k < 7; k++) {
       const z = k * 6 + 3
-      const n = k + 7 + (side > 0 ? 4 : 0)
-      const tint = [jewel, lilac, 0x7dbdff, 0xffac78][n % 4]
-      const closed = n % 4 !== 2
+      // The shelter door occupies one entire bay on the west wall.
+      if (side < 0 && z === -21) {
+        // One emergency lamp above the doors. The blank wall leaves room
+        // for both leaves to slide away when the release circuit is live.
+        b.box(-8.79, 3.28, -20, 0.38, 0.138, 2.71, steel)
+        b.box(-8.71, 3.19, -20, 0.179, 0.048, 2.55, tube, 0.92)
+        continue
+      }
+      const shop = shopsByBay[side > 0 ? 1 : 0][k + 7]
+      const closed = shop !== Tile.Photo && shop !== Tile.Optics && shop !== Tile.Music
+      const tint = z > 0 ? 0xe8ddb9 : 0xb6c7ce
+      if (shop === null && k % 2 === 0) {
+        b.face(axis, 9.13 * side, 1.87, z, 5.98, 3.54, Tile.Marble, 0xad9d89)
+        b.box(side * 9.09, 2.56, z, 0.086, 0.19, 5.98, 0x6d553a)
+        b.box(side * 9.09, 0.34, z, 0.086, 0.2, 5.98, steel)
+        if (z === -9 && side > 0) {
+          b.box(side * 8.98, 1.48, z, 0.23, 1.44, 2.28, ink)
+          b.face(axis, 8.85 * side, 1.48, z, 2.17, 1.32, Tile.Map, pale, 0.25)
+        } else {
+          for (const j of [-1, 1]) b.face(axis, 9.1 * side, 1.49, z + j * 1.16, 1.83, 0.91, Tile.Vent)
+        }
+        continue
+      }
       b.box(side * 9.06, 3.01, z, 0.36, 0.91, 5.85, dark)
-      b.face(axis, 8.864 * side, 3.02, z, 4.28, 0.81, Tile.Photo + (n % 12), pale, 1.27)
+      if (shop !== null) b.face(axis, 8.864 * side, 3.02, z, 3.56, 0.81, shop, pale, k % 2 ? 0.18 : 0.38)
+      else b.face(axis, 8.864 * side, 3.02, z, 4.28, 0.81, Tile.Vent)
       for (const s of [-1, 1]) {
         b.face(axis, 8.861 * side, 3.02, z + s * 2.53, 0.66, 0.73, Tile.Vent)
         b.box(side * 8.92, 1.38, z + s * 2.81, 0.28, 2.48, 0.18, steel)
-        b.box(side * 8.74, 1.49, z + s * 2.78, 0.065, 2.21, 0.047, tint, n % 3 === 0 ? 0.77 : 0.06)
+        b.box(side * 8.74, 1.49, z + s * 2.78, 0.065, 2.21, 0.047, rim)
       }
       b.box(8.9 * side, 2.53, z, 0.3, 0.11, 5.73, rim)
-      b.box(side * 8.73, 2.49, z, 0.12, 0.033, 5.54, tint, 0.72)
+      b.box(side * 8.73, 2.49, z, 0.12, 0.033, 5.54, tint, shop !== null && k % 2 === 0 ? 0.44 : 0)
       b.box(8.86 * side, 1.86, z - 2.99, 0.27, 3.72, 0.21, dark)
-      if (closed) {
+      if (shop === null || (closed && k % 2)) {
+        b.face(axis, 9.05 * side, 1.33, z, 5.45, 2.39, Tile.Shutter, 0xb1ad99)
+        b.box(9 * side, 0.18, z, 0.072, 0.103, 5.44, steel)
+      } else if (closed) {
         // A few damaged shutters hang askew above warm backroom light.
         const a = 0.19 + random() * 0.54,
           d = 0.19 + random() * 0.24
         b.face(axis, 9.17 * side, 0.48, z, 5.5, 0.89, Tile.Vent, gold, 0.38)
-        b.box(9.118 * side, 0.164, z, 0.072, 0.092, 5.5, gold, 1.19)
+        b.box(9.118 * side, 0.164, z, 0.072, 0.092, 5.5, gold, 0.48)
         for (let j = -2; j <= 2; j++) b.box(9.1 * side, 0.38, z + j * 1.04, 0.092, 0.72, 0.031, dark)
         for (let j = 0; j < 5; j++)
           b.box(
@@ -69,14 +99,8 @@ function shops(b: Surfaces, random: () => number) {
           Tile.Shutter,
         )
         b.pipe([9.01 * side, a, left], [9.01 * side, d, right], 0.049, steel)
-        b.pipe([9.044 * side, a - 0.075, left], [9.044 * side, d - 0.075, right], 0.024, amber, 1.55)
-        if (n % 3 === 1) {
-          b.box(8.94 * side, 1.45, z, 0.145, 1.42, 2.18, ink)
-          b.face(axis, 8.855 * side, 1.45, z, 2.07, 1.32, Tile.Print + (n % 4), pale, 0.58)
-          b.box(8.78 * side, 2.18, z, 0.2, 0.043, 2.1, tint, 1)
-        }
       } else {
-        b.face(axis, 9.14 * side, 1.37, z, 5.48, 2.39, n % 3 ? Tile.Books : Tile.Clothes, pale, 0.13)
+        b.face(axis, 9.14 * side, 1.37, z, 5.48, 2.39, shop === Tile.Music ? Tile.Books : Tile.Vent, pale, 0.13)
         // Broken triangular fragments left in the window frame.
         for (let j = 0; j < 10; j++) {
           const from = z - 2.6 + j * 0.51
@@ -98,24 +122,14 @@ function shops(b: Surfaces, random: () => number) {
         }
         b.face(axis, 8.925 * side, 1.42, z - 0.92, 1.78, 2.23, Tile.Glass, 0xdedbea, 0.22)
         for (const y of [0.38, 2.19]) b.box(9 * side, y, z, 0.18, 0.09, 5.46, dark)
-        b.box(8.95 * side, 0.44, z, 0.12, 0.018, 5.48, amber, 0.94)
+        b.box(8.95 * side, 0.44, z, 0.12, 0.018, 5.48, rim)
       }
-      if (n % 2 === 0) {
+      if (shop === Tile.Photo || shop === Tile.Shoes) {
         // Projecting light boxes above head height catch the eye end-on.
         b.box(8.06 * side, 3.29, z + 1.68, 1.73, 0.64, 0.18, ink)
         for (const s of [-1, 1])
-          b.face(
-            s === 1 ? 'z' : '-z',
-            8.06 * side,
-            3.29,
-            z + 1.68 + 0.1 * s,
-            1.6,
-            0.55,
-            Tile.Photo + (n % 12),
-            pale,
-            1.23,
-          )
-        b.box(7.2 * side, 3.29, z + 1.68, 0.046, 0.62, 0.21, tint, 1.22)
+          b.face(s === 1 ? 'z' : '-z', 8.06 * side, 3.29, z + 1.68 + 0.1 * s, 1.6, 0.55, shop, pale, 0.33)
+        b.box(7.2 * side, 3.29, z + 1.68, 0.046, 0.62, 0.21, rim)
       }
     }
   }
@@ -129,7 +143,6 @@ function ceiling(b: Surfaces) {
     for (let i = 0; i < 5; i++) {
       const x = s * (3.1 + i * 1.37)
       b.box(x, 3.645, 0, 0.063, 0.119, 86, steel)
-      if (i === 0 || i === 4) b.box(x, 3.58, 0, 0.043, 0.029, 86, i === 4 ? lilac : jewel, 0.53)
     }
     for (let i = 0; i < 5; i++) {
       const x = s * (0.31 + i * 0.455),
@@ -141,13 +154,13 @@ function ceiling(b: Surfaces) {
     for (let z = -39; z <= 39; z += 6) {
       b.box(2.46 * s, 3.56, z, 0.29, 0.388, 5.91, 0x36404d)
       b.box(2.46 * s, 3.381, z, 0.32, 0.082, 5.84, ink)
-      b.box(2.46 * s, 3.34, z, 0.121, 0.033, 5.59, z % 9 === 0 ? lilac : jewel, z % 9 === 0 ? 0.82 : -1.22)
+      b.box(2.46 * s, 3.34, z, 0.121, 0.033, 4.89, z % 9 === 0 ? gold : tube, z % 9 === 0 ? 0.83 : -1.15)
       for (const x of [3.76, 5.13, 6.51, 7.88]) {
         b.face('-y', s * x, 3.667, z, 1.21, 5.84, Tile.Vent, 0x8da2a7)
       }
       if (z % 9 === 0) {
         b.box(s * 5.04, 3.55, z, 0.42, 0.11, 2.35, steel)
-        b.box(s * 5.04, 3.477, z, 0.33, 0.047, 2.24, 0xbffffe, -1.32)
+        b.box(s * 5.04, 3.477, z, 0.33, 0.047, 2.24, tube, -1.05)
       }
     }
   }
@@ -165,20 +178,32 @@ function ceiling(b: Surfaces) {
       }
     }
   }
-  for (const z of [-36, -24, -12, 0, 12, 24, 36]) {
-    const x = z === 24 ? 1.21 : z === 0 ? 5.76 : z === 12 ? -3.28 : z === -24 ? -2.48 : 0
+  for (const [x, z, art] of [
+    [1.21, 24, Tile.Exit],
+    [5.76, 0, Tile.Shelter],
+  ]) {
     for (const s of [-1, 1]) b.box(x + s * 1.17, 3.41, z, 0.039, 0.62, 0.039, rim)
     b.box(x, 3.03, z, 3.19, 0.7, 0.26, ink)
-    b.box(x, 2.704, z, 3.14, 0.035, 0.28, amber, 0.29)
-    b.face('z', x, 3.03, z + 0.134, 3.07, 0.62, Tile.Exit, pale, 0.81)
-    b.face('-z', x, 3.03, z - 0.134, 3.07, 0.62, Tile.Back, pale, 0.91)
+    b.box(x, 2.704, z, 3.14, 0.035, 0.28, rim)
+    b.face('z', x, 3.03, z + 0.134, 3.07, 0.62, art, pale, 0.61)
+    b.face('-z', x, 3.03, z - 0.134, 3.07, 0.62, Tile.Back, pale, 0.45)
   }
 }
+
+// These kiosks use existing combat cover. All other tall volumes are
+// service installations and information boards.
+const kiosks = new Map<number, [Tile, Tile]>([
+  [2, [Tile.Bookshop, Tile.Books]],
+  [4, [Tile.Tailor, Tile.Clothes]],
+  [8, [Tile.Cafe, Tile.Shutter]],
+  [13, [Tile.Pharmacy, Tile.Glass]],
+])
 
 function furniture(b: Surfaces, cover: number[][], random: () => number) {
   cover.forEach(([x, z, w, h, d], index) => {
     const tall = h >= 3
-    const hue = [jewel, lilac, 0xa6b4ff, 0xffbd7a][index % 4]
+    const kiosk = kiosks.get(index)
+    const hue = [tube, 0x8c7e6d, 0xb9bcb7, 0xffd69d][index % 4]
     b.box(x, 0.101, z, w - 0.1, 0.2, d - 0.1, ink)
     b.box(x, 0.222, z, w, 0.053, d, steel)
     b.box(x, h * 0.5, z, w - 0.1, h - 0.16, d - 0.1, 0x2b3544)
@@ -187,56 +212,46 @@ function furniture(b: Surfaces, cover: number[][], random: () => number) {
         v = z + side * (d * 0.5 - 0.066)
       for (const end of [-1, 1]) {
         b.box(u, h * 0.5, z + end * (d * 0.5 - 0.066), 0.12, h - 0.16, 0.12, steel)
-        b.box(u, h * 0.67, z + end * (d * 0.5 - 0.034), 0.048, h * 0.51, 0.049, hue, 0.81)
+        b.box(u, h * 0.67, z + end * (d * 0.5 - 0.034), 0.048, h * 0.51, 0.049, rim)
       }
       if (tall) {
-        // Glossy kiosk sides, lit sign boxes, exposed grilles and roller shutters.
-        b.face(
-          side > 0 ? 'x' : '-x',
-          x + side * (w * 0.5 - 0.031),
-          1.39,
-          z,
-          d - 0.31,
-          2.15,
-          index % 3 ? Tile.Shutter : Tile.Marble,
-          0xa8bace,
-        )
-        b.face(
-          side > 0 ? 'x' : '-x',
-          x + side * (w * 0.5 - 0.012),
-          1.48,
-          z,
-          Math.min(2.05, d - 0.42),
-          1.55,
-          index % 3 ? Tile.Print + (index % 4) : Tile.Map,
-          pale,
-          0.62,
-        )
-        b.face(side > 0 ? 'x' : '-x', x + side * (w * 0.5 - 0.027), 2.91, z, d - 0.29, 0.46, Tile.Level, pale, 0.73)
-        b.face(
-          side > 0 ? 'z' : '-z',
-          x,
-          1.41,
-          z + side * (d * 0.5 - 0.03),
-          w - 0.31,
-          2.06,
-          index % 2 ? Tile.Glass : Tile.Clothes,
-          pale,
-          0.18,
-        )
-        b.face(
-          side > 0 ? 'z' : '-z',
-          x,
-          2.86,
-          z + side * (d * 0.5 - 0.02),
-          w - 0.35,
-          0.66,
-          Tile.Photo + (index % 12),
-          pale,
-          1.01,
-        )
+        const face = side > 0 ? 'z' : '-z',
+          flank = side > 0 ? 'x' : '-x'
+        const end = z + side * (d * 0.5 - 0.03)
+        const edge = x + side * (w * 0.5 - 0.03)
+        b.face(flank, edge, 1.42, z, d - 0.3, 2.13, kiosk ? Tile.Shutter : Tile.Marble, 0xb8b8ab)
+        b.face(flank, edge, 2.89, z, d - 0.38, 0.47, Tile.Vent)
+        if (!kiosk) {
+          // Information point, fire equipment and refuge wayfinding.
+          b.face(face, x, 1.42, end, w - 0.29, 2.14, Tile.Marble, 0x8b948e)
+          const offset = end + side * 0.019
+          if (index === 1) {
+            b.face(face, x, 2.86, end, w - 0.27, 0.62, Tile.Level, pale, 0.37)
+            b.face(face, x, 1.62, offset, w - 0.47, 1.15, side > 0 ? Tile.Print : Tile.Map, pale, 0.31)
+            b.box(x, 2.29, end, w - 0.28, 0.082, 0.11, steel)
+            b.box(x, 2.238, end, w - 0.51, 0.025, 0.11, tube, 0.68)
+          } else if (index === 6) {
+            b.box(x, 1.24, end - side * 0.025, w - 0.72, 1.86, 0.083, 0x712920)
+            for (let j = -1; j <= 1; j++) {
+              const cx = x + (j * (w - 0.77)) / 3
+              b.box(cx, 1.23, end, (w - 0.85) / 3, 1.74, 0.047, 0x832e21)
+              b.box(cx + 0.39, 1.31, end + side * 0.024, 0.046, 0.27, 0.028, rim)
+              b.face(face, cx, 0.72, end + 0.026 * side, 0.79, 0.34, Tile.Vent)
+            }
+            b.face(face, x, 1.59, end + 0.026 * side, 1.26, 0.68, Tile.Warning, pale, 0.21)
+            b.box(x, 2.32, end, 0.17, 0.104, 0.093, 0xff4321, 0.83)
+            b.face(face, x, 2.89, end, w - 0.45, 0.5, Tile.Vent)
+          } else {
+            b.face(face, x, 2.87, end, w - 0.42, 0.63, side > 0 ? Tile.Shelter : Tile.Back, pale, 0.48)
+            b.face(face, x, 1.46, offset, 2.49, 1.34, Tile.Map, pale, 0.13)
+          }
+          continue
+        }
+        const [shop, display] = kiosk
+        b.face(face, x, 1.41, end, w - 0.31, 2.06, side > 0 ? display : Tile.Shutter, pale, 0.075)
+        b.face(face, x, 2.86, end, w - 0.35, 0.66, shop, pale, 0.33)
         b.box(x, 2.45, v, w - 0.07, 0.07, 0.13, rim)
-        b.box(x, 2.4, v, w - 0.16, 0.025, 0.141, hue, 0.77)
+        b.box(x, 2.4, v, w - 0.16, 0.025, 0.141, hue, side > 0 ? 0.35 : 0)
         for (let k = 0; k < 3; k++) {
           b.box(x + (k - 1) * w * 0.238, 1.42, v, 0.043, 1.94, 0.126, steel)
         }
@@ -250,16 +265,16 @@ function furniture(b: Surfaces, cover: number[][], random: () => number) {
           z + side * (d * 0.5 - 0.022),
           w - 0.26,
           h * 0.43,
-          index % 3 === 1 ? Tile.Clothes : Tile.Books,
+          index === 5 ? Tile.Clothes : index === 0 ? Tile.Books : Tile.Vent,
           pale,
           0.16,
         )
         for (let j = -1; j <= 1; j++) b.box(x + w * 0.234 * j, h * 0.5, v, 0.042, h * 0.54, 0.122, copper)
-        b.box(x, h * 0.759, v, w - 0.14, 0.027, 0.119, hue, 0.82)
+        b.box(x, h * 0.759, v, w - 0.14, 0.027, 0.119, hue)
       }
     }
     if (tall) {
-      b.box(x, 0.28, z, w, 0.048, d, hue, 0.31)
+      b.box(x, 0.28, z, w, 0.048, d, rim)
       for (const s of [-1, 1]) {
         for (const t of [-1, 1]) {
           b.box(x + s * (w * 0.5 - 0.089), 2.87, z + t * (d * 0.5 - 0.028), 0.113, 0.81, 0.048, steel)
@@ -269,7 +284,7 @@ function furniture(b: Surfaces, cover: number[][], random: () => number) {
         }
       }
       b.box(x, 3.26, z, w, 0.153, d, ink)
-      b.box(x, 3.37, z, w, 0.046, d, hue, 0.94)
+      b.box(x, 3.37, z, w, 0.046, d, steel)
       b.box(x, 3.49, z, w, 0.206, d, dark)
     } else {
       b.box(x, h - 0.119, z, w, 0.142, d, 0x543f47)
@@ -282,7 +297,16 @@ function furniture(b: Surfaces, cover: number[][], random: () => number) {
       }
       b.box(x, h - 0.036, z, w, 0.071, d, 0xae9392)
       b.face('y', x, h + 0.001, z, w - 0.08, d - 0.09, Tile.Cloth, 0xc5b8b6)
-      for (let k = 0; k < 5; k++)
+      if (index === 11) {
+        const px = x - 0.84
+        // A clipboard and unrolled bandages by the shutter.
+        b.box(px, h + 0.019, z, 0.51, 0.034, 0.39, 0x704c30)
+        b.face('y', px, h + 0.037, z, 0.46, 0.32, Tile.Map)
+        b.box(px, h + 0.04, z - 0.16, 0.155, 0.012, 0.042, steel)
+        for (let i = 0; i < 4; i++)
+          b.pipe([x + 0.46, h + 0.067, z - 0.2 + i * 0.15], [x + 0.87, h + 0.067, z - 0.2 + i * 0.15], 0.067, 0xe3d4bb)
+      }
+      for (let k = 0; k < index % 5; k++)
         b.face(
           'y',
           x + w * (random() - 0.5) * 0.62,
@@ -290,7 +314,7 @@ function furniture(b: Surfaces, cover: number[][], random: () => number) {
           z + d * (random() - 0.5) * 0.51,
           0.267,
           0.18,
-          k % 2 ? Tile.Print + (index % 4) : Tile.Map,
+          k % 2 ? Tile.Print : Tile.Map,
           pale,
           0.17,
         )
@@ -337,8 +361,8 @@ function fusePanel(b: Surfaces, x: number, z: number, index: number) {
     fuse.box(x, 1, v + side * 0.155, 0.29, 0.034, 0.036, 0xffffe2, 1.15)
     fuse.box(x, 1.183, v + side * 0.066, 0.451, 0.026, 0.037, dark)
     fuse.box(x, 1.746, v, 0.93, 0.035, 0.1, 0xffb234, 1.72)
-    for (let k = 0; k < 5; k++) lamp.box(x + (k - 2) * 0.123, 1.03, v, 0.069, 0.127, 0.057, jewel, 1.88)
-    lamp.box(x, 1.746, v, 0.93, 0.035, 0.098, jewel, 1.72)
+    for (let k = 0; k < 5; k++) lamp.box(x + (k - 2) * 0.123, 1.03, v, 0.069, 0.127, 0.057, online, 1.88)
+    lamp.box(x, 1.746, v, 0.93, 0.035, 0.098, online, 1.72)
   }
   return { fuse, lamp }
 }
@@ -356,22 +380,23 @@ function exit(b: Surfaces) {
       [42.978, 1.65],
     ]) {
       b.face(v > 0 ? '-z' : 'z', side * 5.54, y, v, 6.8, 3.21, Tile.Shutter)
-      b.face(
-        v > 0 ? '-z' : 'z',
-        side * 5.72,
-        y,
-        v - Math.sign(v) * 0.025,
-        2.47,
-        1.34,
-        Tile.Print + (side === 1 ? 2 : 1),
-        pale,
-        0.42,
-      )
+      if (v < 0)
+        b.face(
+          'z',
+          side * 4.87,
+          y,
+          v + 0.029,
+          side > 0 ? 1.42 : 2.2,
+          side > 0 ? 0.8 : 1.18,
+          side > 0 ? Tile.Note : Tile.Print,
+          pale,
+          0.24,
+        )
     }
     b.box(side * 2.03, 1.52, -42.977, 0.187, 3.05, 0.25, rim)
-    b.box(side * 1.93, 1.53, -42.823, 0.062, 3.06, 0.078, jewel, 0.81)
+    b.box(side * 1.93, 1.53, -42.823, 0.062, 3.06, 0.078, tube, 0.46)
     b.box(side * 2.12, 2.93, -46, 0.3, 5.86, 6.1, steel)
-    b.box(side * 1.89, 2.88, -46, 0.046, 1.16, 6, jewel, 0.97)
+    b.box(side * 1.89, 2.88, -46, 0.046, 1.16, 6, tube, 0.54)
     b.pipe([side * 1.7, 0.93, -43], [side * 1.7, 3.67, -48.25], 0.05, gold)
     gate.box(side * 0.963, 1.45, 0, 0.177, 2.9, 0.087, steel)
     gate.box(side * 0.982, 1.1, 0.09, 0.049, 0.82, 0.081, copper)
@@ -385,7 +410,7 @@ function exit(b: Surfaces) {
   gate.box(0, 1.474, 0.067, 1.48, 0.029, 0.032, amber, 0.41)
   b.box(0, 4.14, -43.19, 18, 0.24, 0.46, dark)
   b.box(0, 3.47, -43, 4.42, 1.12, 0.31, dark)
-  b.face('z', 0, 3.306, -42.836, 3.55, 0.71, Tile.Exit, pale, 1.27)
+  b.face('z', 0, 3.306, -42.836, 3.55, 0.71, Tile.Exit, pale, 0.7)
   b.box(0, 4, -48.92, 4.22, 7.98, 0.178, 0xffe3b8, 1.61)
   for (let i = 0; i < 16; i++) {
     b.box(0, i * 0.18, -43.16 - 0.35 * i, 4, 0.279, 0.351, 0x857d7b)
@@ -395,7 +420,7 @@ function exit(b: Surfaces) {
 }
 
 function debris(b: Surfaces, random: () => number) {
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < 26; i++) {
     const x = random() * 15.4 - 7.7,
       z = random() * 83 - 41.5
     for (let k = 0; k < 11; k++) {
@@ -416,7 +441,7 @@ function debris(b: Surfaces, random: () => number) {
         point(1, -0.64),
         point(-1, -0.64, random() * 0.036),
         k % 2 ? 0xc6d3d1 : 0x8b8587,
-        k < 5 ? Tile.Metal : Tile.Print + (i % 4),
+        k < 7 ? Tile.Metal : i % 2 ? Tile.Print : Tile.Map,
         0.111,
       )
     }
@@ -451,10 +476,10 @@ export function createMall(scene: T.Scene, cover: number[][]) {
   const group = new T.Group()
   group.add(floor, arch.mesh(surface), left, right)
   for (const p of panels) group.add(p.fuse, p.lamp)
-  const ceilingLight = new T.HemisphereLight(0xc6e5fe, 0x493455, 1.3)
-  const rimLight = new T.DirectionalLight(0xa0fae8, 1.71)
+  const ceilingLight = new T.HemisphereLight(0xc1d4dd, 0x554e46, 1.13)
+  const rimLight = new T.DirectionalLight(0xc4dadb, 1.38)
   rimLight.position.set(-6, 8, 3)
-  const fill = new T.DirectionalLight(0xc983ff, 1.17)
+  const fill = new T.DirectionalLight(0xffd0a6, 0.97)
   fill.position.set(8, 3, -4)
   // Dust in the torch beam gives the enclosed concourse parallax even
   // during quiet stretches. The unlit particles fade completely away.
@@ -509,7 +534,7 @@ export function createMall(scene: T.Scene, cover: number[][]) {
       const bank = uniforms.bank.value
       bank.x = m.power >= 1 ? Math.min(1, bank.x + dt * 1.4) : 0
       bank.y = m.power >= 2 ? Math.min(1, bank.y + dt * 1.4) : 0
-      ceilingLight.intensity = 1.3 + (bank.x + bank.y) * 0.26
+      ceilingLight.intensity = 1.13 + (bank.x + bank.y) * 0.24
       door = m.power === 2 && m.eta <= 1.3 ? Math.min(1, door + dt * 0.88) : 0
       uniforms.door.value = T.MathUtils.smoothstep(door, 0, 1)
       const offset = 0.996 + T.MathUtils.smoothstep(door, 0, 1) * 2.03

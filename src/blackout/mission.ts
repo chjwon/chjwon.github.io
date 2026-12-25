@@ -23,6 +23,28 @@ export const reloadTime = 1.74
 export const pistolMagazine = 12
 export const pistolReload = 1.19
 
+// The renderer and the simulation share the front face of each target.
+export const rangeTargets = [
+  { x: -2.6, y: 1.64, z: -5, radius: 0.58 },
+  { x: 0, y: 1.64, z: -10, radius: 0.82 },
+  { x: 4.5, y: 2.2, z: -20, radius: 1.2 },
+] as const
+export const bladeTarget = { x: 0, y: 1.64, z: -1.7, radius: 0.36 }
+type RangeImpact = Point & { points: number; time: number }
+
+function rangeShot(p: Point, d: Point, limit: number) {
+  if (d.z >= 0) return
+  // The targets are ordered from the firing line to the backstop.
+  for (const target of rangeTargets) {
+    const t = (target.z - p.z) / d.z
+    if (t >= limit) break
+    const at = point(p.x + t * d.x, p.y + t * d.y, target.z)
+    // A shot on a boundary earns the inner ring despite projection roundoff.
+    const r = Math.hypot(at.x - target.x, at.y - target.y) / target.radius - 1e-10
+    if (r <= 1) return { at, points: r <= 0.2 ? 10 : r <= 0.6 ? 5 : 1 }
+  }
+}
+
 // Validate each choice independently so older saved builds can retain their
 // compatible parts. Never import computed stats or ammunition from storage.
 export function parseLoadout(raw: unknown): Loadout {
@@ -83,7 +105,25 @@ export const exit = point(8.75, 1.2, -33)
 export const radio = point(-7.55, 1, -35)
 export const supplies = [point(6, 0.6, 23), point(-7, 0.6, -6), point(1, 0.6, -28)]
 export const arrivalTime = 54
+export const turnout = point(-7.1, 1.1, -24)
+export const logbook = point(3.4, 1.2, -36.8)
+export const shelter = point(-8.45, 1.18, -20)
+// The group walks single file through the central aisle, then takes the
+// service passage around the shuttered shop in front of exit 4.
+export const evacuationRoute = [
+  point(-8.2, 1.3, -20),
+  point(-4.1, 1.3, -21.5),
+  point(-0.1, 1.3, -23),
+  point(-0.1, 1.3, -27),
+  point(-1.1, 1.3, -30),
+  point(-0.7, 1.3, -33),
+  point(1.2, 1.3, -36),
+  point(1.2, 1.3, -39.8),
+]
 export const maxRange = 84
+// The stalled lift cuts the central sightline. The short western lane
+// leads past the first-aid case, the exposed trackside lane leads to B.
+export const stationLift = [-1.75, -7.4, 3.5, 5, 4.5]
 export const crates = [
   [-2.7, 26, 2.9, 1.28, 1.2],
   [3.4, 19, 2.6, 1.65, 1.3],
@@ -91,7 +131,7 @@ export const crates = [
   [6.8, 6, 1.7, 1.52, 1.2],
   [1.4, 2.4, 2.4, 1.25, 1.2],
   [-6.6, -1, 2, 1.78, 1.35],
-  [-1.6, -8, 2.5, 1.34, 1.2],
+  stationLift,
   [4.3, -10, 2.3, 1.67, 1.28],
   [1.8, -19, 2.6, 1.28, 1.2],
   [-4.1, -20, 2, 1.33, 1.3],
@@ -204,10 +244,18 @@ const obstacles = [
   ...crates.map(([x, z, w, h, d]) => box(x, z, w, h, d)),
   ...relays.map((p) => box(p.x, p.z, 1.14, 1.85, 0.82)),
   box(radio.x, radio.z, 1, 1.1, 0.7),
+  box(turnout.x, turnout.z, 1.1, 1.27, 0.82),
 ]
 const bounds = [box(-9.4, 0, 1, 12, 90), box(0, -43.5, 20, 8, 1), box(0, 43.5, 20, 8, 1)]
 const solids = [...obstacles, ...bounds]
 const trainBox = box(11.1, 0, 3.25, 3.9, 96)
+const rangeWalls = [
+  box(-10.5, -10, 1, 5, 26),
+  box(10.5, -10, 1, 5, 26),
+  box(0, 3.5, 20, 5, 1),
+  box(0, -23.5, 20, 5, 1),
+  { ...box(0, -10, 20, 6, 26), y1: 5 },
+]
 
 // Slab intersections return distance along a unit ray. The small denominator
 // keeps exact axis-aligned shots on the face of a box well defined.
@@ -241,8 +289,10 @@ export function raycast(o: Point, d: Point, train: number, limit = maxRange, blo
 function faceNormal(p: Point, blocks: Box[], area: District) {
   if (p.y < 0.001 && Math.abs(p.x) < area.halfWidth && Math.abs(p.z) < area.halfLength) return point(0, 1, 0)
   for (const b of blocks) {
+    if (p.y < b.y1 - 0.001) continue
     if (p.x < b.x1 - 0.001 || p.x > b.x2 + 0.001 || p.z < b.z1 - 0.001 || p.z > b.z2 + 0.001 || p.y > b.y2 + 0.001)
       continue
+    if (b.y1 > 0 && Math.abs(p.y - b.y1) < 0.001) return point(0, -1, 0)
     if (Math.abs(p.y - b.y2) < 0.001) return point(0, 1, 0)
     if (Math.abs(p.x - b.x1) < 0.001) return point(-1, 0, 0)
     if (Math.abs(p.x - b.x2) < 0.001) return point(1, 0, 0)
@@ -278,6 +328,7 @@ function slide(p: Point, dx: number, dz: number, radius: number, feet: number, b
 }
 export type Enemy = Point & {
   kind: 'heavy' | 'scout'
+  role?: 'interceptor' | 'sniper'
   stun: number
   sensorCooldown: number
   attacksBus: boolean
@@ -362,13 +413,17 @@ export const challenge = {
 }
 export class Mission {
   readonly area: District
+  readonly range?: { impacts: RangeImpact[] }
   private playerCover: Box[] = obstacles
-  private airCover: Box[] = columns
+  private airCover: Box[] = obstacles.filter((b) => b.y2 > 1.95)
   private walls: Box[] = solids
   private readonly busBox = box(0, 36, 2.6, 3.05, 7)
   busHP = 100
   repairs = 3
   bossPhase = 0
+  barrage: 'strike' | 'cross' | 'line' = 'strike'
+  readonly flankingBlasts: Point[] = []
+  private volleys = 0
   flashlight = true
   boss: Enemy | null = null
   wreck: { body: Enemy; age: number } | null = null
@@ -444,6 +499,30 @@ export class Mission {
   score = 0
   power = 0
   recovered = false
+  routed = false
+  logRead = false
+  rescued = false
+  evacPosition = { ...evacuationRoute[0] }
+  evacStep = 0
+  evacDistance = 0
+  get evacMoving() {
+    return (
+      this.rescued &&
+      !this.evacArrived &&
+      this.flashlight &&
+      distance(this.player, this.evacPosition) < 9 &&
+      !this.holdForDrones
+    )
+  }
+  get evacArrived() {
+    return this.evacStep === evacuationRoute.length - 1
+  }
+  get holdForDrones() {
+    return this.enemies.length > 0 && (this.evacStep === 2 || this.evacStep === 5 || this.evacArrived)
+  }
+  get ambush() {
+    return this.wave
+  }
   train = 0
   eta = arrivalTime
   enemies: Enemy[] = []
@@ -466,12 +545,31 @@ export class Mission {
     readonly difficulty: Difficulty = 'standard',
     readonly chapter: Chapter = 1,
     readonly loadout: Loadout = defaultLoadout(),
+    rangeWeapon?: Weapon,
   ) {
     this.loadout = parseLoadout(loadout)
     this.tuning = { rifle: gunStats('rifle', this.loadout.rifle), pistol: gunStats('pistol', this.loadout.pistol) }
     this.rounds = { rifle: this.tuning.rifle.capacity, pistol: this.tuning.pistol.capacity }
     this.spares = { rifle: 180 - this.rounds.rifle, pistol: 60 - this.rounds.pistol }
     this.config = challenge[difficulty]
+    if (rangeWeapon) {
+      this.range = { impacts: [] }
+      this.player = point(0, 1.64, 0)
+      this.area = {
+        spawn: { ...this.player },
+        halfWidth: 10,
+        halfLength: 23,
+        cover: [],
+        nodes: [],
+        supplies: [],
+        finish: point(0, 1.64, -23),
+      }
+      this.walls = rangeWalls
+      this.weapon = this.selected = rangeWeapon
+      this.spares.rifle = this.spares.pistol = Infinity
+      this.grenades = this.noticeTime = 0
+      return
+    }
     this.area = districts[chapter]
     this.player = { ...this.area.spawn }
     if (chapter !== 1) {
@@ -494,7 +592,7 @@ export class Mission {
         this.spawn(-1, 26)
         this.spawn(-6, 22)
         this.spawn(5.6, 13)
-        this.eta = 18
+        this.eta = 3.5
       } else if (chapter === 3) {
         this.say('street', 6)
         this.nextWave = 1
@@ -502,7 +600,7 @@ export class Mission {
         this.say('bridge', 6)
         this.spawn(-6, 22)
         this.spawn(6, 23)
-        const hp = Math.round(3200 * this.config.health)
+        const hp = Math.round((difficulty === 'recruit' ? 3400 : 5600) * this.config.health)
         this.boss = {
           x: 0,
           y: 4,
@@ -543,12 +641,21 @@ export class Mission {
     this.events.push({ type: 'sound', name, at })
   }
   private spawn(x: number, z: number, heavy = false, track = false) {
-    const hp = Math.ceil((heavy ? 295 : 112) * this.config.health)
+    const id = ++this.serial
+    // Teach the ordinary laser first. Snipers can cover the tracks, while
+    // interceptors on the boulevard always chase the escort, not the bus.
+    let role: Enemy['role']
+    if (!heavy && (this.chapter !== 1 || id > 3)) {
+      if (track || id % 4 === 0) role = 'sniper'
+      else if (id % 4 === (this.chapter >= 3 ? 1 : 2)) role = 'interceptor'
+    }
+    const hp = Math.ceil((heavy ? 295 : role === 'interceptor' ? 85 : 112) * this.config.health)
     this.enemies.push({
       x,
       y: 2.25,
       z,
-      id: ++this.serial,
+      id,
+      role,
       stun: 0,
       sensorCooldown: 0,
       attacksBus: false,
@@ -569,12 +676,32 @@ export class Mission {
     return this.wave === 2 && this.enemies.length === 0 && this.power < 2
   }
   get destination() {
+    if (this.chapter === 1 && this.power === 2 && !this.routed) return turnout
+    if (this.chapter === 2 && this.power === 2) {
+      if (!this.rescued) return shelter
+      if (!this.evacArrived) return this.evacPosition
+    }
     if (this.chapter === 3) return point(0, 1.3, this.busZ)
+    if (this.rebootPylon >= 0) return this.area.nodes[this.rebootPylon]
     if (this.boss && this.power === 2) return this.boss
     return this.area.nodes[this.power] ?? this.area.finish
   }
   get canBoard() {
-    return this.chapter === 1 && this.power === 2 && this.eta <= 0
+    return this.chapter === 1 && this.power === 2 && this.routed && this.eta <= 0
+  }
+  // A and B each have one backup circuit. Overloading a rebooted circuit
+  // permanently breaks its link rather than restarting an endless timer.
+  get rebootPylon() {
+    return this.boss && this.bossPhase > 0 && this.power === 1 ? this.bossPhase - 1 : -1
+  }
+  pylonOnline(index: number) {
+    return this.rebootPylon >= 0 ? index === this.rebootPylon : this.power <= index
+  }
+  get inBlastZone() {
+    const target = this.boss?.target
+    if (!target) return false
+    const inside = (at: Point) => Math.hypot(this.player.x - at.x, this.player.z - at.z) < 3.6
+    return inside(target) || this.flankingBlasts.some(inside)
   }
   get busGap() {
     return Math.hypot(
@@ -586,6 +713,16 @@ export class Mission {
     return Math.abs(this.player.x) < 1.68 && this.player.z < this.busZ && this.player.z > this.busZ - 4.15
   }
   get nearby() {
+    if (this.range) return null
+    if (this.chapter === 2 && this.power === 2) {
+      if (!this.rescued && distance(this.player, shelter) <= 2.7) return 'shelter'
+      if (distance(this.player, this.area.finish) <= 2.55) return this.evacArrived && !this.eta ? 'stairs' : 'wait'
+      return null
+    }
+    if (this.chapter === 1 && this.power === 2) {
+      if (!this.routed && distance(this.player, turnout) <= 2.45) return 'turnout'
+      if (!this.logRead && distance(this.player, logbook) <= 2.45) return 'logbook'
+    }
     if (this.chapter === 3) {
       if (this.busGap > 2.5) return null
       if (this.busZ <= -44) return 'evacuate'
@@ -594,7 +731,6 @@ export class Mission {
     if (this.chapter !== 1) {
       if (distance(this.player, this.destination) > 2.55) return null
       if (this.power < 2) return this.chapter === 2 ? 'fuse' : 'pylon'
-      if (this.chapter === 2) return this.eta > 0 ? 'wait' : 'stairs'
       return !this.boss ? 'evacuate' : null
     }
     if (!this.recovered && distance(this.player, radio) < 2.15) return 'radio'
@@ -607,6 +743,30 @@ export class Mission {
   }
   private interact() {
     switch (this.nearby) {
+      case 'turnout':
+        this.routed = true
+        this.score += 500
+        this.sound('rack')
+        this.hp = Math.min(100, this.hp + 30)
+        break
+      case 'logbook':
+        this.logRead = true
+        this.score += 400
+        this.hp = 100
+        this.grenades = Math.max(4, this.grenades)
+        this.restock(7)
+        this.sound('supply')
+        break
+      case 'shelter':
+        this.rescued = true
+        this.score += 600
+        this.hp = 100
+        this.flashlight = true
+        this.restock(6)
+        this.sound('radio')
+        this.spawn(-2, -30)
+        this.spawn(6, -32)
+        break
       case 'fuse':
       case 'pylon':
         this.power++
@@ -627,8 +787,17 @@ export class Mission {
           }
         } else {
           this.say(this.power === 1 ? 'pylon' : 'unshielded', 5)
-          this.spawn(-6, -13, this.power === 2)
-          this.spawn(5, -21)
+          if (!this.bossPhase) {
+            this.spawn(-6, -13, this.power === 2)
+            this.spawn(5, -21)
+          } else {
+            // Clear the current lock on overload, then retaliate before
+            // a full magazine of eye shots can skip the next volley.
+            const node = this.area.nodes[this.bossPhase - 1]
+            this.events.push({ type: 'burst', at: node, size: 1.1 })
+            this.sound('blast', node)
+            this.cancelBarrage(this.difficulty === 'recruit' ? 2.4 : 0.4)
+          }
         }
         break
       case 'repair':
@@ -692,15 +861,16 @@ export class Mission {
       if (this.clear && this.noticeTime <= 0 && this.notice !== 'clear') this.say('clear', 4)
     } else {
       const before = this.eta
-      this.eta = Math.max(0, this.eta - dt)
-      if (this.time >= this.nextWave && this.wave < 4) {
+      // The train can approach the signal, but cannot enter an unset turnout.
+      this.eta = Math.max(this.routed ? 0 : 12, this.eta - dt)
+      if (this.eta > 3 && this.time >= this.nextWave && this.enemies.length < 5 && this.wave < 6) {
         const rear = this.wave === 1 || this.wave === 3
         const z = rear ? clamp(this.player.z + 16, -18, 40) : -40
         this.spawn(-6.7, z, this.wave >= 2)
         this.spawn(1, z + 1)
         this.spawn(6.6, z, this.wave === 3)
         this.wave++
-        this.nextWave = this.time + 13
+        this.nextWave = this.time + (this.difficulty === 'recruit' ? 12 : 9.5)
       }
       if (this.eta < 11) {
         if (this.eta + dt >= 11) {
@@ -715,18 +885,31 @@ export class Mission {
     this.lastTrain = this.train
   }
   private mall(dt: number) {
-    if (this.power === 2 && this.eta > 0) {
-      this.eta = Math.max(0, this.eta - dt)
-      if (this.eta < 11 && this.wave === 0) {
-        this.spawn(-5, -37, true)
-        this.spawn(4, -38)
-        this.spawn(7, -18)
-        this.wave = 1
+    if (!this.rescued || !this.eta) return
+    if (this.evacMoving) {
+      const p = this.evacPosition
+      const next = evacuationRoute[this.evacStep + 1]
+      const gap = distance(p, next)
+      const travel = Math.min(gap, dt * 1.28)
+      this.evacDistance += travel
+      p.x += ((next.x - p.x) * travel) / gap
+      p.z += ((next.z - p.z) * travel) / gap
+      if (travel >= gap) {
+        this.evacStep++
+        if (this.evacStep === 2 || this.evacStep === 5 || this.evacArrived) {
+          const last = this.evacArrived
+          this.spawn(last ? -6 : 6, last ? -32 : -39, this.evacStep === 5)
+          this.spawn(last ? 5 : -6, last ? -28 : -33, last)
+          if (!last) this.spawn(6, -16)
+          this.sound('alarm')
+        }
       }
-      if (!this.eta) {
-        this.sound('power')
-        this.say('cross')
-      }
+    }
+    if (!this.evacArrived || this.enemies.length) return
+    this.eta = Math.max(0, this.eta - dt)
+    if (!this.eta) {
+      this.sound('power')
+      this.say('cross')
     }
   }
   private escort(dt: number) {
@@ -750,6 +933,22 @@ export class Mission {
       this.say('evac')
       this.sound('power')
     }
+  }
+  private cancelBarrage(cooldown: number) {
+    if (!this.boss) return
+    this.flankingBlasts.length = 0
+    this.boss.target = null
+    this.boss.charge = 0
+    this.boss.cooldown = cooldown
+  }
+  private rebootShield() {
+    this.bossPhase++
+    this.power = 1
+    this.cancelBarrage(1.4)
+    this.sound('alarm')
+    this.say('bridge', 4)
+    this.spawn(-7, this.bossPhase === 1 ? 5 : -1)
+    if (this.difficulty !== 'recruit') this.spawn(6, this.bossPhase === 1 ? 9 : -17, this.bossPhase === 2)
   }
   private bridge(dt: number) {
     const b = this.boss
@@ -780,35 +979,44 @@ export class Mission {
     b.yaw = Math.atan2(p.x - b.x, p.z - b.z)
     b.damage = Math.max(0, b.damage - dt * 6)
     b.flash = Math.max(0, b.flash - dt * 9)
-    if (b.hp / b.maxHp < 0.5 && !this.bossPhase) {
-      this.bossPhase = 1
-      this.spawn(-7, -25)
-      this.spawn(6, -31)
-      this.sound('alarm')
+    const phase = this.bossPhase
+    if (this.rebootPylon >= 0) {
+      const cap = Math.ceil(b.maxHp * ((3 - phase) / 3 + 0.06))
+      b.hp = Math.min(cap, b.hp + b.maxHp * 0.008 * dt)
     }
     if (!b.target) {
-      b.x = ease(b.x, 5 * Math.sin(this.time * 0.67), 3, dt)
-      b.y = 4.5 + 0.7 * Math.cos(this.time * 1.83)
-      b.z = -27 + Math.sin(0.4 * this.time) * 3
+      // A wounded carrier closes the gap between volleys, breaking out of
+      // its original orbit. Keep it clear of the arch and the service gantry.
+      const t = this.time * (1 + phase * 0.31)
+      b.x = ease(b.x, 5 * Math.sin(t * 0.67), 2.4, dt)
+      b.y = ease(b.y, 4.8 + (0.7 + phase * 0.42) * Math.cos(t * 1.83), 3.5, dt)
+      b.z = ease(b.z, -27 + phase * 3.2 + Math.sin(0.4 * t) * (3 + phase), 1.8, dt)
       b.cooldown -= dt
       if (b.cooldown <= 0) {
         b.target = point(p.x, 0.04, p.z)
         b.charge = 0.001
+        const salvo = this.volleys++
+        this.barrage = !phase || (phase === 1 && salvo % 3 === 0) ? 'strike' : salvo % 2 ? 'cross' : 'line'
+        if (this.barrage !== 'strike') {
+          for (const side of [-6.1, 6.1]) {
+            const x = p.x + (this.barrage === 'cross' ? side : 0)
+            const z = p.z + (this.barrage === 'line' ? side : 0)
+            if (Math.abs(x) < 10 && Math.abs(z) < 50) this.flankingBlasts.push(point(x, 0.04, z))
+          }
+        }
         this.sound('warn')
       }
     } else {
-      b.charge += dt / ((this.bossPhase ? 1.25 : 1.85) * this.config.delay)
+      b.charge += dt / ((1.85 - phase * 0.24) * this.config.delay)
       if (b.charge >= 1) {
-        const at = b.target
-        this.events.push({ type: 'tracer', from: { ...b }, to: at, hostile: true }, { type: 'burst', at, size: 2.4 })
-        this.sound('blast', at)
-        if (Math.hypot(p.x - at.x, p.z - at.z) < 3.6) {
-          this.damagePlayer(32, b)
+        for (const at of [b.target, ...this.flankingBlasts]) {
+          this.events.push({ type: 'tracer', from: { ...b }, to: at, hostile: true }, { type: 'burst', at, size: 2.4 })
         }
-        b.target = null
-        b.charge = 0
+        this.sound('blast', b.target)
+        // Overlapping warning circles are a single volley, never a one-shot.
+        if (this.inBlastZone) this.damagePlayer(33 + phase * 4, b)
         b.flash = 1
-        b.cooldown = (this.bossPhase ? 1.5 : 2.7) * this.config.delay
+        this.cancelBarrage((2.15 - phase * 0.52) * this.config.delay)
       }
     }
   }
@@ -854,6 +1062,13 @@ export class Mission {
       return
     }
     enemy.hp -= amount
+    if (enemy === this.boss && this.bossPhase < 2) {
+      const threshold = Math.ceil(enemy.maxHp * ((2 - this.bossPhase) / 3))
+      if (enemy.hp <= threshold && enemy.hp + amount > threshold) {
+        enemy.hp = threshold
+        this.rebootShield()
+      }
+    }
     enemy.damage = 1
     this.hit = 1
     this.critical = critical
@@ -865,6 +1080,7 @@ export class Mission {
       this.sound('kill', enemy)
       this.events.push({ type: 'burst', at: enemy, size: 1.3 })
       if (enemy === this.boss) {
+        this.cancelBarrage(0)
         this.wreck = { body: { ...enemy, target: null }, age: 0 }
         this.boss = null
         for (const drone of this.enemies) this.events.push({ type: 'burst', at: drone, size: 1.3 })
@@ -890,6 +1106,21 @@ export class Mission {
   private trace(o: Point, d: Point, limit = maxRange) {
     return raycast(o, d, this.train, limit, this.walls)
   }
+  private rangeHit(at: Point, points: number) {
+    if (!this.range) return
+    const { impacts } = this.range
+    impacts.push({ ...at, points, time: this.time })
+    if (impacts.length > 96) impacts.shift()
+    this.hit = this.pointsTime = 1
+    this.critical = points === 10
+    this.points = points
+    // The practice pad provides knife feedback without changing gun accuracy.
+    if (points) {
+      this.hits++
+      this.score += points
+      this.sound(this.critical ? 'critical' : 'impact', at)
+    }
+  }
   private shoot() {
     const sidearm = this.weapon === 'pistol'
     const stats = this.stats
@@ -912,8 +1143,10 @@ export class Mission {
         t = hit
       }
     }
-    const at = offset(p, d, t)
+    const target = this.range && rangeShot(p, d, t)
+    const at = target?.at ?? offset(p, d, t)
     this.sound(sidearm ? 'pistol' : 'rifle')
+    if (target) this.rangeHit(at, target.points)
     if (victim) {
       this.hits++
       const optic = offset(victim, point(Math.sin(victim.yaw), 0, Math.cos(victim.yaw)), victim.radius * 0.71)
@@ -921,7 +1154,7 @@ export class Mission {
       this.hurt(victim, sidearm ? (critical ? 145 : 63) : critical ? 95 : 38, critical)
     }
     if (!victim && t < maxRange) {
-      const normal = faceNormal(at, this.walls, this.area)
+      const normal = target ? point(0, 0, 1) : faceNormal(at, this.walls, this.area)
       if (normal) this.events.push({ type: 'mark', at, normal })
     }
     if (t < maxRange) this.events.push({ type: 'burst', at, size: victim ? 0.42 : 0.22 })
@@ -947,25 +1180,26 @@ export class Mission {
       d = bearing(this.yaw, this.pitch)
     const stab = this.strike === 2,
       reach = stab ? 2.55 : 2.05
-    let closest = Infinity
-    let target: Enemy | undefined
-    for (const e of this.targets) {
+    const contacts: { target: Enemy | typeof bladeTarget; rank: number }[] = []
+    for (const e of this.range ? [bladeTarget] : this.targets) {
       const r = distance(p, e)
       if (r - e.radius > reach || !this.canSee(p, e)) continue
       const dot = (e.x - p.x) * d.x + (e.y - p.y) * d.y + (e.z - p.z) * d.z
       if (dot <= 0 || dot < (r - e.radius * 0.22) * (stab ? 0.94 : 0.72)) continue
-      const rank = r - e.radius + 2 * (r - dot)
-      if (rank < closest) {
-        closest = rank
-        target = e
-      }
+      contacts.push({ target: e, rank: r - e.radius + 2 * (r - dot) })
     }
-    if (target) {
-      const at = offset(target, d, -target.radius)
-      this.events.push({ type: 'burst', at, size: 0.42 })
-      this.sound('cut', at)
-      this.hurt(target, stab ? 330 : 155, false)
-      this.kick = 0.54
+    if (contacts.length) {
+      // Resolve the arc before removing any drones from the live enemy list.
+      contacts.sort((a, b) => a.rank - b.rank)
+      for (const { target } of contacts.slice(0, stab ? 1 : 2)) {
+        if (this.chapter === 4 && !this.boss) break
+        const at = 'kind' in target ? offset(target, d, -target.radius) : point(target.x, target.y, target.z)
+        this.events.push({ type: 'burst', at, size: stab ? 0.59 : 0.34 })
+        if ('kind' in target) this.hurt(target, stab ? 360 : 145, false)
+        else this.rangeHit(at, 0)
+      }
+      this.sound('cut', contacts[0].target)
+      this.kick = stab ? 0.72 : 0.45
     } else {
       const hit = this.trace(p, d, reach)
       if (hit < reach) {
@@ -984,6 +1218,7 @@ export class Mission {
       this.buffered = 0
       if (!this.ready) {
         this.weapon = this.selected
+        if (this.range) this.hit = this.pointsTime = 0
         this.kick = this.shotTimer = this.flash = this.aim = 0
         this.sound(this.weapon === 'knife' ? 'draw' : 'rack')
       }
@@ -1087,9 +1322,11 @@ export class Mission {
     for (const e of this.enemies) {
       const p = this.player,
         dist = distance(e, p),
-        heavy = e.kind === 'heavy'
+        heavy = e.kind === 'heavy',
+        interceptor = e.role === 'interceptor',
+        sniper = e.role === 'sniper'
       const yaw = Math.atan2(p.x - e.x, p.z - e.z)
-      e.yaw = yaw
+      e.yaw = e.target ? Math.atan2(e.target.x - e.x, e.target.z - e.z) : yaw
       e.damage = Math.max(0, e.damage - dt * 7)
       e.flash = Math.max(0, e.flash - dt * 12)
       const t = this.time + e.id * 4
@@ -1114,9 +1351,13 @@ export class Mission {
         if (e.track) {
           e.z = clamp(e.z + clamp(p.z - e.z + Math.sin(t) * 10, -3.4, 3.4) * dt, -41, 41)
         } else {
-          const speed = heavy ? 2.5 : 3.9
-          const s = clamp((dist - (heavy ? 9 : 10)) / 5, -0.75, 1) * speed
-          const strafe = Math.sin(t * 1.25) * speed * 0.5
+          // A sniper only holds its perch while it has a sightline. Without
+          // one it advances, instead of backing away behind the same column.
+          const perched = sniper && this.canSee(e, p)
+          const speed = interceptor ? 6.1 : heavy ? 2.5 : 3.9
+          const hold = interceptor ? 5 : perched ? 17 : heavy ? 9 : 10
+          const s = clamp((dist - hold) / 5, -0.75, 1) * speed
+          const strafe = interceptor ? Math.sin(t * 3.35) * 4.7 : Math.sin(t * 1.25) * speed * (perched ? 0.12 : 0.5)
           slide(
             e,
             (Math.sin(yaw) * s + Math.cos(yaw) * strafe) * dt,
@@ -1127,7 +1368,12 @@ export class Mission {
             this.area,
           )
         }
-        e.y = ease(e.y, 2.45 + 0.43 * Math.sin(1.7 * t) + (heavy ? 0.27 : 0), 5, dt)
+        const altitude = sniper
+          ? 2.98 + 0.16 * Math.sin(t)
+          : interceptor
+            ? 2.2 + 0.24 * Math.sin(3.35 * t)
+            : 2.45 + 0.43 * Math.sin(1.7 * t) + (heavy ? 0.27 : 0)
+        e.y = ease(e.y, altitude, 5, dt)
         e.cooldown -= dt
         if (this.chapter === 3 && e.id % 2 === 0 && e.cooldown <= 0 && Math.abs(e.z - this.busZ) < 24) {
           const target = point(Math.sign(e.x) * 1.32, 1.6, this.busZ)
@@ -1138,24 +1384,43 @@ export class Mission {
             continue
           }
         }
-        if (e.cooldown <= 0 && dist < (this.chapter === 2 && !this.flashlight ? 8 : 26) && this.canSee(e, p)) {
+        const range = interceptor ? 6.75 : this.chapter === 2 && !this.flashlight ? 8 : sniper ? 38 : 26
+        if (e.cooldown <= 0 && dist < range && this.canSee(e, p)) {
           e.attacksBus = false
           e.target = { ...p }
           e.charge = 0.001
-          if (dist < 14) this.sound('warn', e)
+          if (dist < 14 || sniper) this.sound('warn', e)
         }
       } else {
-        e.charge += dt / ((heavy ? 1.2 : 0.85) * this.config.delay)
+        const windup = sniper ? 1.65 : interceptor ? 1.13 : heavy ? 1.2 : 0.85
+        e.charge += dt / (windup * this.config.delay)
+        const target = e.target
+        if (interceptor && e.charge > 0.48) {
+          // Commit to the old position after the warning. Leaving the lock
+          // or baiting a dive into cover creates a window for a knife strike.
+          const dx = target.x - e.x,
+            dz = target.z - e.z
+          const gap = Math.hypot(dx, dz)
+          if (gap > 1.24) {
+            const step = Math.min(gap - 1.24, (13 * dt) / this.config.delay) / gap
+            slide(e, dx * step, dz * step, e.radius, 0, this.airCover, this.area)
+          }
+          e.y = ease(e.y, 1.91, 7, dt)
+        }
         if (e.charge >= 1) {
-          const target = e.target
           const onBus = e.attacksBus && this.canSee(e, target)
-          const hit = !e.attacksBus && distance(p, target) < (heavy ? 1.25 : 0.86) && this.canSee(e, p)
+          const radius = sniper ? 0.62 : heavy || interceptor ? 1.25 : 0.86
+          const hit =
+            !e.attacksBus &&
+            distance(p, target) < radius &&
+            (!interceptor || distance(p, e) < 2.45) &&
+            this.canSee(e, p)
           const dist = Math.max(distance(e, target), 0.001)
           const dir = point((target.x - e.x) / dist, (target.y - e.y) / dist, (target.z - e.z) / dist)
-          const to = hit ? { ...p } : onBus ? target : offset(e, dir, this.trace(e, dir))
+          const to = hit ? { ...p } : onBus ? target : offset(e, dir, this.trace(e, dir, interceptor ? 2.45 : maxRange))
           this.events.push({ type: 'tracer', from: { ...e }, to, hostile: true })
           this.sound('laser', e)
-          if (hit) this.damagePlayer(heavy ? 21 : 12, e)
+          if (hit) this.damagePlayer(sniper ? 28 : interceptor ? 19 : heavy ? 21 : 12, e)
           else {
             if (onBus) this.busHP = Math.max(0, this.busHP - (heavy ? 6 : 4) * this.config.damage)
             this.events.push({ type: 'burst', at: to, size: 0.35 })
@@ -1163,7 +1428,7 @@ export class Mission {
           e.target = null
           e.charge = 0
           e.flash = 1
-          e.cooldown = (1.65 + Math.random() * 1.1) * this.config.delay
+          e.cooldown = ((sniper ? 3.15 : 1.65) + Math.random() * 1.1) * this.config.delay
         }
       }
     }
@@ -1178,6 +1443,17 @@ export class Mission {
     this.time += dt
     this.noticeTime = Math.max(0, this.noticeTime - dt)
     this.pointsTime = Math.max(0, this.pointsTime - dt)
+    if (i.select) this.selected = i.select
+    const canAim =
+      this.weapon !== 'knife' && this.ready === 1 && this.weapon === this.selected && !this.reload && !this.toss
+    this.aim = ease(this.aim, i.aim && canAim ? 1 : 0, 19 * this.stats.aimSpeed, dt)
+    // The firing line uses the campaign weapon loop without movement or waves.
+    if (this.range) this.weapons(i, dt)
+    else this.campaignTick(i, dt)
+    i.select = null
+    i.press = i.thrust = i.light = i.interact = i.jump = i.grenade = i.reload = false
+  }
+  private campaignTick(i: Controls, dt: number) {
     this.pain = Math.max(0, this.pain - dt * 1.8)
     if (this.time - this.lastDamage > 5 && this.hp < 75) this.hp = Math.min(75, this.hp + dt * 6)
     if (i.crouch && this.sprint > 0.8 && i.forward > 0 && this.time - this.lastSlide > 1.6 && !this.height) {
@@ -1186,17 +1462,10 @@ export class Mission {
       this.sound('toss')
     }
     this.slideTime = i.crouch && i.forward > 0 ? Math.max(0, this.slideTime - dt) : 0
-    if (i.select) this.selected = i.select
     const blade = this.weapon === 'knife'
     // A short tap must lower the weapon out of sprint until its queued shot can fire.
     const sprint =
       !this.slash && !i.thrust && i.sprint && !i.fire && !this.buffered && !i.aim && i.forward > 0 && !i.crouch
-    this.aim = ease(
-      this.aim,
-      i.aim && !blade && this.ready === 1 && this.weapon === this.selected && !this.reload && !this.toss ? 1 : 0,
-      19 * this.stats.aimSpeed,
-      dt,
-    )
     this.sprint = ease(this.sprint, sprint ? 1 : 0, 12, dt)
     this.crouch = ease(this.crouch, i.crouch ? 1 : 0, 15, dt)
     const len = Math.hypot(i.forward, i.right),
@@ -1247,7 +1516,5 @@ export class Mission {
         this.sound('lost')
       }
     }
-    i.select = null
-    i.press = i.thrust = i.light = i.interact = i.jump = i.grenade = i.reload = false
   }
 }

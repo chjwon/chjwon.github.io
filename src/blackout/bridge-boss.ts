@@ -248,7 +248,7 @@ export function createCarrier(scene: T.Scene) {
     frame.rotation.z = 0.044 * Math.sin(1.76 * m.time) + 0.035 * foe.damage - 0.52 * fall
     frame.position.z = -foe.flash * 0.146
     // Damaged engines overspeed, and the cooling fins glow between shots.
-    const phase = m.bossPhase ? 1 : 0
+    const phase = m.bossPhase / 2
     const unstable = phase * (0.42 + 0.58 * Math.sin(m.time * 9) ** 2)
     spin = (spin + dt * (19 + phase * 7)) % tau
     for (const { joint, fan, side } of fans) {
@@ -269,6 +269,7 @@ export function createCarrier(scene: T.Scene) {
     field.visible = m.power < 2 && camera.position.distanceTo(rig.position) > 2.81
     field.material.uniforms.t.value = m.time
     field.material.uniforms.impact.value = foe.damage
-    field.material.uniforms.intensity.value = m.power === 0 ? 1.17 : 0.77
+    field.material.uniforms.intensity.value =
+      m.rebootPylon >= 0 ? 0.78 + Math.sin(m.time * 5) * 0.16 : m.power === 0 ? 0.8 : 0.54
   }
 }

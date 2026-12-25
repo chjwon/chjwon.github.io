@@ -78,12 +78,12 @@ export function stationBanks(blocks: number[][]) {
   for (let z = -39; z <= 39; z += 6) {
     for (const x of [-6.8, -2.7, 2.7, 6.8]) {
       const warm = x === 6.8 || (z % 15 === 0 && x < 0)
-      normal.push({ x, y: 4.4, z, width: 4.7, depth: 6.1, color: warm ? 0xffce91 : 0xb6f8ff, intensity: 0.55 })
+      normal.push({ x, y: 4.4, z, width: 4.7, depth: 6.1, color: warm ? 0xffd8a8 : 0xdeeae5, intensity: 0.37 })
     }
   }
   for (let z = -36; z <= 36; z += 12) {
     for (const side of [-1, 1]) {
-      battery.push({ x: side * 3.64, y: 3.62, z, width: 4.9, depth: 5.88, color: 0xff361f, intensity: 0.97 })
+      battery.push({ x: side * 3.64, y: 3.62, z, width: 4.9, depth: 5.88, color: 0xff6033, intensity: 0.46 })
     }
     const store = {
       x: -8.64,
@@ -91,12 +91,12 @@ export function stationBanks(blocks: number[][]) {
       z,
       width: 4.5,
       depth: 7.6,
-      color: z % 36 === 0 ? 0xff8d4a : 0x64ddff,
-      intensity: 0.47,
+      color: z % 36 === 0 ? 0xffb477 : 0xc8d7e8,
+      intensity: 0.27,
     }
     normal.push(store)
-    battery.push({ ...store, intensity: 0.29 })
-    battery.push({ x: 8.32, y: 4.08, z, width: 3.52, depth: 4.64, color: 0xff8a36, intensity: 0.51 })
+    battery.push({ ...store, intensity: 0.15 })
+    battery.push({ x: 8.32, y: 4.08, z, width: 3.52, depth: 4.64, color: 0xff8a36, intensity: 0.25 })
     if (z % 24 === 0) {
       normal.push({ x: -1.4, y: 3.47, z, width: 4.8, depth: 4.7, color: 0xffac34, intensity: 0.29 })
     }
@@ -106,16 +106,16 @@ export function stationBanks(blocks: number[][]) {
 
 export function mallBank(blocks: number[][]) {
   const lights: Emitter[] = []
-  const palette = [0x49ffed, 0xf08cff, 0x75bafe, 0xffa66a]
+  const palette = [0xffd6a0, 0xc1d5cc, 0xc1d7ee, 0xeebc7d]
   for (let k = -7; k <= 6; k++) {
     const z = k * 6 + 3
     for (const s of [-1, 1]) {
-      lights.push({ x: s * 8.68, y: 2.53, z, width: 5.47, depth: 5.11, color: palette[(k + 7) % 4], intensity: 0.6 })
+      lights.push({ x: s * 8.68, y: 2.53, z, width: 5.47, depth: 5.11, color: palette[(k + 7) % 4], intensity: 0.24 })
       if ((k + 7) % 4 !== 2) {
-        lights.push({ x: s * 8.82, y: 0.42, z, width: 2.7, depth: 4.84, color: 0xff9454, intensity: 0.54 })
+        lights.push({ x: s * 8.82, y: 0.42, z, width: 2.7, depth: 4.84, color: 0xffb878, intensity: 0.17 })
       }
       if (z % 9 === 0)
-        lights.push({ x: s * 2.46, y: 3.34, z, width: 3.91, depth: 6.22, color: 0xca6cff, intensity: 0.41 })
+        lights.push({ x: s * 2.46, y: 3.34, z, width: 3.91, depth: 6.22, color: 0xe8f8dc, intensity: 0.37 })
     }
   }
   for (const [i, [x, z, w, h, d]] of blocks.entries()) {
@@ -128,7 +128,7 @@ export function mallBank(blocks: number[][]) {
         width: w + 1.7,
         depth: 3.3,
         color: palette[i % 4],
-        intensity: 0.61,
+        intensity: 0.21,
       })
       lights.push({
         x: x + s * (w * 0.5 + 0.09),
@@ -137,20 +137,17 @@ export function mallBank(blocks: number[][]) {
         width: 2.7,
         depth: d + 1.33,
         color: palette[i % 4],
-        intensity: 0.33,
+        intensity: 0.13,
       })
     }
   }
   for (const [x, z] of [
-    [0, 36],
     [1.21, 24],
-    [-3.28, 12],
     [5.76, 0],
-    [0, -12],
-    [-2.48, -24],
-    [0, -36],
+    [0, -42],
   ]) {
-    lights.push({ x, y: 2.7, z, width: 4.15, depth: 4.15, color: 0xffb845, intensity: 0.37 })
+    lights.push({ x, y: 2.7, z, width: 4.15, depth: 4.15, color: z === 0 ? 0xc5e5d2 : 0xffbe7a, intensity: 0.19 })
   }
+  lights.push({ x: -8.6, y: 3.17, z: -20, width: 4.5, depth: 4.8, color: 0xbfe0d8, intensity: 0.47 })
   return bakeLights(blocks, lights)
 }

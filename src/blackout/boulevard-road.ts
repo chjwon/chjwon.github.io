@@ -66,8 +66,9 @@ function markings(cover: number[][], random: () => number) {
   for (const [x, z, w, h, d] of cover) {
     // Project the upper silhouette away from the nearest street lamp.
     // Full opacity under the chassis falls off into a penumbra.
+    const lampOffset = x < 0 ? -10 : 6
     const u = x - Math.sign(x) * 11.02,
-      v = z - (Math.floor((z + 2) / 16) * 16 + 6)
+      v = z - lampOffset - Math.round((z - lampOffset) / 32) * 32
     const scale = h / (7.93 - h)
     const a = Math.sign(u || 1) * w * 0.5,
       b = Math.sign(v || 1) * d * 0.5
@@ -177,15 +178,14 @@ export function asphalt(cover: number[][], noise: T.Texture, random: () => numbe
             image+=(texture2D(tDiffuse,uv+2.*b).rgb+texture2D(tDiffuse,uv-2.*b).rgb)*.10;
           }else{
             vec2 hit=q-7.*eye.xz/eye.y+ripple*135.;
-            float offset=mod(hit.y,16.)-8.;
-            image=vec3(.05,.12,.18)+vec3(.58,.82,1.)*exp(-abs(abs(hit.x)-11.)-.48*abs(offset));
-            image+=mix(vec3(.024,.118,.21),vec3(.237,.039,.021),step(0.,hit.x))*smoothstep(14.,19.,abs(hit.x));
+            float offset=mod(hit.y+10.+16.*step(hit.x,0.),32.)-16.;
+            image=vec3(.018,.032,.053)+vec3(.89,.73,.58)*exp(-abs(abs(hit.x)-11.)-.48*abs(offset));
           }
           vec3 lamps=texture2D(flux,vec2(.5)+q/vec2(32.,-128.)).rgb;
-          float pole=mod(p.z+2.,16.)-8.;
+          float pole=mod(p.z+10.+16.*step(p.x,0.),32.)-16.;
           vec2 lamp=vec2(track.x-11.02,pole);
           float pool=1./(1.+.051*dot(lamp,lamp));
-          vec3 light=vec3(.028,.041,.065)+vec3(.26,.49,.64)*pool*pool;
+          vec3 light=vec3(.018,.028,.042)+vec3(.51,.423,.334)*pool*pool;
           float heat=(.94+.116*sin(time*10.7+p.z*.67)+.13*sin(time*23.1))*lamps.r;
           float tail=exp(-abs(track.x-1.11)*2.14-abs(track.y-4.1)*.90);
           float depth=-track.y-3.45;
@@ -206,11 +206,11 @@ export function asphalt(cover: number[][], noise: T.Texture, random: () => numbe
           vec3 beam=reflect(-normalize(eye),normalize(vec3(ripple.x*2.,1.,ripple.y*6.)));
           vec3 ray=normalize(vec3((11.02-track.x)*sign(p.x),7.92,-pole));
           float glint=pow(max(0.,dot(ray,beam)),mix(51.,168.,wet));
-          vec3 highlight=vec3(.26,.61,.83)*glint*(.72+.41*wet);
+          vec3 highlight=vec3(.58,.47,.37)*glint*(.72+.41*wet);
           vec3 result=ao*(road+image*weight+highlight+spill*.168+vec3(.31,.009,.003)*tail+vec3(.265,.448,.537)*head);
           result+=vec3(.45,.17,.051)*flash*exp(-dist*.85);
           result*=.64+aggregate.b*.52+gravel.r*.21;
-          result=mix(result,vec3(.021,.05,.093),1.-exp(-.000116*dist*dist));
+          result=mix(result,vec3(.011,.024,.039),1.-exp(-.000116*dist*dist));
           gl_FragColor=vec4(result,1.);
           #include <colorspace_fragment>
         }`,

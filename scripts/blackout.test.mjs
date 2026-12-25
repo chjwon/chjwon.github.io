@@ -20,6 +20,8 @@ const {
   defaultLoadout,
   parseLoadout,
   gunStats,
+  rangeTargets,
+  bladeTarget,
 } = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'))
 
 beforeEach((t) => {
@@ -214,11 +216,20 @@ for (const [difficulty, hz] of [
       const powered = m.time
       assert.equal(countSound(m, 'power'), 2)
       assert.equal(m.canBoard, false)
-      walk(8.25, -34)
+      walk(8.25, -21.8)
+      walk(-7.1, -21.8)
+      assert.equal(m.routed, true)
+      walk(-5.8, -21.8)
+      walk(-5.8, -28)
+      walk(-7.5, -28)
       if (rescue) {
         walk(-7.55, -34, () => m.recovered)
-        walk(8.25, -34)
-      }
+        walk(-7.5, -30)
+      } else walk(-7.5, -30)
+      walk(-3, -30)
+      walk(-3, -33.6)
+      walk(8.25, -33.6)
+      walk(8.25, -34)
       assert.equal(m.nearby, 'wait')
       walk(8.25, -34, () => m.status === 'won')
       assert.ok(m.time - powered >= arrivalTime - 1 / hz)
@@ -351,7 +362,7 @@ function route(m, x, z, done = () => Math.hypot(m.player.x - x, m.player.z - z) 
   )
 }
 for (const level of ['recruit', 'standard', 'veteran']) {
-  test('recover fuses and reach street level on ' + level, (t) => {
+  test('recover fuses and escort the shelter group on ' + level, (t) => {
     const m = new Mission(level, 2)
     for (const [x, z] of [
       [0.9, 26],
@@ -368,12 +379,17 @@ for (const level of ['recruit', 'standard', 'veteran']) {
       [4.7, -12],
       [4.7, -17],
       [2, -20],
+      [-6.5, -20],
+      [-3, -22],
       [0, -23],
-      [-1, -32],
-      [0, -38],
     ])
       route(m, x, z)
     assert.equal(m.power, 2)
+    assert.equal(m.rescued, true)
+    route(m, 0, -23, () => m.evacStep >= 2 && !m.holdForDrones)
+    route(m, -0.6, -29)
+    route(m, -0.6, -33, () => m.evacStep >= 5 && !m.holdForDrones)
+    route(m, 1.2, -37)
     route(m, 0, -41, () => m.status === 'won')
     assert.equal(m.eta, 0)
     t.diagnostic('Mall ' + m.time.toFixed(1) + 's')
@@ -408,6 +424,22 @@ for (const level of ['recruit', 'standard', 'veteran']) {
     ])
       route(m, x, z)
     assert.equal(m.power, 2)
+    route(m, 7, -6, () => m.bossPhase === 1)
+    assert.equal(m.rebootPylon, 0)
+    const path = [
+      [-7, 17],
+      [-3, 16],
+      [-3, 7],
+      [-2, 0],
+      [7, 0],
+      [7, -6],
+    ]
+    for (const [x, z] of path.slice(0, -1).reverse()) route(m, x, z)
+    for (const [x, z] of path.slice(1, 3)) route(m, x, z)
+    route(m, -3, 7, () => m.bossPhase === 2)
+    assert.equal(m.rebootPylon, 1)
+    for (const [x, z] of path.slice(3)) route(m, x, z)
+    assert.equal(m.power, 2)
     for (let k = 0; k < 10 && m.boss; k++) route(m, k % 2 ? 6 : 0, -10)
     assert.equal(m.boss, null)
     for (const [x, z] of [
@@ -427,6 +459,7 @@ for (const level of ['recruit', 'standard', 'veteran']) {
 test('the carrier loses its escort and cannot fire again during its fall', () => {
   const m = new Mission('standard', 4)
   m.power = 2
+  m.bossPhase = 2
   m.boss.hp = 1
   m.boss.target = { ...m.player }
   m.pitch = Math.atan2(m.boss.y - m.player.y, m.player.z - m.boss.z)
@@ -465,7 +498,8 @@ test('the mall shutter cannot be bypassed before the fuses and countdown', () =>
   assert.equal(m.nearby, 'wait')
   m.tick({ ...controls(), interact: true }, dt)
   assert.equal(m.status, 'playing')
-  assert.ok(m.eta > 17)
+  assert.equal(m.eta, 3.5)
+  assert.equal(m.evacDistance, 0)
 })
 
 function equip(m, select) {
@@ -699,3 +733,314 @@ for (const gun of ['rifle', 'pistol']) {
     assert.equal(stock.ammo, stock.capacity - 3)
   })
 }
+
+test('the range equips an isolated draft and stays at the firing line without campaign events', () => {
+  const draft = defaultLoadout()
+  Object.assign(draft.pistol, { optic: 'reflex', muzzle: 'brake', magazine: 'extended', finish: 'arctic' })
+  const m = new Mission('standard', 1, draft, 'pistol')
+  assert.equal(m.weapon, 'pistol')
+  assert.deepEqual(m.parts, draft.pistol)
+  draft.pistol.magazine = 'standard'
+  assert.equal(m.ammo, 18)
+  assert.equal(m.parts.magazine, 'extended')
+  advance(m, 75, { forward: 1, right: 1, sprint: true, crouch: true, jump: true, interact: true, grenade: true })
+  assert.deepEqual(m.player, point(0, 1.64, 0))
+  assert.equal(m.status, 'playing')
+  assert.equal(m.nearby, null)
+  assert.deepEqual([m.noticeTime, m.power, m.train, m.grenades, m.score], [0, 0, 0, 0, 0])
+  assert.deepEqual([m.events.length, m.enemies.length, m.bombs.length, m.range.impacts.length], [0, 0, 0, 0])
+  assert.equal(new Mission().range, undefined)
+})
+
+test('range scoring, tracers and decals use the exact circular face of each target', () => {
+  Math.random.mock.mockImplementation(() => 0.5)
+  for (const target of rangeTargets) {
+    for (const [fraction, points] of [
+      [0.19, 10],
+      [0.2, 10],
+      [0.21, 5],
+      [0.59, 5],
+      [0.6, 5],
+      [0.61, 1],
+      [0.99, 1],
+      [1, 1],
+      [1.01, 0],
+    ]) {
+      const m = new Mission('standard', 1, defaultLoadout(), 'rifle')
+      const shift = (fraction * target.radius) / Math.SQRT2
+      const x = target.x + shift
+      m.yaw = Math.atan2(x, -target.z)
+      m.pitch = Math.atan2(target.y + shift - m.player.y, Math.hypot(x, target.z))
+      advance(m, dt, { fire: true })
+      const mark = m.events.find((e) => e.type === 'mark')
+      const tracer = m.events.find((e) => e.type === 'tracer')
+      assert.deepEqual(mark.at, tracer.to)
+      assert.equal(m.score, points)
+      if (!points) {
+        assert.equal(m.hits, 0)
+        assert.equal(m.range.impacts.length, 0)
+        assert.ok(tracer.to.z < target.z)
+        continue
+      }
+      assert.ok(distance(tracer.to, point(x, target.y + shift, target.z)) < 1e-9)
+      assert.deepEqual(mark.normal, point(0, 0, 1))
+      assert.deepEqual(m.range.impacts, [{ ...mark.at, points, time: m.time }])
+      assert.deepEqual([m.hits, m.shots, m.accuracy], [1, 1, 100])
+      assert.deepEqual([m.hit, m.pointsTime, m.points, m.critical], [1, 1, points, points === 10])
+      assert.equal(countSound(m, points === 10 ? 'critical' : 'impact'), 1)
+    }
+  }
+})
+
+test('off-target shots hit the range walls, ceiling and floor without scoring', () => {
+  Math.random.mock.mockImplementation(() => 0.5)
+  for (const [yaw, pitch, axis, value] of [
+    [Math.PI / 2, 0, 'x', 10],
+    [-Math.PI / 2, 0, 'x', -10],
+    [Math.PI, 0, 'z', 3],
+    [-0.22, 0, 'z', -23], // backstop between the 5 m and 10 m plates
+    [0, 1.2, 'y', 5],
+    [0, -1.2, 'y', 0],
+  ]) {
+    const m = new Mission('standard', 1, defaultLoadout(), 'pistol')
+    m.yaw = yaw
+    m.pitch = pitch
+    advance(m, dt, { fire: true })
+    const mark = m.events.find((e) => e.type === 'mark')
+    assert.ok(Math.abs(mark.at[axis] - value) < 1e-9)
+    assert.equal(mark.normal[axis], Math.sign(m.player[axis] - value))
+    assert.deepEqual([m.shots, m.hits, m.accuracy, m.score], [1, 0, 0, 0])
+  }
+})
+
+test('the range uses live ADS, recoil and reload timing but replenishes reserves indefinitely', () => {
+  const kit = defaultLoadout()
+  Object.assign(kit.pistol, { optic: 'reflex', muzzle: 'suppressor', magazine: 'quick' })
+  const m = new Mission('standard', 1, kit, 'pistol')
+  advance(m, 0.2, { aim: true })
+  assert.ok(m.aim > 0.98)
+  advance(m, dt, { aim: true, fire: true })
+  assert.ok(m.pitch > 0 && m.kick > 0)
+  assert.equal(m.flash, m.stats.flash)
+  advance(m, 0.78, { reload: true })
+  assert.equal(m.ammo, 11)
+  advance(m, 0.2)
+  assert.equal(m.ammo, 12)
+  equip(m, 'rifle')
+  advance(m, 40, { aim: true, fire: true })
+  assert.ok(m.shots > 180)
+  assert.ok(countSound(m, 'reload') >= 6)
+  assert.equal(m.reserve, Infinity)
+})
+
+test('sustained practice keeps total score and bounds impact history', () => {
+  Math.random.mock.mockImplementation(() => 0.5)
+  const m = new Mission('standard', 1, defaultLoadout(), 'rifle')
+  for (let n = 0; n < 100; n++) {
+    m.pitch = 0
+    advance(m, dt, { fire: true })
+    advance(m, m.ammo ? 0.2 : 2)
+  }
+  assert.deepEqual([m.shots, m.hits, m.score], [100, 100, 1000])
+  assert.equal(m.range.impacts.length, 96)
+  assert.ok(m.range.impacts[0].time > dt)
+})
+
+test('the range knife pad reacts once per strike and preserves firearm stats and position', () => {
+  const m = new Mission('standard', 1, defaultLoadout(), 'rifle')
+  advance(m, dt, { fire: true })
+  equip(m, 'knife')
+  advance(m, 0.1, { fire: true })
+  assert.equal(countSound(m, 'cut'), 0)
+  advance(m, 0.1)
+  assert.equal(countSound(m, 'cut'), 1)
+  assert.ok(m.hit > 0 && !m.critical)
+  const impact = m.range.impacts.at(-1)
+  assert.equal(impact.z, bladeTarget.z)
+  assert.equal(impact.points, 0)
+  advance(m, 0.3)
+  advance(m, 0.8, { thrust: true })
+  assert.equal(countSound(m, 'cut'), 2)
+  m.yaw = Math.PI
+  advance(m, dt, { fire: true })
+  advance(m, 0.5)
+  assert.equal(countSound(m, 'cut'), 2)
+  assert.deepEqual(m.player, point(0, 1.64, 0))
+  assert.deepEqual([m.shots, m.hits, m.accuracy, m.score], [1, 1, 100, 10])
+  const reset = new Mission('standard', 1, m.loadout, m.weapon)
+  assert.equal(reset.weapon, 'knife')
+  assert.deepEqual([reset.shots, reset.hits, reset.score, reset.range.impacts.length], [0, 0, 0, 0])
+  equip(m, 'rifle')
+  assert.equal(m.ammo, 29)
+})
+function duelist(role) {
+  const m = new Mission()
+  const e = m.enemies[0]
+  m.enemies = [e]
+  Object.assign(e, { x: 0, y: 2.25, z: role === 'sniper' ? 14 : 27, role, cooldown: 0 })
+  return [m, e]
+}
+for (const [role, damage, time] of [
+  ['interceptor', 19, 1.13],
+  ['sniper', 28, 1.65],
+]) {
+  test('lock, strike and dodge ' + role, () => {
+    for (const hz of [30, 60, 120]) {
+      for (const dodge of [false, true]) {
+        const [m, e] = duelist(role)
+        const keys = controls(),
+          dt = 1 / hz
+        m.tick(keys, dt)
+        assert(e.target)
+        const target = { ...e.target }
+        keys.right = +dodge
+        for (let i = 0; i < Math.floor((time - 0.08) * hz); i++) m.tick(keys, dt)
+        assert.equal(m.hp, 100)
+        assert.deepEqual(e.target, target)
+        assert(e.charge > 0.8)
+        if (role === 'interceptor') assert(distance(target, e) < 2)
+        else assert(distance(target, e) > 15)
+        for (let i = 0; i < Math.ceil(0.15 * hz); i++) m.tick(keys, dt)
+        assert.equal(m.hp, dodge ? 100 : 100 - damage)
+        assert(!e.target)
+        assert.equal(countSound(m, 'laser'), 1)
+      }
+    }
+  })
+  test('flashlight interrupts ' + role, () => {
+    const m = new Mission('standard', 2)
+    const e = m.enemies[0]
+    m.enemies = [e]
+    Object.assign(e, { role, target: { ...m.player }, charge: 0.5 })
+    m.yaw = Math.atan2(e.x - m.player.x, m.player.z - e.z)
+    m.pitch = Math.atan2(e.y - m.player.y, Math.hypot(e.x - m.player.x, m.player.z - e.z))
+    advance(m, 1)
+    assert(e.stun > 0)
+    assert.equal(e.target, null)
+    assert.equal(m.hp, 100)
+  })
+}
+test('knife counter on dive', () => {
+  const [m] = duelist('interceptor')
+  m.weapon = m.selected = 'knife'
+  advance(m, 0.85)
+  advance(m, 0.2, { fire: true })
+  assert.equal(m.frags, 1)
+  assert.equal(m.hp, 100)
+})
+
+test('the train holds outside the station until C is set, and the log kit can only be opened once', () => {
+  const m = new Mission()
+  m.power = 2
+  m.wave = 6
+  m.enemies = []
+  m.eta = 12.1
+  advance(m, 1)
+  assert.equal(m.eta, 12)
+  assert.equal(m.canBoard, false)
+  m.player = point(-7.1, 1.64, -22)
+  assert.equal(m.nearby, 'turnout')
+  advance(m, 0.2, { interact: true })
+  assert.equal(m.routed, true)
+  assert(m.eta < 12)
+  m.player = point(3.4, 1.64, -35)
+  m.hp = 25
+  m.grenades = 0
+  assert.equal(m.nearby, 'logbook')
+  const score = m.score
+  advance(m, 0.2, { interact: true })
+  assert(m.logRead)
+  assert.equal(m.hp, 100)
+  assert.equal(m.grenades, 4)
+  advance(m, 0.2, { interact: true })
+  assert.equal(m.score, score + 400)
+  advance(m, 12)
+  assert(m.canBoard)
+})
+test('the shelter group waits in the dark, for a distant guide, and at a contested passage', () => {
+  const m = new Mission('standard', 2)
+  m.enemies = []
+  m.power = 2
+  m.player = { ...m.area.finish }
+  advance(m, 0.5, { interact: true })
+  assert(!m.rescued)
+  assert.equal(m.status, 'playing')
+  m.player = point(-7, 1.64, -20)
+  assert.equal(m.nearby, 'shelter')
+  advance(m, 0.5, { interact: true })
+  assert(m.rescued)
+  assert(m.evacDistance > 0)
+  const dist = m.evacDistance
+  advance(m, 0.4, { light: true })
+  assert(!m.flashlight)
+  assert.equal(m.evacDistance, dist)
+  m.player = { ...m.area.finish }
+  advance(m, 0.4, { light: true })
+  assert(m.flashlight)
+  assert.equal(m.evacDistance, dist)
+  m.player = point(-3, 1.64, -22)
+  m.enemies = []
+  advance(m, 7)
+  assert(m.holdForDrones)
+  assert.equal(m.evacStep, 2)
+  const stop = m.evacDistance
+  advance(m, 0.3)
+  assert.equal(m.evacDistance, stop)
+  m.enemies = []
+  advance(m, 0.3)
+  assert(m.evacDistance > stop)
+})
+test('backup relays intercept overkill, heal and shield the Warden exactly once each, then trigger a counterattack', () => {
+  const m = new Mission('standard', 4)
+  m.power = 2
+  const boss = m.boss
+  for (const i of [0, 1]) {
+    m.hurt(boss, boss.maxHp, true)
+    assert.equal(m.rebootPylon, i)
+    assert(m.pylonOnline(i))
+    assert(!m.pylonOnline(1 - i))
+    const hp = boss.hp
+    m.hurt(boss, 200, true)
+    assert.equal(boss.hp, hp)
+    m.enemies = []
+    advance(m, 0.5)
+    assert(boss.hp > hp)
+    m.player = { ...m.area.nodes[i], y: 1.64 }
+    advance(m, 0.6, { interact: true })
+    assert.equal(m.rebootPylon, -1)
+    assert.equal(m.power, 2)
+    assert(!m.pylonOnline(i))
+    assert(boss.target)
+  }
+  m.hurt(boss, boss.maxHp, true)
+  assert.equal(m.boss, null)
+})
+test('a sweep damages two drones, a thrust commits to one target for higher damage', () => {
+  for (const stab of [false, true]) {
+    const m = new Mission()
+    equip(m, 'knife')
+    m.enemies = m.enemies.slice(0, 2)
+    m.enemies.forEach((e, i) =>
+      Object.assign(e, { x: i * 0.7 - 0.35, y: 1.72, z: 31.2, hp: 500, target: { ...m.player }, charge: 0.01 }),
+    )
+    advance(m, 0.33, stab ? { thrust: true } : { fire: true })
+    const hits = m.enemies.map((e) => 500 - e.hp).sort((a, b) => a - b)
+    assert.deepEqual(hits, stab ? [0, 360] : [145, 145])
+    assert.equal(countSound(m, 'cut'), 1)
+  }
+})
+
+test('the station lift blocks gunfire, walking and a charging drone but leaves two open lanes', () => {
+  const m = new Mission()
+  m.player = point(-1.75, 1.64, -3)
+  const enemy = m.enemies[0]
+  m.enemies = [enemy]
+  Object.assign(enemy, { x: -1.75, y: 1.8, z: -10.3, role: 'interceptor', target: { ...m.player }, charge: 0.53 })
+  assert(!m.canSee(m.player, enemy))
+  for (const x of [-4.8, 1.2]) assert(m.canSee(point(x, 1.64, -4), point(x, 1.64, -11)))
+  advance(m, 0.5, { fire: true, forward: 1 })
+  assert.equal(m.hits, 0)
+  assert(m.player.z > -5.15)
+  assert(enemy.z < -9.65)
+  assert.equal(m.hp, 100)
+})

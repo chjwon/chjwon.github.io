@@ -16,22 +16,22 @@ export const enum Art {
   Incoming,
   Timetable,
   Map,
-  Night,
+  Assembly,
   Emergency,
-  Poster,
+  WorkOrder,
   Shutter,
   Shop,
   Window,
   Facade,
   Skyline,
-  Hotel,
-  Pharos,
-  Cine,
+  Clock,
+  Tiles,
+  Hose,
   Train,
   Coach,
   Interior,
   TrainDoor,
-  Terminal,
+  Closed,
   Board,
   Tactile,
   Bars,
@@ -76,8 +76,8 @@ export function stationAtlas(rng: () => number) {
       fill('#35525b', x, y, 60, h - 4)
       fill('#10252f', x + 3, y + 3, 54, h - 9)
       fill('#2d4651', x + 4, y + 4, 52, 6)
-      if (rng() > 0.52) {
-        const tint = rng() > 0.35 ? '#a5eeff' : '#ffcd80'
+      if (rng() > 0.8) {
+        const tint = rng() > 0.35 ? '#c6d4d8' : '#ffcd85'
         c.globalAlpha = 0.3 + rng() * 0.7
         fill(tint, x + 4, y + 5, 52, h - 12)
         c.globalAlpha = 1
@@ -126,9 +126,9 @@ export function stationAtlas(rng: () => number) {
   for (let y = 0; y < 256; y += 6) fill('#00151595', 0, y, 512, 2)
   cell(Art.Gate, '#162535')
   fill('#ee3d6e', 0, 0, 512, 53)
-  text('8    해 진     HAEJIN', 252, 31, 42, '#fffffa')
+  text('8   │   815', 252, 31, 42, '#fffffa')
   text('해   진', 255, 121, 117)
-  text('H A E J I N', 254, 209, 48, '#8bebdf')
+  text('Haejin', 254, 209, 51, '#ecece5')
   cell(Art.Convenience, '#c9fbee')
   fill('#099483', 0, 0, 512, 31)
   fill('#fb843a', 0, 221, 512, 33)
@@ -159,46 +159,40 @@ export function stationAtlas(rng: () => number) {
       '#14262a',
     )
   }
-  cell(Art.Map, '#bfe0dc')
-  fill('#092a34', 0, 0, 512, 45)
-  text('노선도   Seoul rail', 123, 24, 25)
-  for (let k = 0; k < 13; k++) {
-    const color = ['#2b8189', '#db4071', '#286bc4', '#d4782d', '#a32036', '#959d40'][k % 6]
-    let x = rng() * 455 + 30,
-      y = rng() * 160 + 68
-    for (let i = 0; i < 8; i++) {
-      const a = (Math.round(rng() * 7) * Math.PI) / 4
-      c.beginPath()
-      c.moveTo(x, y)
-      x = Math.min(490, Math.max(20, x + Math.cos(a) * 34))
-      y = Math.min(232, Math.max(65, y + Math.sin(a) * 34))
-      c.lineTo(x, y)
-      c.strokeStyle = color
-      c.lineWidth = 3
-      c.stroke()
-      circle(x, y, 4, color)
-      circle(x, y, 2, '#f9ffff')
-      fill('#304349', x - 7, y + 8, 14, 2)
-    }
+  cell(Art.Map, '#edece1')
+  const ink = '#172331'
+  fill(ink, 0, 0, 512, 50)
+  text('8호선 노선도', 101, 27, 26)
+  text('Line 8', 437, 27, 22)
+  fill('#448b74', 61, 50, 8, 206)
+  fill('#d89639', 445, 50, 8, 206)
+  fill('#c13c61', 0, 134, 512, 11)
+  for (const [i, stop] of ['석촌', '해진', '동호', '한강공원'].entries()) {
+    const x = 65 + 128 * i
+    circle(x, 139, 15, ink)
+    circle(x, 139, 11, i === 1 ? '#c13c61' : '#ffffff')
+    fill('#edece1', x - 47, 80, 94, 42)
+    text(stop, x, 102, 23, ink)
   }
-  cell(Art.Night, '#f69469')
-  fade('#531a4d')
-  circle(263, 112, 81, '#ffe997')
-  for (let i = 0; i < 58; i++) {
-    const h = rng() * 116
-    fill(i < 33 ? '#813a50' : '#291936', i * 9, 255 - h, 19, h)
-  }
-  text('서울의  밤', 256, 125, 91, '#fdf2dd')
-  text('N I G H T  T R A N S I T', 258, 214, 23)
+  text('▲ 현 위치', 193, 183, 18, '#b61b24')
+  text('동호 방면   →', 321, 217, 20, ink)
+  cell(Art.Assembly, '#ede9d4')
+  fill('#932221', 8, 8, 496, 68)
+  text('긴급 대피 안내', 256, 45, 46)
+  text('동호역  4번 출구', 256, 130, 56, ink)
+  text('마지막 구조 버스   07호', 256, 210, 40, '#932221')
   cell(Art.Emergency, '#bb321c')
   fill('#49190e', 6, 7, 500, 242)
   text('!', 98, 137, 218, '#ffad85')
   text('비상 정지', 326, 94, 76, '#ff9d6d')
   text('STOP', 324, 184, 67, '#ffe1bd')
-  cell(Art.Poster, '#044347')
-  for (let i = 0; i < 20; i++) circle(350, 142, 124 - i * 6, i % 2 ? '#047673' : '#0e3b46')
-  text('해진', 148, 106, 111, '#a8fff2')
-  text('夜 行  /  2041', 177, 195, 43, '#d5fff9')
+  cell(Art.WorkOrder, '#f2e8cc')
+  text('해진역   야간 근무표', 224, 45, 40, ink)
+  fill(ink, 26, 76, 456, 4)
+  text('신호 담당     한서진', 229, 125, 39, ink)
+  fill(ink, 26, 163, 456, 2)
+  text('점검 구역    전력반 A · B', 231, 201, 33, '#912523')
+  for (const x of [24, 399]) fill('#99835377', x, 2, 88, 17)
   cell(Art.Shutter, '#2c4146')
   for (let y = 0; y < 256; y += 8) {
     fill('#081318', 0, y, 512, 2)
@@ -236,14 +230,38 @@ export function stationAtlas(rng: () => number) {
     fill('#07111b', i * 17, 256 - h, 19, h)
     for (let j = 0; j < h - 5; j += 5) if (rng() > 0.3) fill('#638690', i * 17 + 2, 256 - h + j, 11, 2)
   }
-  cell(Art.Hotel, '#dd4734')
-  text('동호 호텔', 262, 138, 110, '#fff4d9')
-  cell(Art.Pharos, '#1784a0')
-  text('한강 병원', 256, 137, 113, '#b7ffff')
-  cell(Art.Cine, '#362643')
-  fade('#724169')
-  text('해진극장', 256, 106, 108, '#ffc2ed')
-  text('C I N E M A', 256, 196, 40, '#ffe8f7')
+  // A round clock in a 2:1 cell, mounted in a square case.
+  cell(Art.Clock, ink)
+  c.save()
+  c.scale(2, 1)
+  c.translate(128, 128)
+  circle(0, 0, 117, '#dadbc8')
+  for (let i = 0; i < 60; i++) {
+    const major = i % 5 === 0
+    fill(ink, major ? -3 : -1, -107, major ? 6 : 2, major ? 19 : 8)
+    c.rotate(Math.PI / 30)
+  }
+  text('해진교통', 0, 53, 14, ink)
+  // Station power failed at 23:58.
+  fill(ink, -5, -66, 10, 80)
+  c.rotate(-Math.PI / 15)
+  fill(ink, -3, -94, 6, 110)
+  c.rotate(2.51)
+  fill('#ba351d', -1, -95, 2, 115)
+  circle(0, 0, 6, '#ba351d')
+  c.restore()
+  cell(Art.Tiles, '#515753')
+  for (let j = 0; j < 6; j++)
+    for (let i = 0; i < 6; i++) {
+      const tint = ['#b9b6a7', '#acaea4', '#c4c3b8'][Math.floor(rng() * 3)]
+      fill(tint, i * 85.33 + 1, j * 42.67 + 1, 84.33, 41.67)
+      fill('#ffffff48', i * 85.33 + 1, j * 42.67 + 1, 84, 1)
+    }
+  for (let i = 0; i < 125; i++) fill('#524a3316', rng() * 512, 0, rng() * 6, rng() * 128)
+  fade('#241c1477', 0, 60)
+  cell(Art.Hose, '#922521')
+  text('소 화 전', 256, 106, 83)
+  text('FIRE HYDRANT', 256, 192, 30)
   cell(Art.Train, '#283945')
   text('동호  Dongho', 256, 136, 79, '#ffd596')
   cell(Art.Coach, '#b1ced4')
@@ -271,9 +289,9 @@ export function stationAtlas(rng: () => number) {
     fill('#c93460', i * 256 + 6, 178, 250, 16)
     fill('#d3b057', i * 256 + 45, 232, 166, 5)
   }
-  cell(Art.Terminal, '#002329')
-  text('해진 택시', 256, 120, 116, '#ffffff')
-  text('T A X I   0 2 · 8 1 5', 256, 216, 37, '#32e4ec')
+  cell(Art.Closed, '#e9e6d8')
+  text('출입 금지', 256, 99, 88, '#a42119')
+  text('NO ENTRY', 256, 192, 38, ink)
   cell(Art.Board, '#159479')
   text('탑승   BOARD', 255, 132, 80)
   cell(Art.Tactile, '#b87b27')

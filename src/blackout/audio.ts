@@ -372,9 +372,11 @@ function mixer(context: AudioContext) {
   const rain = context.createBufferSource()
   rain.buffer = ambience(context)
   rain.loop = true
-  rain.connect(limiter)
+  const weather = context.createGain()
+  rain.connect(weather)
+  weather.connect(limiter)
   rain.start()
-  return { output, limiter, rain, room }
+  return { output, limiter, rain, room, weather }
 }
 
 export class Soundscape {
@@ -384,7 +386,7 @@ export class Soundscape {
   private left = false
   private readonly samples = new Map<Sound, AudioBuffer>()
 
-  start() {
+  start(indoors = false) {
     if (typeof window === 'undefined') return
     if (!this.context) {
       const Audio =
@@ -400,6 +402,7 @@ export class Soundscape {
         return
       }
     }
+    if (this.mix) this.mix.weather.gain.value = indoors ? 0 : 1
     void this.context.resume().catch(() => {})
   }
 

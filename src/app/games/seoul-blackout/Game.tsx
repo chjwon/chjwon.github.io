@@ -1,0 +1,442 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Crosshair,
+  Expand,
+  Focus,
+  Flashlight,
+  Check,
+  Maximize2,
+  Minimize2,
+  Pause,
+  RotateCw,
+  Settings2,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react'
+import Link from 'next/link'
+import { chapters, order } from '@/blackout/chapters'
+import type { Chapter } from '@/blackout/mission'
+import type { createGame, Screen, Settings, Summary } from '@/blackout/game'
+import '@fontsource/anton/latin-400.css'
+import s from './game.module.css'
+
+const defaults: Settings = {
+  ko: false,
+  muted: false,
+  quality: 'auto',
+  sensitivity: 1,
+  difficulty: 'standard',
+  chapter: 1,
+}
+const levels = ['recruit', 'standard', 'veteran'] as const
+const quality = ['auto', 'high', 'low'] as const
+const pref = 'sb-settings-v1'
+function scoreKey(level: string, chapter: Chapter) {
+  return 'sb-best-' + level + (chapter === 1 ? '' : '-' + chapter)
+}
+function readBest(level: string, chapter: Chapter) {
+  try {
+    return Number(localStorage.getItem(scoreKey(level, chapter))) || 0
+  } catch {
+    return 0
+  }
+}
+export default function Game({ cover }: { cover: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const overlay = useRef<HTMLCanvasElement>(null)
+  const engine = useRef<ReturnType<typeof createGame> | null>(null)
+  const [screen, setScreen] = useState<Screen>('menu')
+  const [ready, setReady] = useState(false)
+  const [settings, setSettings] = useState(defaults)
+  const [help, setHelp] = useState(false)
+  const [full, setFull] = useState(false)
+  const [fullscreenAvailable, setFullscreenAvailable] = useState(false)
+  const [result, setResult] = useState<Summary>()
+  const [best, setBest] = useState(0)
+  const [cleared, setCleared] = useState<number[]>([])
+  const { ko, muted, difficulty, chapter } = settings
+  const stage = chapters[chapter]
+  const language = ko ? 1 : 0
+  const l = (en: string, kr: string) => (ko ? kr : en)
+  useEffect(() => {
+    let alive = true
+    let saved: Settings = { ...defaults, ko: navigator.language.startsWith('ko') }
+    try {
+      const p = JSON.parse(localStorage.getItem(pref) || 'null')
+      if (
+        p &&
+        typeof p.sensitivity === 'number' &&
+        typeof p.ko === 'boolean' &&
+        typeof p.muted === 'boolean' &&
+        levels.includes(p.difficulty) &&
+        quality.includes(p.quality) &&
+        p.sensitivity >= 0.25 &&
+        p.sensitivity <= 2
+      )
+        saved = { ...saved, ...p, chapter: order.includes(p.chapter) ? p.chapter : 1 }
+    } catch {}
+    setSettings(saved)
+    setBest(readBest(saved.difficulty, saved.chapter))
+    setCleared(order.filter((n) => levels.some((d) => readBest(d, n) > 0)))
+    setFullscreenAvailable(!!document.fullscreenEnabled)
+    const onFull = () => setFull(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', onFull)
+    import('@/blackout/game')
+      .then(({ createGame }) => {
+        if (!alive || !canvas.current || !overlay.current) return
+        engine.current = createGame(
+          canvas.current,
+          overlay.current,
+          (screen, stats) => {
+            setScreen(screen)
+            if (stats) {
+              setResult(stats)
+              if (screen === 'won') setCleared((c) => (c.includes(stats.chapter) ? c : [...c, stats.chapter]))
+              if (screen === 'won' && stats.score > readBest(stats.difficulty, stats.chapter)) {
+                setBest(stats.score)
+                try {
+                  localStorage.setItem(scoreKey(stats.difficulty, stats.chapter), String(stats.score))
+                } catch {}
+              }
+            }
+          },
+          saved.chapter,
+        )
+        setReady(true)
+      })
+      .catch((e) => {
+        if (alive) {
+          console.error(e)
+          setScreen('error')
+        }
+      })
+    return () => {
+      alive = false
+      document.removeEventListener('fullscreenchange', onFull)
+      engine.current?.dispose()
+      engine.current = null
+    }
+  }, [])
+  useEffect(() => {
+    if (!help) return
+    const close = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHelp(false)
+    }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [help])
+  function update(p: Partial<Settings>) {
+    const next = { ...settings, ...p }
+    setSettings(next)
+    if (p.difficulty || p.chapter) setBest(readBest(next.difficulty, next.chapter))
+    if (p.muted !== undefined) engine.current?.mute(p.muted)
+    try {
+      localStorage.setItem(pref, JSON.stringify(next))
+    } catch {}
+  }
+  const cycle = (d: number) => update({ difficulty: levels[(levels.indexOf(difficulty) + d + 3) % 3] })
+  const play = (resume: boolean, next?: Chapter) => {
+    if (next) update({ chapter: next })
+    engine.current?.start(next ? { ...settings, chapter: next } : settings, resume)
+  }
+  const toggleFull = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await document.documentElement.requestFullscreen()
+    } catch {
+      setFullscreenAvailable(false)
+    }
+  }
+  const levelName = { recruit: l('Recruit', '신병'), standard: l('Standard', '보통'), veteran: l('Veteran', '베테랑') }
+  const keys = [
+    ['W A S D', l('Move', '이동')],
+    ['LMB', l('Fire', '사격')],
+    ['RMB', l('Aim', '정밀 조준')],
+    ['R', l('Reload', '재장전')],
+    ['G', l('Grenade', '수류탄')],
+    ['E', l('Interact', '상호작용')],
+    ['Shift', l('Sprint', '달리기')],
+    ['C', l('Crouch / slide', '앉기 / 슬라이딩')],
+    ['Space', l('Jump / skip', '점프 / 건너뛰기')],
+    ['L', l('Flashlight', '손전등')],
+    ['Esc / P', l('Pause', '일시정지')],
+  ]
+  const paused = screen === 'paused',
+    won = screen === 'won',
+    failed = screen === 'lost',
+    playing = screen === 'playing'
+  const next = order[chapter]
+  const headline = paused
+    ? l('Paused', '일시정지')
+    : won
+      ? chapter === 4
+        ? l('Daybreak', '새벽')
+        : chapter === 1
+          ? l('Extracted', '탈출 성공')
+          : l('Sector clear', '구역 돌파')
+      : l('Signal lost', '작전 실패')
+  const board = result && (won || failed)
+  return (
+    <main lang={ko ? 'ko' : 'en'} className={s.root} data-playing={playing}>
+      <canvas className={s.world} ref={canvas} aria-label="Seoul Blackout" />
+      <canvas className={s.hud} ref={overlay} aria-hidden />
+      <div className={s.touch} hidden={!playing}>
+        <div className={s.stick}>
+          <i data-stick />
+        </div>
+        {chapter === 2 && (
+          <button data-action="torch" aria-label={l('Flashlight', '손전등')}>
+            <Flashlight />
+          </button>
+        )}
+        <button data-action="pause" aria-label={l('Pause', '일시정지')}>
+          <Pause />
+        </button>
+        <button data-action="fire" aria-label={l('Fire', '사격')}>
+          <Crosshair />
+        </button>
+        <button data-action="aim" aria-label={l('Aim', '조준')}>
+          <Focus />
+        </button>
+        <button data-action="reload" aria-label={l('Reload', '재장전')}>
+          <RotateCw />
+        </button>
+        <button data-action="grenade" aria-label={l('Grenade', '수류탄')}>
+          G
+        </button>
+        <button data-action="use" aria-label={l('Interact', '상호작용')}>
+          ◈
+        </button>
+      </div>
+      {!playing && (
+        <div
+          className={s.menu}
+          style={
+            paused || board
+              ? undefined
+              : {
+                  backgroundImage:
+                    chapter === 1
+                      ? 'url(' + cover + ')'
+                      : 'linear-gradient(90deg,#03090dd9,#03070b12),url(/games/seoul-blackout/chapter-' +
+                        chapter +
+                        '.webp)',
+                }
+          }
+        >
+          <div className={s.tint} />
+          <header>
+            <Link href="/#games" prefetch={false}>
+              <ArrowLeft size={16} />
+              {l('Games', '게임 목록')}
+            </Link>
+            <div className={s.icons}>
+              <button onClick={() => update({ ko: !ko })}>{l('한국어', 'EN')}</button>
+              <button
+                aria-label={muted ? l('Unmute', '소리 켜기') : l('Mute', '음소거')}
+                onClick={() => update({ muted: !muted })}
+              >
+                {muted ? <VolumeX /> : <Volume2 />}
+              </button>
+              {fullscreenAvailable && (
+                <button aria-label={l('Toggle fullscreen', '전체 화면 전환')} onClick={toggleFull}>
+                  {full ? <Minimize2 /> : <Maximize2 />}
+                </button>
+              )}
+            </div>
+          </header>
+          <section className={s.content}>
+            {help ? (
+              <div className={s.panel}>
+                <div className={s.row}>
+                  <h2>{l('Controls & settings', '조작 및 설정')}</h2>
+                  <button onClick={() => setHelp(false)} aria-label={l('Close', '닫기')}>
+                    <X />
+                  </button>
+                </div>
+                <div className={s.keys}>
+                  {keys.map(([code, action]) => (
+                    <div key={code}>
+                      <kbd>{code}</kbd>
+                      {action}
+                    </div>
+                  ))}
+                </div>
+                <p className={s.mobileInfo}>
+                  {l(
+                    'Drag left to move and right to look. Tap ◈ by a marked object to interact.',
+                    '왼쪽 드래그로 이동하고 오른쪽 드래그로 조준합니다. 목표 근처에서 ◈를 누르세요.',
+                  )}
+                </p>
+                <label className={s.row}>
+                  {l('Sensitivity', '감도')}
+                  <input
+                    type="range"
+                    min=".25"
+                    max="2"
+                    step=".05"
+                    value={settings.sensitivity}
+                    onChange={(e) => update({ sensitivity: Number(e.target.value) })}
+                  />
+                  {settings.sensitivity.toFixed(2)}
+                </label>
+                <label className={s.row}>
+                  {l('Graphics', '그래픽')}
+                  <select
+                    value={settings.quality}
+                    onChange={(e) => update({ quality: e.target.value as Settings['quality'] })}
+                  >
+                    <option value="auto">{l('Auto', '자동')}</option>
+                    <option value="high">{l('High', '높음')}</option>
+                    <option value="low">{l('Performance', '성능 우선')}</option>
+                  </select>
+                </label>
+                <button className={s.cta} onClick={() => setHelp(false)}>
+                  {l('Done', '완료')} <ArrowRight />
+                </button>
+              </div>
+            ) : screen === 'error' ? (
+              <>
+                <h2>{l('Unable to start', '게임을 시작할 수 없습니다')}</h2>
+                <p>
+                  {l(
+                    'Check your connection and enable WebGL 2 and hardware acceleration in your browser.',
+                    '인터넷 연결과 브라우저의 WebGL 2 및 하드웨어 가속 설정을 확인하세요.',
+                  )}
+                </p>
+                <button className={s.cta} onClick={() => location.reload()}>
+                  {l('Reload', '새로고침')} <RotateCw />
+                </button>
+              </>
+            ) : (
+              <>
+                <div className={s.kicker}>
+                  <i /> {l('Chapter', '챕터')} 0{chapter} / {stage.title[language]}
+                </div>
+                {paused || board ? (
+                  <h2 className={s.end}>{headline}</h2>
+                ) : (
+                  <h1>
+                    SEOUL
+                    <br />
+                    BLACKOUT
+                  </h1>
+                )}
+                <p className={s.blurb}>
+                  {won
+                    ? (chapter === 1
+                        ? result?.recovered
+                          ? l('Survivors rescued. ', '생존자 구조 완료. ')
+                          : l('Distress signal missed. ', '구조 신호 미수신. ')
+                        : '') + stage.complete[language]
+                    : failed
+                      ? result?.busHP === 0
+                        ? l(
+                            'The rescue bus was destroyed. Stay close and press E to repair it.',
+                            '구조 버스가 파괴되었습니다. 차량 가까이에서 수리하세요.',
+                          )
+                        : l(
+                            'Use cover and move sideways when you see a red targeting beam.',
+                            '엄폐물을 이용하고 붉은 레이저가 보이면 옆으로 이동하세요.',
+                          )
+                      : stage.mission[language]}
+                </p>
+                {board && (
+                  <div className={s.stats}>
+                    {[
+                      [l('Score', '점수'), result.score],
+                      [l('Drones', '격추'), result.frags],
+                      [l('Accuracy', '명중률'), result.accuracy + '%'],
+                      [
+                        l('Time', '시간'),
+                        Math.floor(result.time / 60) + ':' + String(Math.floor(result.time % 60)).padStart(2, '0'),
+                      ],
+                    ].map(([label, n]) => (
+                      <div key={label}>
+                        {label}
+                        <strong>{n}</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!paused && (
+                  <div className={s.level}>
+                    <button onClick={() => cycle(-1)} aria-label={l('Previous difficulty', '이전 난이도')}>
+                      <ChevronLeft />
+                    </button>
+                    <span>{levelName[difficulty]}</span>
+                    <button onClick={() => cycle(1)} aria-label={l('Next difficulty', '다음 난이도')}>
+                      <ChevronRight />
+                    </button>
+                  </div>
+                )}
+                <div className={s.actions}>
+                  <button className={s.cta} disabled={!ready} onClick={() => play(paused, won ? next : undefined)}>
+                    {!ready
+                      ? l('Loading…', '불러오는 중…')
+                      : paused
+                        ? l('Resume', '계속하기')
+                        : won && next
+                          ? l('Next chapter', '다음 챕터')
+                          : board
+                            ? l('Play again', '다시 시작')
+                            : l('Start mission', '임무 시작')}{' '}
+                    <ArrowRight />
+                  </button>
+                  {won && next ? (
+                    <button className={s.secondary} onClick={() => play(false)}>
+                      <RotateCw />
+                      {l('Replay', '다시 시작')}
+                    </button>
+                  ) : (
+                    <button className={s.secondary} onClick={() => setHelp(true)}>
+                      <Settings2 />
+                      {l('Controls', '조작 및 설정')}
+                    </button>
+                  )}
+                </div>
+                {(paused || board) && (
+                  <button
+                    className={s.return}
+                    onClick={() => {
+                      engine.current?.title()
+                      setScreen('menu')
+                    }}
+                  >
+                    {l('Return to title', '타이틀로 돌아가기')}
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+          {screen === 'menu' && !help && (
+            <div className={s.chapters} role="group" aria-label={l('Chapter select', '챕터 선택')}>
+              {order.map((n) => (
+                <button key={n} aria-pressed={chapter === n} onClick={() => update({ chapter: n })}>
+                  <span>0{n}</span>
+                  <strong>{chapters[n].title[language]}</strong>
+                  {cleared.includes(n) && <Check aria-label={l('Completed', '완료')} />}
+                </button>
+              ))}
+            </div>
+          )}
+          <footer>
+            <span className={s.pcInfo}>
+              <Expand size={14} />
+              {l('Mouse + keyboard', '마우스 + 키보드')}
+            </span>
+            <span className={s.mobileInfo}>{l('Play in landscape for the best view', '가로 모드 권장')}</span>
+            <span>{best ? l('Personal best  ', '최고 점수  ') + best : '서울  ·  ' + stage.hour + ' KST'}</span>
+          </footer>
+        </div>
+      )}
+    </main>
+  )
+}

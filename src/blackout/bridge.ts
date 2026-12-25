@@ -1,0 +1,450 @@
+import * as T from 'three'
+import type { Mission } from './mission'
+import { Batch, artwork, canvas, lamps, finish, sequence } from './bridge-mesh'
+import { createDawn, makeWeather } from './bridge-sky'
+import { road } from './bridge-road'
+import { createCarrier } from './bridge-boss'
+
+const deep = 0x182a39,
+  seam = 0x0a1721,
+  steel = 0x395965,
+  pale = 0x708891,
+  trim = 0x9badad
+const paint = 0x366470,
+  ochre = 0xfca93e,
+  white = 0xffecc5,
+  red = 0xff4116,
+  blue = 0x2adaff
+
+function arch(b: Batch, lit: Batch, beacons: Batch) {
+  const height = (z: number) => 1.16 + 17.9 * (1 - (z / 48) ** 2)
+  for (const side of [-1, 1]) {
+    const x = side * 10.82
+    for (let z = -48; z < 48; z += 3) {
+      const h = height(z),
+        next = height(z + 3)
+      // Upper and lower box chords with welded flange and light strips.
+      for (const off of [0, 1.46]) {
+        b.beam([x, h + off, z], [x, next + off, z + 3], 0.92, 0.56, paint)
+        for (const k of [-1, 1])
+          b.beam([x, h + off + k * 0.29, z], [x, next + off + k * 0.29, z + 3], 1.076, 0.077, pale)
+      }
+      b.beam(
+        [x - side * 0.248, h + (z % 2 ? 0 : 1.46), z],
+        [x - side * 0.248, next + (z % 2 ? 1.46 : 0), z + 3],
+        0.23,
+        0.21,
+        steel,
+      )
+      b.beam(
+        [x + side * 0.248, h + (z % 2 ? 0 : 1.46), z],
+        [x + side * 0.248, next + (z % 2 ? 1.46 : 0), z + 3],
+        0.23,
+        0.21,
+        steel,
+      )
+      lit.beam([x - side * 0.483, h - 0.11, z], [x - side * 0.483, next - 0.11, z + 3], 0.032, 0.056, 0xff9a3f)
+      if (z % 6 === 0) {
+        b.box(x, h * 0.5, z, 0.49, h, 0.59, paint)
+        for (const dz of [-0.284, 0.284]) b.box(x, h * 0.5, z + dz, 0.612, h, 0.069, steel)
+        b.box(x, h + 0.72, z, 0.92, 1.77, 0.14, deep)
+        b.box(x, h, z, 1.17, 1, 0.76, steel)
+        b.box(x, 0.83, z, 0.89, 1.66, 1.01, deep)
+        for (const y of [0.32, 1.3, 1.56, h - 0.79]) b.box(x, y, z, 0.78, 0.15, 0.85, pale)
+        for (const dz of [-0.21, 0.21])
+          for (const dy of [-0.26, 0.26]) {
+            b.box(x - 0.6 * side, h + dy, z + dz, 0.055, 0.072, 0.072, trim)
+          }
+        if (z < 42) {
+          for (const dx of [-0.13, 0.13]) {
+            b.beam([x + dx, 1.13, z], [x + dx, height(z + 6) - 0.5, z + 6], 0.055, 0.055, deep)
+            b.beam([x + dx, h - 0.5, z], [x + dx, 1.13, z + 6], 0.055, 0.055, pale)
+          }
+        }
+      }
+      if (z % 12 === 0) {
+        beacons.box(x, h + 2, z, 0.21, 0.39, 0.21, red)
+        b.box(x, h + 1.8, z, 0.26, 0.19, 0.26, seam)
+      }
+    }
+    // The roadway continues beyond the closed span.
+    for (const end of [-1, 1]) {
+      for (let n = 0; n < 16; n++) {
+        const k = n * 6 - 48,
+          z = (n * 6 + 48) * end
+        b.beam([x, height(k), z], [x, height(k + 6), z + 6 * end], 0.96, 1.09, steel)
+        b.box(x, height(k) * 0.5, z, 0.36, height(k), 0.47, steel)
+        if (n % 2 === 0) b.box(x * 0.5, height(k) + 0.36, z, Math.abs(x), 0.49, 0.66, steel)
+      }
+    }
+  }
+  // Riveted overhead lattice.
+  for (let z = -36; z <= 36; z += 12) {
+    const h = height(z)
+    for (const y of [h, h + 1.38]) {
+      b.box(0, y, z, 21.7, 0.33, 0.56, paint)
+      b.box(0, y - 0.18, z, 21.8, 0.054, 0.677, pale)
+    }
+    for (let j = 0; j < 12; j++) {
+      const x = -10.8 + 1.8 * j
+      b.beam([x, h + (j % 2 ? 1.34 : 0), z], [x + 1.8, h + (j % 2 ? 0 : 1.34), z], 0.18, 0.271, steel)
+    }
+    for (const side of [-1, 1]) {
+      b.beam([side * 10.75, h - 3.8, z], [side * 6.43, h, z], 0.4, 0.51, paint)
+      b.beam([side * 10.75, h - 1.5, z], [side * 8.27, h, z], 0.223, 0.327, steel)
+      if (z < 36) {
+        b.beam([side * 10.8, h + 0.8, z], [-side * 10.8, height(z + 12) + 0.8, z + 12], 0.274, 0.26, steel)
+      }
+      b.box(side * 6.37, h - 0.26, z, 0.91, 0.21, 0.59, deep)
+      lit.box(side * 6.37, h - 0.378, z, 0.78, 0.036, 0.43, white)
+    }
+  }
+}
+
+function rails(b: Batch, lit: Batch) {
+  for (const side of [-1, 1]) {
+    const x = side * 10.17
+    b.box(x, 0.247, 0, 0.34, 0.494, 290, 0x59626a)
+    b.box(x, 0.573, 0, 0.29, 0.163, 290, pale)
+    for (const y of [0.69, 1.022]) b.box(x, y, 0, 0.17, 0.113, 290, trim)
+    b.box(x, 0.922, 0, 0.11, 0.05, 290, deep)
+    b.box(x, 0.754, 0, 0.11, 0.05, 290, deep)
+    b.box(x, -0.26, 0, 1, 0.59, 290, deep)
+    for (let z = -51; z <= 51; z += 1.5) {
+      b.box(x, 0.76, z, 0.21, 0.684, 0.104, steel)
+      if (z % 3 === 0) {
+        b.box(x - 0.17 * side, 0.53, z, 0.062, 0.36, 0.197, seam)
+        lit.box(x - 0.205 * side, 0.565, z, 0.045, 0.18, 0.114, ochre)
+      }
+      if (z % 12 === 0) {
+        // Sodium street lighting and alternating red navigation beacons.
+        const center = side * 10.31
+        b.box(center, 3.61, z, 0.104, 7.24, 0.144, pale)
+        b.box(center, 0.91, z, 0.21, 1.82, 0.24, deep)
+        b.beam([center, 7.2, z], [side * 7.69, 7.66, z], 0.126, 0.126, pale)
+        b.beam([center, 6.3, z], [side * 8.62, 7.52, z], 0.058, 0.058, pale)
+        b.box(side * 7.29, 7.62, z, 1.18, 0.254, 0.51, deep)
+        lit.box(side * 7.29, 7.489, z, 1.03, 0.088, 0.456, white)
+        lit.box(side * 7.29, 7.518, z + 0.25, 0.87, 0.048, 0.021, ochre)
+        lit.box(side * 7.29, 7.518, z - 0.25, 0.87, 0.048, 0.021, ochre)
+      }
+    }
+  }
+  for (const side of [-1, 1]) {
+    const z = side * 51
+    b.box(0, -0.26, side * 98, 20.8, 0.45, 93, 0x434247)
+    b.box(0, 0.52, z, 20.22, 1.04, 0.59, 0x6c747c)
+    b.box(0, 0.57, z, 20.25, 0.45, 0.61, deep)
+    for (let i = -12; i <= 12; i++) {
+      b.box(i * 0.81, 0.57, z, 0.31, 0.512, 0.626, ochre, 0.41)
+      if (i % 3 === 0) {
+        b.box(i * 0.81, 1.13, z, 0.29, 0.24, 0.32, seam)
+        lit.box(i * 0.81, 1.285, z, 0.19, 0.156, 0.223, red)
+      }
+    }
+  }
+}
+
+function barricades(b: Batch, lit: Batch, cover: number[][]) {
+  const rand = sequence(3522)
+  for (const [index, [x, z, w, h, d]] of cover.entries()) {
+    if (index % 3 === 1) {
+      b.box(x, h / 2, z, w, h, d, 0x333f42, 0, true)
+      for (const side of [-1, 1]) {
+        for (const offset of [-0.422, -0.35, 0.35, 0.422]) {
+          b.box(x + w * offset, h * 0.5, z, 0.086, h + 0.027, d + 0.028, deep)
+          b.box(x + w * offset, h * 0.76, z + 0.5 * d, 0.121, 0.2, 0.064, steel)
+        }
+        b.box(x, h * 0.55, z + side * d * 0.49, w * 0.617, h * 0.614, 0.057, seam)
+        b.box(x, h * 0.55, z + side * d * 0.51, w * 0.574, h * 0.547, 0.057, 0x4b554d)
+        for (let j = -3; j <= 3; j++)
+          b.box(x + j * w * 0.067, h * 0.551, z + side * d * 0.542, 0.052, h * 0.451, 0.033, 0x313935)
+        b.box(x + w * 0.38 * side, h * 0.55, z + 0.51 * d, 0.19, 0.35, 0.09, trim)
+        lit.box(x + w * 0.38 * side, h * 0.75, z + 0.516 * d, 0.119, 0.068, 0.057, red)
+      }
+      for (const y of [0.08, h - 0.093]) b.box(x, y, z, w + 0.03, 0.146, d + 0.064, deep)
+    } else {
+      const hue = rand() < 0.5 ? 0x777775 : 0x627078
+      b.box(x, 0.135, z, w, 0.27, d, hue, 0, true)
+      b.box(x, h * 0.58, z, w - 0.1, h * 0.83, d * 0.51, hue, 0, true)
+      for (const side of [-1, 1]) {
+        b.part(new T.BoxGeometry(w - 0.083, 0.486, d * 0.22), hue, x, 0.359, z + side * d * 0.314, [-0.53 * side, 0, 0])
+        b.box(x, h * 0.7, z + 0.258 * d * side, w - 0.155, 0.32, 0.041, 0x192127)
+        for (let j = -4; j <= 4; j++)
+          b.box(x + (j * (w - 0.54)) / 8, h * 0.7, z + 0.283 * d * side, 0.182, 0.372, 0.039, ochre, -0.53)
+        b.box(x + side * (w * 0.5 - 0.282), h + 0.021, z, 0.25, 0.065, 0.196, seam)
+        lit.box(x + side * (w * 0.5 - 0.282), h + 0.062, z, 0.174, 0.044, 0.139, red)
+        b.box(x + side * w * 0.33, 0.105, z, 0.293, 0.21, d + 0.03, seam)
+        for (const k of [-1, 1]) {
+          b.box(x + side * w * 0.391, h - 0.071, z + k * d * 0.26, 0.24, 0.031, 0.013, steel)
+          b.box(x + side * w * 0.391, h - 0.134, z + k * d * 0.27, 0.09, 0.053, 0.062, seam)
+        }
+      }
+    }
+  }
+}
+
+function freewaySigns(scene: T.Scene, b: Batch) {
+  const ctx = canvas(1536, 384)
+  ctx.fillStyle = '#0b453d'
+  ctx.fillRect(0, 0, 1536, 384)
+  ctx.strokeStyle = '#d2efeb'
+  ctx.lineWidth = 9
+  ctx.beginPath()
+  ctx.roundRect(12, 12, 1512, 360, 21)
+  ctx.stroke()
+  ctx.fillStyle = '#f0fafb'
+  ctx.font = '900 117px sans-serif'
+  ctx.fillText('한강대교', 64, 169)
+  ctx.font = '600 50px sans-serif'
+  ctx.fillText('Hangang Bridge', 72, 252)
+  ctx.font = '800 77px sans-serif'
+  ctx.fillText('용산  Yongsan', 817, 148)
+  ctx.fillStyle = '#fac949'
+  ctx.fillRect(797, 191, 625, 112)
+  ctx.fillStyle = '#151f29'
+  ctx.font = '900 58px sans-serif'
+  ctx.fillText('통제구간    CLOSED', 835, 270)
+  ctx.fillStyle = '#f4f6ef'
+  ctx.fillRect(708, 41, 6, 298)
+  ctx.beginPath()
+  ctx.arc(575, 165, 81, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#1d5080'
+  ctx.beginPath()
+  ctx.arc(575, 165, 71, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = 'white'
+  ctx.font = 'bold 81px Arial'
+  ctx.fillText('21', 531, 192)
+  const label = new T.MeshBasicMaterial({ map: artwork(ctx), color: 0xb3c5c9 })
+  for (const side of [-1, 1]) {
+    const z = -36 * side,
+      x = -4.68 * side
+    b.box(x, 6.17, z, 8.21, 2.14, 0.255, deep)
+    for (const dx of [-2.97, 2.97]) {
+      b.box(x + dx, 7.74, z, 0.166, 1.38, 0.188, steel)
+      b.box(x + dx, 5.016, z + side * 0.126, 0.754, 0.109, 0.37, seam)
+    }
+    const panel = new T.Mesh(new T.PlaneGeometry(8, 2), label)
+    panel.position.set(x, 6.17, z + side * 0.136)
+    panel.rotation.y = side > 0 ? 0 : Math.PI
+    scene.add(panel)
+  }
+}
+
+// Project dirt at world scale so the texture stays continuous around bevels.
+function weatheredPaint(texture: T.DataTexture) {
+  const material = finish()
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.wearMap = { value: texture }
+    shader.vertexShader =
+      'varying vec3 exposed;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nexposed=position;')
+    shader.fragmentShader =
+      'varying vec3 exposed;uniform sampler2D wearMap;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+      #include <color_fragment>
+      vec2 surface=exposed.xz+vec2(.37,.95)*exposed.y;
+      vec3 wear=texture2D(wearMap,surface*.34).rgb;
+      vec3 streak=texture2D(wearMap,surface*vec2(.6,.077)).rgb;
+      float chips=smoothstep(.66,.83,.61*wear.g+.39*wear.r);
+      float shade=.61+.268*wear.r+.24*streak.b+.17*streak.g;
+      shade*=.71+.29*smoothstep(.0,.55,exposed.y);
+      float rust=max(.0,.462-streak.b)*1.03;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.146,.057,.021),rust);
+      diffuseColor.rgb*=shade*(1.-chips*.72);
+    `,
+      )
+  }
+  return material
+}
+
+function plates(scene: T.Scene, cover: number[][]) {
+  const ctx = canvas(1024, 256)
+  ctx.fillStyle = '#273138'
+  ctx.fillRect(0, 0, 1024, 256)
+  ctx.strokeStyle = '#acb5b5'
+  ctx.lineWidth = 8
+  ctx.strokeRect(8, 8, 1008, 240)
+  ctx.fillStyle = '#f3ba65'
+  ctx.fillRect(26, 29, 194, 195)
+  ctx.fillStyle = '#151f24'
+  ctx.beginPath()
+  ctx.moveTo(123, 49)
+  ctx.lineTo(42, 200)
+  ctx.lineTo(204, 200)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = '#ffcc58'
+  ctx.font = '900 119px Arial'
+  ctx.fillText('!', 103, 184)
+  ctx.fillStyle = '#d7d9d5'
+  ctx.font = 'bold 104px sans-serif'
+  ctx.fillText('차 량 진 입 금 지', 254, 128)
+  ctx.font = 'bold 57px Arial'
+  ctx.fillText('ROAD  CLOSED    /    04', 264, 205)
+  for (const x of [26, 998])
+    for (const y of [21, 235]) {
+      ctx.fillStyle = '#101719'
+      ctx.beginPath()
+      ctx.arc(x, y, 8, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  const map = artwork(ctx)
+  const panels = new T.InstancedMesh(
+    new T.PlaneGeometry(0.863, 0.219),
+    new T.MeshPhongMaterial({ map }),
+    cover.length * 2,
+  )
+  const matrix = new T.Matrix4()
+  let index = 0
+  for (const [j, [x, z, , h, d]] of cover.entries()) {
+    for (const s of [-1, 1]) {
+      const crate = j % 3 === 1
+      matrix.makeRotationY(s > 0 ? 0 : Math.PI)
+      matrix.multiply(new T.Matrix4().makeRotationX(crate ? 0 : -0.53 * s))
+      matrix.setPosition(x, crate ? h * 0.566 : 0.384, z + s * (crate ? d * 0.56 + 0.032 : d * 0.448))
+      panels.setMatrixAt(index++, matrix)
+    }
+  }
+  scene.add(panels)
+}
+
+function objective(scene: T.Scene, b: Batch, x: number, z: number, index: number) {
+  b.box(x, 0.17, z, 1.14, 0.34, 0.82, deep, 0, true)
+  b.box(x, 1, z, 0.81, 1.58, 0.52, seam)
+  const bars = new Batch()
+  for (const dx of [-0.45, 0.45]) {
+    b.box(x + dx, 1.024, z, 0.22, 1.64, 0.683, steel, 0, true)
+    b.box(x + dx, 0.991, z, 0.243, 0.82, 0.696, deep)
+    bars.box(x + dx, 1.065, z, 0.091, 1.174, 0.713, blue)
+  }
+  b.box(x, 1.709, z, 1.131, 0.258, 0.815, pale, 0, true)
+  for (let j = 0; j < 6; j++) bars.box(x, 0.466 + j * 0.071, z, 0.617, 0.039, 0.61, blue)
+  bars.box(x, 1.83, z, 0.791, 0.056, 0.588, blue)
+  const signal = bars.mesh(lamps(2.1))
+  const label = canvas(256, 256)
+  label.fillStyle = '#061221'
+  label.fillRect(0, 0, 256, 256)
+  label.fillStyle = '#9bffff'
+  label.font = 'bold 159px Arial'
+  label.textAlign = 'center'
+  label.fillText(index === 0 ? 'A' : 'B', 128, 161)
+  label.font = '700 36px sans-serif'
+  label.fillText('전력 차단', 128, 222)
+  const dial = new T.Mesh(new T.PlaneGeometry(0.638, 0.638), new T.MeshBasicMaterial({ map: artwork(label) }))
+  dial.position.set(x, 1.207, z + 0.309)
+  const rear = dial.clone()
+  rear.position.z = z - 0.309
+  rear.rotation.y = Math.PI
+  const cone = beacon(blue, 0.38, 5.7)
+  cone.position.set(x, 1.86, z)
+  const floor = new T.Mesh(
+    new T.RingGeometry(1.14, 1.19, 58).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ color: blue }),
+  )
+  floor.position.set(x, 0.018, z)
+  scene.add(signal, dial, rear, cone, floor)
+  return (m: Mission) => {
+    const on = m.power <= index
+    signal.material.color.setScalar(on ? 1.71 + 0.7 * Math.sin(m.time * 4) : 0.019)
+    dial.material.color.setScalar(on ? 1.1 : 0.077)
+    cone.visible = floor.visible = on
+    cone.material.uniforms.time.value = m.time
+    floor.scale.setScalar(1 + 0.06 * Math.sin(4 * m.time))
+  }
+}
+
+function beacon(color: number, radius: number, height: number) {
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    side: T.DoubleSide,
+    uniforms: { tint: { value: new T.Color(color) }, time: { value: 0 } },
+    vertexShader: `varying vec2 v;
+    void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `
+      uniform vec3 tint;
+      uniform float time;
+      varying vec2 v;
+      void main(){
+        float bands=pow(max(.0,cos(v.y*23.-time*4.5)),16.);
+        float column=pow(max(.0,cos(v.x*62.832)),38.);
+        gl_FragColor=vec4(tint,(.174+.39*bands+.26*column)*pow(1.-v.y,1.74));
+      }`,
+  })
+  return new T.Mesh(
+    new T.CylinderGeometry(radius * 1.39, radius, height, 46, 1, true).translate(0, height * 0.5, 0),
+    material,
+  )
+}
+
+function extraction(scene: T.Scene) {
+  const group = new T.Group()
+  const marker = beacon(0xffb23f, 1.93, 13)
+  group.position.set(0, 0.021, -43)
+  group.add(marker)
+  const markings = new Batch()
+  for (let i = 0; i < 8; i++) {
+    markings.part(new T.RingGeometry(1.73, 1.876, 12, 1, (i * Math.PI) / 4, 0.664), ochre, 0, 0, 0, [
+      -Math.PI / 2,
+      0,
+      0,
+    ])
+  }
+  markings.box(0, 0, 0, 2.1, 0.024, 0.17, white)
+  for (const s of [-1, 1]) markings.box(0.962 * s, 0, 0, 0.185, 0.024, 2.16, white)
+  group.add(markings.mesh(lamps()))
+  scene.add(group)
+  return (m: Mission) => {
+    group.visible = !m.boss
+    marker.material.uniforms.time.value = m.time
+  }
+}
+
+export function createBridge(scene: T.Scene, cover: number[][]) {
+  scene.fog = new T.FogExp2(0xb28f84, 0.0091)
+  const key = new T.DirectionalLight(0xffc384, 2.31)
+  key.position.set(0.38, 0.192, -0.91)
+  const fill = new T.DirectionalLight(0x87d2fa, 0.84)
+  fill.position.set(-0.6, 0.62, 0.421)
+  scene.add(key, fill, new T.HemisphereLight(0xcbe7ff, 0x5f5467, 1.44))
+  const weather = makeWeather()
+  const dawn = createDawn(scene, weather)
+  const deck = road(scene, cover, weather)
+  const frame = new Batch(),
+    lights = new Batch(),
+    markers = new Batch()
+  arch(frame, lights, markers)
+  rails(frame, lights)
+  barricades(frame, lights, cover)
+  freewaySigns(scene, frame)
+  plates(scene, cover)
+  const alpha = objective(scene, frame, -7, 15, 0)
+  const bravo = objective(scene, frame, 7, -8, 1)
+  const exit = extraction(scene)
+  const warning = markers.mesh(lamps())
+  scene.add(frame.mesh(weatheredPaint(weather)), lights.mesh(lamps()), warning)
+  const carrier = createCarrier(scene)
+  return {
+    setReflections: deck.setReflections,
+    update(m: Mission, dt: number, camera: T.PerspectiveCamera) {
+      dawn.update(m.time)
+      deck.update(m)
+      alpha(m)
+      bravo(m)
+      exit(m)
+      warning.material.color.setScalar(0.24 + 2.8 * Math.max(0, Math.sin(m.time * 3.1)) ** 7)
+      carrier(m, dt, camera)
+    },
+    dispose() {
+      deck.dispose()
+      dawn.dispose()
+      weather.dispose()
+    },
+  }
+}

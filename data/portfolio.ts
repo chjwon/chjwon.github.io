@@ -85,12 +85,21 @@ export interface PortfolioData {
   education: Education[];
   publications: Publication[];
   experience: Experience[];
+  game: { title: string; category: string; description: string; cover: string; url: string };
   projects: Project[];
   hobbies: Hobby[];
   currentLocation: CurrentLocation;
 }
 
 export const portfolio: PortfolioData = {
+  game: {
+    title: 'Seoul Blackout',
+    category: 'Single-player FPS',
+    description: 'Fight through a citywide blackout in four chapters, from a Seoul metro platform to the Han River.',
+    cover: '/games/seoul-blackout/haejin.webp',
+    url: '/games/seoul-blackout/',
+  },
+
   // ── Basic Info ──────────────────────────────────────────────
   name: 'Jae Won Choi',
   title: 'Ph.D. Student in Computer Science',

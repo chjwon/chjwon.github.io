@@ -1,0 +1,412 @@
+import { WebGLRenderer } from 'three'
+import { createWorld } from './world'
+import { createHud } from './hud'
+import { clamp, controls, distance, Mission, type Chapter, type Difficulty } from './mission'
+import { Soundscape } from './audio'
+
+export type Settings = {
+  ko: boolean
+  muted: boolean
+  sensitivity: number
+  quality: 'auto' | 'high' | 'low'
+  chapter: Chapter
+  difficulty: Difficulty
+}
+export type Summary = Pick<
+  Mission,
+  'time' | 'score' | 'frags' | 'accuracy' | 'recovered' | 'power' | 'difficulty' | 'chapter' | 'busHP'
+>
+export type Screen = 'menu' | 'paused' | 'playing' | 'won' | 'lost' | 'error'
+export function createGame(
+  canvas: HTMLCanvasElement,
+  overlay: HTMLCanvasElement,
+  change: (screen: Screen, result?: Summary) => void,
+  initialChapter: Chapter = 1,
+) {
+  // The canvas keeps its WebGL context and pixel unpack state between chapters.
+  // Keep one renderer for its lifetime and dispose only the outgoing scene.
+  const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+  renderer.autoClear = false
+  let world = createWorld(renderer, initialChapter)
+  const hud = createHud(overlay)
+  const audio = new Soundscape()
+  const touch = matchMedia('(pointer: coarse)').matches
+  let settings: Settings
+  let m = new Mission('standard', initialChapter)
+  let running = false,
+    locked = false,
+    low = false,
+    frames = 0,
+    seconds = 0
+  let frame = 0,
+    last = 0,
+    swayX = 0,
+    swayY = 0,
+    trigger = false
+  let afterAction = 0,
+    intro = 0
+  const i = controls()
+  const keys = new Set<string>()
+  const abort = new AbortController()
+  const opts = { signal: abort.signal }
+  function resize() {
+    const w = Math.max(1, canvas.clientWidth),
+      h = Math.max(1, canvas.clientHeight)
+    world.resize(w, h, low)
+    hud.resize(w, h)
+  }
+  function resetInput() {
+    keys.clear()
+    Object.assign(i, controls())
+    trigger = false
+    swayX = swayY = 0
+    moveId = aimId = fireId = -1
+    moveStick(0, 0)
+  }
+  function stop() {
+    clearTimeout(afterAction)
+    running = false
+    cancelAnimationFrame(frame)
+    resetInput()
+    if (document.pointerLockElement === canvas) document.exitPointerLock()
+    locked = false
+  }
+  function pause() {
+    if (!running) return
+    stop()
+    audio.pause()
+    change('paused')
+  }
+  function loop(now: number) {
+    if (!running) return
+    const elapsed = last ? Math.max((now - last) / 1000, 0.001) : 1 / 60
+    last = now
+    const dt = Math.min(elapsed, 0.1)
+    if (settings.quality === 'auto' && !low && m.time > 1) {
+      frames++
+      seconds += elapsed
+      if (seconds >= 2.5) {
+        if (frames / seconds < 38) {
+          low = true
+          resize()
+        }
+        frames = seconds = 0
+      }
+    }
+    if (!touch) {
+      const held = (a: string, b: string) => Number(keys.has(a) || keys.has(b))
+      i.forward = held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown')
+      i.right = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft')
+      i.sprint = !!held('ShiftLeft', 'ShiftRight')
+      i.crouch = keys.has('KeyC')
+    }
+    if (intro < 4) {
+      const skip = i.jump || i.interact || trigger || i.fire || i.aim
+      const prev = intro
+      intro = skip ? 4 : Math.min(4, intro + dt * (m.chapter === 1 ? 1 : 1.7))
+      if (!skip) {
+        if (m.chapter === 1 && prev < 0.85 && intro >= 0.85) audio.play('blackout', 0, 0)
+        if (m.chapter === 1 && prev < 2.1 && intro >= 2.1) audio.play('emergency', 0, 0)
+        if (prev < 3.1 && intro >= 3.1) audio.play('ready', 0, 0)
+      }
+      i.jump = i.interact = i.grenade = i.reload = false
+      if (intro < 4) {
+        world.render(m, dt, 0, 0, intro / 4)
+        hud.intro(intro / 4, settings.ko, touch, m.chapter)
+        frame = requestAnimationFrame(loop)
+        return
+      }
+    }
+    const fire = i.fire
+    i.fire = fire || trigger || keys.has('KeyF')
+    trigger = false
+    // Substep to keep ballistics and collision stable on slow displays.
+    const n = Math.ceil(dt * 100)
+    for (let step = 0; step < n; step++) m.tick(i, dt / n)
+    i.fire = fire
+    for (const e of m.events)
+      if (e.type === 'sound') {
+        const p = e.at
+        const angle = p ? Math.atan2(p.x - m.player.x, m.player.z - p.z) - m.yaw : 0
+        audio.play(e.name, Math.sin(angle), p ? distance(m.player, p) : 0)
+      }
+    world.render(m, dt, swayX, swayY)
+    hud.render(m, world.camera, settings.ko, touch, !locked && !touch)
+    m.events.length = 0
+    swayX *= Math.exp(-dt * 10)
+    swayY *= Math.exp(-dt * 10)
+    if (m.status === 'playing') frame = requestAnimationFrame(loop)
+    else {
+      stop()
+      const { time, score, frags, accuracy, recovered, power, difficulty, chapter, busHP } = m
+      if (m.status === 'won' && (m.chapter === 1 || m.chapter === 4)) {
+        const leave = (t: number) => {
+          const seconds = Math.min((t - now) / 1000, 4.8)
+          world.departure(m, seconds, (t - last) / 1000)
+          last = t
+          if (seconds < 4.8) frame = requestAnimationFrame(leave)
+        }
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) world.departure(m, 0, 0)
+        else frame = requestAnimationFrame(leave)
+      }
+      afterAction = window.setTimeout(() => audio.pause(), 5000)
+      change(m.status, { time, score, frags, accuracy, recovered, power, difficulty, chapter, busHP })
+    }
+  }
+  function start(value: Settings, resume: boolean) {
+    if (running) return
+    clearTimeout(afterAction)
+    cancelAnimationFrame(frame)
+    settings = value
+    if (!resume) {
+      intro = matchMedia('(prefers-reduced-motion: reduce)').matches ? 4 : 0
+      m = new Mission(value.difficulty, value.chapter)
+      if (world.chapter !== value.chapter) {
+        world.dispose()
+        try {
+          world = createWorld(renderer, value.chapter)
+        } catch (e) {
+          console.error(e)
+          change('error')
+          return
+        }
+      }
+      world.clear()
+    }
+    resetInput()
+    running = true
+    last = frames = seconds = 0
+    low = value.quality === 'low' || (value.quality === 'auto' && (touch || (resume && low)))
+    if (!touch && canvas.requestPointerLock) {
+      try {
+        canvas.requestPointerLock()?.catch(() => {
+          locked = false
+        })
+      } catch {
+        locked = false
+      }
+    }
+    audio.mute(value.muted)
+    audio.start()
+    resize()
+    change('playing')
+    frame = requestAnimationFrame(loop)
+  }
+  function look(dx: number, dy: number) {
+    if (intro < 4) return
+    const sensitivity = (touch ? 0.0044 : 0.0022) * settings.sensitivity * (1 - 0.58 * m.aim)
+    m.yaw += dx * sensitivity
+    m.pitch = clamp(m.pitch - dy * sensitivity, -1.45, 1.45)
+    swayX = clamp(swayX + dx * 0.012, -1, 1)
+    swayY = clamp(swayY + dy * 0.012, -1, 1)
+  }
+  document.addEventListener(
+    'pointerlockchange',
+    () => {
+      if (document.pointerLockElement === canvas) {
+        if (running) locked = true
+        else document.exitPointerLock()
+      } else if (locked) pause()
+    },
+    opts,
+  )
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!running || e.metaKey || e.altKey) return
+      if (['Escape', 'KeyP'].includes(e.code)) {
+        pause()
+        return
+      }
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault()
+      keys.add(e.code)
+      if (e.repeat) return
+      switch (e.code) {
+        case 'KeyE':
+          i.interact = true
+          break
+        case 'KeyR':
+          i.reload = true
+          break
+        case 'KeyG':
+          i.grenade = true
+          break
+        case 'Space':
+          i.jump = true
+          break
+        case 'KeyL':
+          i.light = true
+          break
+        case 'KeyF':
+          trigger = true
+          break
+      }
+    },
+    opts,
+  )
+  window.addEventListener('keyup', (e) => keys.delete(e.code), opts)
+  window.addEventListener(
+    'mousemove',
+    (e) => {
+      if (!running || touch) return
+      if (locked || e.buttons & 1) look(e.movementX, e.movementY)
+    },
+    opts,
+  )
+  canvas.addEventListener(
+    'mousedown',
+    (e) => {
+      if (!running || touch) return
+      if (e.button === 0 && locked) {
+        i.fire = true
+        trigger = true
+      }
+      if (e.button === 2) i.aim = true
+    },
+    opts,
+  )
+  window.addEventListener(
+    'mouseup',
+    (e) => {
+      if (touch) return
+      if (e.button === 0) i.fire = false
+      if (e.button === 2) i.aim = false
+    },
+    opts,
+  )
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault(), opts)
+  let moveId = -1,
+    aimId = -1,
+    fireId = -1,
+    fireX = 0,
+    fireY = 0,
+    startX = 0,
+    startY = 0,
+    lastX = 0,
+    lastY = 0
+  const stick = canvas.parentElement!.querySelector<HTMLElement>('[data-stick]')
+  const moveStick = (x: number, y: number) => {
+    if (stick) stick.style.transform = 'translate(' + x + 'px,' + y + 'px)'
+  }
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!running || !touch || !(e.target instanceof HTMLElement)) return
+      switch (e.target.dataset.action) {
+        case 'torch':
+          i.light = true
+          return
+        case 'fire':
+          fireId = e.pointerId
+          fireX = e.clientX
+          fireY = e.clientY
+          trigger = i.fire = true
+          return
+        case 'aim':
+          i.aim = !i.aim
+          return
+        case 'grenade':
+          i.grenade = true
+          return
+        case 'reload':
+          i.reload = true
+          return
+        case 'use':
+          i.interact = true
+          return
+        case 'pause':
+          pause()
+          return
+      }
+      if (e.target !== canvas) return
+      if (e.clientX < canvas.clientWidth * 0.4 && moveId < 0) {
+        moveId = e.pointerId
+        startX = e.clientX
+        startY = e.clientY
+      } else if (aimId < 0) {
+        aimId = e.pointerId
+        lastX = e.clientX
+        lastY = e.clientY
+      }
+    },
+    opts,
+  )
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!running || !touch) return
+      if (e.pointerId === moveId) {
+        const dx = e.clientX - startX,
+          dy = e.clientY - startY
+        i.right = clamp(dx / 38, -1, 1)
+        i.forward = clamp(-dy / 38, -1, 1)
+        i.sprint = dy < -56
+        moveStick(i.right * 29, -i.forward * 29)
+      }
+      if (e.pointerId === aimId) {
+        look(e.clientX - lastX, e.clientY - lastY)
+        lastX = e.clientX
+        lastY = e.clientY
+      } else if (e.pointerId === fireId) {
+        look(e.clientX - fireX, e.clientY - fireY)
+        fireX = e.clientX
+        fireY = e.clientY
+      }
+    },
+    opts,
+  )
+  function release(e: PointerEvent) {
+    if (e.pointerId === moveId) {
+      moveId = -1
+      i.right = i.forward = 0
+      i.sprint = false
+      moveStick(0, 0)
+    }
+    if (e.pointerId === aimId) aimId = -1
+    if (e.pointerId === fireId) {
+      fireId = -1
+      i.fire = false
+    }
+  }
+  window.addEventListener('pointerup', release, opts)
+  window.addEventListener('pointercancel', release, opts)
+  window.addEventListener('blur', pause, opts)
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.hidden) pause()
+    },
+    opts,
+  )
+  window.addEventListener(
+    'resize',
+    () => {
+      if (running) resize()
+    },
+    opts,
+  )
+  canvas.addEventListener(
+    'webglcontextlost',
+    () => {
+      stop()
+      audio.pause()
+      change('error')
+    },
+    opts,
+  )
+  return {
+    start,
+    title() {
+      stop()
+      audio.dispose()
+    },
+    mute: (value: boolean) => audio.mute(value),
+    dispose() {
+      stop()
+      abort.abort()
+      world.dispose()
+      renderer.dispose()
+      audio.dispose()
+    },
+  }
+}

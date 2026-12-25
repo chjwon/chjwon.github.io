@@ -548,3 +548,8 @@ html:has(.paper-preview[open]) { overflow: hidden; }
   .token-eye { min-width: 36px; min-height: 36px; margin-block: -7px; }
   .token-tooltip { bottom: calc(100% + 7px); }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .blackout-card img { transition: transform 500ms ease; }
+  .blackout-card:is(:hover, :focus-visible) img { transform: scale(1.035); }
+}

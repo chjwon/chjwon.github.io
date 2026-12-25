@@ -1,0 +1,426 @@
+import type { Sound } from './mission'
+
+// Bake one-shot effects once in memory. A burst then costs one source and
+// one panner per shot, independent of how many layers make up its sound.
+const rate = 24000
+const tau = Math.PI * 2
+const volume = 0.66
+const random = () => Math.random() * 2 - 1
+const filterRate = (hz: number) => 1 - Math.exp((-tau * hz) / rate)
+
+class Clip {
+  readonly pcm: Float32Array
+  constructor(seconds: number, data?: Float32Array) {
+    this.pcm = data ?? new Float32Array(Math.ceil(seconds * rate))
+  }
+
+  // Linear attack, optional plateau, then exponential release.
+  private layer(at: number, length: number, gain: number, attack: number, hold: number, sample: () => number) {
+    const offset = Math.round(at * rate)
+    const end = Math.min(this.pcm.length - offset, Math.round(length * rate))
+    const rise = Math.max(1, Math.round(attack * rate))
+    const release = rise + Math.round(hold * rate)
+    const decay = Math.exp(-6 / Math.max(1, end - release))
+    let level = gain
+    for (let i = 0; i < end; i++) {
+      this.pcm[offset + i] += sample() * level * Math.min(1, i / rise)
+      if (i >= release) level *= decay
+    }
+    return this
+  }
+
+  // Difference of two one-pole filters, with compensation for narrow bands.
+  noise(at: number, length: number, gain: number, low: number, high: number, attack = 0.0003, hold = 0) {
+    let a = 0,
+      b = 0
+    const alpha = filterRate(low),
+      beta = filterRate(high)
+    return this.layer(at, length, gain / Math.sqrt(beta - alpha), attack, hold, () => {
+      const white = random()
+      a += alpha * (white - a)
+      b += beta * (white - b)
+      return b - a
+    })
+  }
+
+  sweep(at: number, length: number, gain: number, from: number, to = from, attack = 0.0006, hold = 0) {
+    let phase = 0,
+      speed = (tau * from) / rate
+    const ratio = Math.pow(to / from, 1 / (length * rate))
+    return this.layer(at, length, gain, attack, hold, () => {
+      phase += speed
+      speed *= ratio
+      return Math.sin(phase)
+    })
+  }
+
+  metal(at: number, gain: number, hz: number) {
+    return this.noise(at, 0.057, gain, 950, 8900)
+      .sweep(at, 0.086, 0.42 * gain, hz, hz * 0.95)
+      .sweep(at + 0.002, 0.139, 0.21 * gain, hz * 2.48, hz * 2.46)
+  }
+}
+
+function effect(name: Sound): Clip {
+  switch (name) {
+    case 'blackout':
+      // Bus breaker slams open. The transformer winds down behind the arc.
+      return new Clip(1.64)
+        .noise(0, 0.088, 0.89, 1210, 9810, 0.0001)
+        .metal(0.002, 0.54, 605)
+        .noise(0.012, 0.48, 0.65, 41, 487, 0.007)
+        .sweep(0.003, 0.68, 0.44, 104, 23, 0.006)
+        .sweep(0.037, 1.38, 0.23, 126, 29, 0.044, 0.32)
+        .sweep(0.034, 0.94, 0.093, 254, 65, 0.003, 0.21)
+        .noise(0.081, 0.89, 0.29, 143, 980, 0.032)
+        .noise(0.133, 0.17, 0.25, 1700, 8830)
+        .metal(0.241, 0.171, 828)
+        .metal(0.394, 0.117, 468)
+    case 'emergency':
+      return new Clip(1.14)
+        .metal(0.001, 0.37, 653)
+        .noise(0.013, 0.35, 0.31, 85, 640)
+        .noise(0.076, 0.08, 0.22, 1440, 9340)
+        .noise(0.133, 0.093, 0.21, 1490, 8910)
+        .sweep(0.117, 0.89, 0.129, 73, 121, 0.19, 0.21)
+        .sweep(0.211, 0.7, 0.06, 255, 233, 0.04, 0.37)
+        .metal(0.324, 0.18, 939)
+        .sweep(0.365, 0.32, 0.081, 832, 840, 0.009, 0.125)
+        .sweep(0.647, 0.32, 0.065, 832, 840, 0.009, 0.107)
+    case 'ready':
+      return new Clip(0.89)
+        .noise(0, 0.37, 0.124, 310, 3570, 0.118)
+        .metal(0.103, 0.173, 802)
+        .noise(0.183, 0.217, 0.31, 367, 4880, 0.048)
+        .metal(0.239, 0.36, 620)
+        .metal(0.34, 0.294, 1142)
+        .noise(0.344, 0.31, 0.307, 72, 790)
+        .metal(0.394, 0.191, 2244)
+        .noise(0.407, 0.38, 0.121, 320, 1410, 0.037)
+    case 'rifle': {
+      // Gas crack, recoil, bolt return, then a case hitting the tiles.
+      const shot = new Clip(0.78)
+        .noise(0, 0.048, 0.98, 950, 10500, 0.0001)
+        .noise(0.001, 0.12, 0.93, 160, 1800)
+        .noise(0.005, 0.28, 0.62, 48, 410, 0.002)
+        .sweep(0.001, 0.135, 0.49, 154, 38, 0.002)
+        .noise(0.004, 0.042, 0.56, 2000, 9800, 0.0004)
+        .sweep(0.009, 0.174, 0.239, 99, 48, 0.002)
+        .noise(0.018, 0.089, 0.34, 423, 5310, 0.001)
+        .metal(0.033, 0.156, 1770)
+        .metal(0.046, 0.22, 845)
+        .noise(0.081, 0.36, 0.21, 112, 1010, 0.006)
+        .noise(0.142, 0.43, 0.071, 480, 2380, 0.012)
+        .metal(0.356, 0.07, 2910)
+        .metal(0.45, 0.047, 2700)
+        .metal(0.518, 0.025, 2570)
+      // Soft saturation on the pressure transient before mixing in the room.
+      for (let i = 0; i < shot.pcm.length; i++) shot.pcm[i] = Math.tanh(shot.pcm[i] * 1.38) * 0.91
+      return shot
+    }
+    case 'click':
+      return new Clip(0.18).metal(0, 0.23, 1230).metal(0.026, 0.12, 865)
+    case 'reload':
+      return new Clip(1.22)
+        .metal(0.065, 0.28, 1220)
+        .noise(0.15, 0.34, 0.14, 230, 4200, 0.05)
+        .metal(0.24, 0.21, 770)
+        .noise(0.57, 0.52, 0.095, 420, 2400, 0.13)
+        .metal(0.917, 0.29, 580)
+        .noise(0.936, 0.19, 0.33, 107, 850)
+        .metal(0.989, 0.2, 1560)
+    case 'rack':
+      return new Clip(0.38)
+        .metal(0, 0.31, 880)
+        .noise(0.026, 0.18, 0.29, 490, 4900, 0.025)
+        .metal(0.126, 0.38, 1060)
+        .noise(0.128, 0.21, 0.34, 64, 630)
+    case 'step':
+      return new Clip(0.34)
+        .noise(0, 0.21, 0.19, 55, 350, 0.006)
+        .noise(0.016, 0.17, 0.088, 240, 1850, 0.009)
+        .noise(0.058, 0.218, 0.042, 840, 5200, 0.016)
+        .sweep(0.018, 0.147, 0.057, 102, 49, 0.004)
+    case 'impact':
+      return new Clip(0.31)
+        .metal(0, 0.55, 1640)
+        .noise(0, 0.155, 0.47, 330, 1600)
+        .noise(0.006, 0.146, 0.39, 2000, 8180)
+        .sweep(0.011, 0.204, 0.114, 2576, 1520)
+        .metal(0.041, 0.211, 2368)
+        .sweep(0.015, 0.145, 0.26, 317, 75)
+    case 'critical':
+      return new Clip(0.405)
+        .metal(0, 0.59, 2320)
+        .noise(0.005, 0.116, 0.51, 1780, 8520)
+        .metal(0.043, 0.33, 1862)
+        .sweep(0.014, 0.143, 0.305, 425, 71)
+        .noise(0, 0.173, 0.58, 390, 2100)
+        .sweep(0.022, 0.3, 0.26, 2180, 2070)
+        .sweep(0.023, 0.22, 0.118, 3510, 3390)
+    case 'kill':
+      return new Clip(1.44)
+        .noise(0, 0.091, 0.54, 1980, 10492)
+        .sweep(0.008, 0.46, 0.485, 135, 35, 0.001)
+        .noise(0.186, 0.531, 0.212, 1120, 6340)
+        .metal(0.66, 0.19, 768)
+        .metal(0.81, 0.15, 1293)
+        .metal(1.03, 0.098, 1458)
+        .noise(0, 0.343, 0.98, 130, 2400)
+        .noise(0.023, 0.674, 0.66, 31, 360)
+        .sweep(0.014, 0.23, 0.33, 1560, 188)
+        .metal(0.072, 0.37, 1745)
+        .metal(0.171, 0.17, 2480)
+        .metal(0.276, 0.13, 1625)
+    case 'warn':
+      return new Clip(0.73)
+        .sweep(0, 0.66, 0.116, 380, 1390, 0.51, 0.03)
+        .sweep(0, 0.6, 0.072, 402, 1390, 0.43, 0.02)
+        .noise(0.08, 0.62, 0.097, 790, 3510, 0.43)
+    case 'laser':
+      return new Clip(0.52)
+        .sweep(0, 0.207, 0.39, 1780, 74, 0.001, 0.038)
+        .sweep(0.008, 0.231, 0.21, 1847, 63, 0.001, 0.012)
+        .noise(0, 0.176, 0.67, 720, 6930)
+        .noise(0.016, 0.34, 0.43, 86, 720)
+    case 'pain':
+      return new Clip(0.46)
+        .noise(0, 0.29, 0.46, 67, 930)
+        .sweep(0.002, 0.24, 0.39, 155, 40, 0.005)
+        .noise(0.018, 0.39, 0.19, 1500, 4900, 0.015)
+    case 'toss':
+      return new Clip(0.57)
+        .metal(0.024, 0.148, 2670)
+        .metal(0.087, 0.087, 1756)
+        .noise(0.157, 0.34, 0.18, 125, 2640, 0.105)
+    case 'blast': {
+      const boom = new Clip(1.82)
+        .noise(0, 0.142, 1, 350, 7800)
+        .noise(0.005, 0.52, 1.25, 75, 1600)
+        .noise(0.036, 1.64, 0.98, 23, 246, 0.024)
+        .sweep(0.011, 0.79, 0.66, 92, 26, 0.016)
+        .noise(0.14, 1.2, 0.43, 38, 840, 0.028)
+      for (let i = 0; i < 11; i++) boom.metal(0.151 + Math.random() * 0.89, 0.136 - i * 0.009, 1700 + random() * 1010)
+      return boom
+    }
+    case 'bounce':
+      return new Clip(0.28).noise(0, 0.16, 0.36, 74, 570).metal(0, 0.33, 1129)
+    case 'power':
+      return new Clip(1.58)
+        .metal(0.02, 0.25, 660)
+        .noise(0.067, 0.51, 0.48, 61, 735)
+        .sweep(0.09, 1.4, 0.139, 43, 118, 0.19, 0.39)
+        .noise(0.14, 1.35, 0.12, 245, 3010, 0.18)
+        .metal(0.38, 0.14, 891)
+        .metal(0.489, 0.12, 1020)
+    case 'alarm': {
+      const alarm = new Clip(2.3)
+      for (const t of [0, 0.72, 1.44]) {
+        alarm.sweep(t, 0.41, 0.09, 861, 863, 0.016, 0.18).sweep(t, 0.38, 0.035, 1721, 1728, 0.017, 0.14)
+      }
+      return alarm
+    }
+    case 'radio':
+      return new Clip(1.14)
+        .noise(0, 0.24, 0.32, 350, 3810)
+        .sweep(0.08, 0.115, 0.09, 1340, 1325, 0.003, 0.04)
+        .noise(0.152, 0.84, 0.135, 820, 2390, 0.02, 0.45)
+        .noise(0.831, 0.182, 0.23, 374, 4260)
+        .metal(0.899, 0.15, 1240)
+    case 'train': {
+      // Approaching wheels, overhead whine and paired axle joints.
+      const train = new Clip(10.7)
+      let rumble = 0,
+        air = 0,
+        phase = 0
+      for (let i = 0; i < train.pcm.length; i++) {
+        const t = i / rate
+        const amplitude = Math.min(1, t / 3.6, (10.7 - t) / 4.6)
+        const white = random()
+        rumble += 0.041 * (white - rumble)
+        air += 0.37 * (white - air)
+        phase += (tau * (150 - 8.65 * t)) / rate
+        train.pcm[i] = amplitude * (1.09 * rumble + 0.16 * air + 0.06 * white + 0.062 * Math.sin(phase))
+      }
+      train.sweep(5.97, 3.65, 0.018, 1260, 1040, 0.56, 0.79)
+      for (let t = 1.48; t < 8.94; t += 0.526) {
+        const level = 0.23 * Math.sin(((t - 1.43) / 7.61) * Math.PI)
+        train.noise(t, 0.209, level, 81, 1290).noise(t + 0.112, 0.19, level, 134, 1165)
+      }
+      return train
+    }
+    case 'supply':
+      return new Clip(0.41)
+        .metal(0, 0.22, 980)
+        .metal(0.073, 0.18, 1347)
+        .sweep(0.093, 0.24, 0.088, 780, 1690, 0.004, 0.02)
+    case 'won':
+      return new Clip(2.23)
+        .noise(0, 1.61, 0.134, 380, 6730, 0.08, 0.18)
+        .noise(0.073, 1.71, 0.16, 47, 510, 0.27, 0.38)
+        .metal(0.938, 0.28, 739)
+        .sweep(1.03, 1.15, 0.11, 1060, 1056, 0.012)
+    case 'lost':
+      return new Clip(2.6)
+        .noise(0, 1.8, 0.36, 39, 527, 0.013)
+        .sweep(0.04, 2.17, 0.24, 110, 29, 0.09)
+        .sweep(0.097, 2.24, 0.036, 2676, 2430, 0.045)
+  }
+}
+
+function ambience(context: AudioContext) {
+  const buffer = context.createBuffer(2, rate * 6, rate)
+  for (let ch = 0; ch < 2; ch++) {
+    const pcm = buffer.getChannelData(ch)
+    let slow = 0,
+      mid = 0
+    for (let i = 0; i < pcm.length; i++) {
+      const white = random()
+      slow += 0.019 * (white - slow)
+      mid += 0.47 * (white - mid)
+      pcm[i] = 0.015 * white + 0.017 * mid + 0.113 * slow
+    }
+    const rain = new Clip(6, pcm)
+    for (let i = 0; i < 65; i++) {
+      const at = Math.random() * 5.85
+      const freq = 1750 + random() * 920
+      rain
+        .sweep(at, 0.087, 0.018 + random() * 0.011, freq, freq * 1.75, 0.001)
+        .noise(at, 0.118, 0.041, 1100, 8630, 0.001)
+    }
+    for (let i = 0; i < pcm.length; i++) pcm[i] *= 0.42
+  }
+  return buffer
+}
+
+// Stereo reflections from the platform canopy and opposite wall, followed
+// by a diffuse tail. A single convolution bus serves all positional cues.
+function platform(context: AudioContext) {
+  const impulse = context.createBuffer(2, context.sampleRate, context.sampleRate)
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch)
+    let smoothed = 0
+    for (let i = Math.round(0.019 * context.sampleRate); i < data.length; i++) {
+      smoothed += 0.51 * (random() - smoothed)
+      data[i] = smoothed * 0.012 * Math.exp((-6.35 * i) / context.sampleRate)
+    }
+    for (const [seconds, gain] of [
+      [0.015, 0.19],
+      [0.041, -0.13],
+      [0.107, 0.087],
+      [0.18, 0.047],
+    ]) {
+      data[Math.round(context.sampleRate * (seconds + ch * 0.005))] += gain
+    }
+  }
+  const room = context.createConvolver()
+  room.normalize = false
+  room.buffer = impulse
+  return room
+}
+
+function mixer(context: AudioContext) {
+  const output = context.createGain()
+  const limiter = context.createDynamicsCompressor()
+  limiter.threshold.value = -10
+  limiter.knee.value = 8
+  limiter.ratio.value = 9
+  limiter.attack.value = 0.003
+  limiter.release.value = 0.148
+  const room = platform(context)
+  room.connect(limiter)
+  limiter.connect(output)
+  output.connect(context.destination)
+  const rain = context.createBufferSource()
+  rain.buffer = ambience(context)
+  rain.loop = true
+  rain.connect(limiter)
+  rain.start()
+  return { output, limiter, rain, room }
+}
+
+export class Soundscape {
+  private context?: AudioContext
+  private mix?: ReturnType<typeof mixer>
+  private muted = false
+  private left = false
+  private readonly samples = new Map<Sound, AudioBuffer>()
+
+  start() {
+    if (typeof window === 'undefined') return
+    if (!this.context) {
+      const Audio =
+        window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!Audio) return
+      try {
+        this.context = new Audio({ latencyHint: 'interactive' })
+        this.mix = mixer(this.context)
+        this.mix.output.gain.value = this.muted ? 0 : volume
+      } catch {
+        // A blocked or unavailable sound device must not prevent play.
+        this.dispose()
+        return
+      }
+    }
+    void this.context.resume().catch(() => {})
+  }
+
+  mute(muted: boolean) {
+    this.muted = muted
+    if (this.context && this.mix) {
+      this.mix.output.gain.setTargetAtTime(muted ? 0 : volume, this.context.currentTime, 0.009)
+    }
+  }
+
+  pause() {
+    if (this.context) void this.context.suspend().catch(() => {})
+  }
+
+  play(name: Sound, pan = 0, distance = 0) {
+    const ctx = this.context,
+      mix = this.mix
+    if (!ctx || !mix || this.muted || ctx.state === 'closed') return
+    let clip = this.samples.get(name)
+    if (!clip) {
+      const data = effect(name).pcm
+      if (name === 'blast' || name === 'laser' || name === 'kill' || name === 'blackout') {
+        for (let i = 0; i < data.length; i++) data[i] = Math.tanh(data[i])
+      }
+      clip = ctx.createBuffer(1, data.length, rate)
+      clip.getChannelData(0).set(data)
+      this.samples.set(name, clip)
+    }
+    if (name === 'step') {
+      this.left = !this.left
+      pan = this.left ? -0.14 : 0.14
+    }
+    const source = ctx.createBufferSource()
+    source.buffer = clip
+    source.playbackRate.value = 1 + random() * (name === 'step' ? 0.107 : name === 'train' ? 0 : 0.032)
+    const level = ctx.createGain()
+    level.gain.value = 1 / Math.sqrt(1 + (distance / 13) ** 2)
+    source.connect(level)
+    const stereo = ctx.createStereoPanner?.()
+    if (stereo) {
+      stereo.pan.value = Math.max(-1, Math.min(1, pan))
+      level.connect(stereo)
+    }
+    const spatial = stereo ?? level
+    spatial.connect(mix.limiter)
+    spatial.connect(mix.room)
+    source.onended = () => {
+      source.disconnect()
+      level.disconnect()
+      stereo?.disconnect()
+    }
+    source.start(ctx.currentTime + Math.min(0.11, distance / 343))
+  }
+
+  dispose() {
+    this.mix?.rain.stop()
+    if (this.context) void this.context.close().catch(() => {})
+    this.samples.clear()
+    this.mix = undefined
+    this.context = undefined
+  }
+}

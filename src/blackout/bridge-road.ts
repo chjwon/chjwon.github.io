@@ -1,0 +1,213 @@
+import * as T from 'three'
+import { Reflector } from 'three/addons/objects/Reflector.js'
+import { artwork, canvas, sequence } from './bridge-mesh'
+import type { Mission } from './mission'
+
+function markings(cover: number[][]) {
+  const w = 1024,
+    h = 4096,
+    c = canvas(w, h),
+    rand = sequence(32041)
+  c.fillStyle = '#403e42'
+  c.fillRect(0, 0, w, h)
+  c.translate(w * 0.5, h * 0.5)
+  c.scale(w / 21, h / 104)
+  for (let i = -2; i < 2; i++) {
+    c.fillStyle = i === -2 || i === 1 ? '#41444a' : '#3a3d45'
+    c.fillRect(i * 4.4, -52, 4.4, 104)
+    c.fillStyle = '#2b3037'
+    c.fillRect(i * 4.4, -52, 0.024, 104)
+    for (const dx of [0.9, 3.5]) {
+      const x = i * 4.4 + dx
+      for (let j = 0; j < 280; j++) {
+        c.fillStyle = 'rgba(1,5,7,.019)'
+        c.fillRect(x + (rand() - 0.5) * 0.47, rand() * 104 - 52, 0.012 + rand() * 0.14, 0.21 + rand() * 7)
+      }
+    }
+  }
+  for (const side of [-1, 1]) {
+    c.fillStyle = '#f4a939'
+    c.fillRect(0.16 * side - 0.063, -52, 0.126, 104)
+    c.fillStyle = '#d8d7cc'
+    c.fillRect(9.06 * side - 0.072, -52, 0.144, 104)
+    for (let z = -51; z < 52; z += 6.6) c.fillRect(4.62 * side - 0.093, z, 0.186, 3.51)
+    for (let z = -51; z < 52; z += 0.71) {
+      c.save()
+      c.translate(9.58 * side, z)
+      c.rotate(side * -0.47)
+      c.fillRect(-0.24, -0.035, 0.48, 0.07)
+      c.restore()
+    }
+    for (const z of [-36, -15, 10, 32])
+      for (const lane of [2.39, 6.86]) {
+        c.save()
+        c.translate(side * lane, z)
+        if (side < 0) c.rotate(Math.PI)
+        c.fillRect(-0.12, -0.3, 0.24, 2.4)
+        c.beginPath()
+        c.moveTo(0, -2.36)
+        c.lineTo(-0.71, 0.42)
+        c.lineTo(0, -0.17)
+        c.lineTo(0.71, 0.42)
+        c.fill()
+        c.restore()
+      }
+    for (const z of [-25, 0, 25]) {
+      c.save()
+      c.translate(6.79 * side, z)
+      c.scale(1, 2)
+      if (side < 0) c.rotate(Math.PI)
+      c.font = 'bold 1.3px Arial'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText('60', 0, 0)
+      c.strokeStyle = '#c8c7c3'
+      c.lineWidth = 0.084
+      c.beginPath()
+      c.arc(0, 0, 1.23, 0, Math.PI * 2)
+      c.stroke()
+      c.restore()
+    }
+    // Cast long lattice shadows across the wet asphalt.
+    for (let z = -90; z < 50; z += 6) {
+      const x = side * 10.7
+      const height = 2.1 + 16.5 * Math.max(0, 1 - (((z + 48) % 96) - 48) ** 2 / 2304)
+      c.strokeStyle = 'rgba(3,13,26,.22)'
+      c.lineWidth = 0.42
+      c.beginPath()
+      c.moveTo(x, z)
+      c.lineTo(x - height * 1.89, z + height * 4.47)
+      c.stroke()
+    }
+  }
+  for (let i = 0; i < 28000; i++) {
+    c.fillStyle = rand() > 0.56 ? '#2426306b' : '#86869347'
+    c.fillRect(rand() * 21 - 10.5, rand() * 104 - 52, 0.013 + rand() * 0.063, 0.009 + rand() * 0.12)
+  }
+  for (const z of [-48, -24, 0, 24, 48]) {
+    c.fillStyle = '#181d24'
+    c.fillRect(-10, z - 0.047, 20, 0.095)
+    c.fillStyle = '#565656'
+    c.fillRect(-10, z + 0.06, 20, 0.024)
+  }
+  const obstacles = [...cover, [-7, 15, 1.14, 1.85, 0.82], [7, -8, 1.14, 1.85, 0.82]]
+  for (const [x, z, width, height, depth] of obstacles) {
+    c.fillStyle = 'rgba(4,9,19,.46)'
+    c.beginPath()
+    c.moveTo(x - width * 0.5, z - depth * 0.51)
+    c.lineTo(x + width * 0.5, z - depth * 0.51)
+    c.lineTo(x + width * 0.5 - height * 1.885, z + height * 4.48)
+    c.lineTo(x - width * 0.5 - height * 1.885, z + height * 4.48)
+    c.fill()
+    c.fillStyle = 'rgba(3,6,10,.093)'
+    for (let j = 1; j <= 14; j++) {
+      const d = (j / 14) ** 2 * 1.13
+      c.fillRect(x - width * 0.5 - d, z - depth * 0.5 - d, width + d * 2, depth + d * 2)
+    }
+  }
+  return artwork(c)
+}
+
+// Planar colour is distorted by high-frequency aggregate and stretched wet
+// patches. The low quality mode skips the second scene render.
+export function road(scene: T.Scene, cover: number[][], weather: T.DataTexture) {
+  const paint = markings(cover)
+  const floor = new Reflector(new T.PlaneGeometry(21, 104), {
+    textureWidth: 544,
+    textureHeight: 306,
+    clipBias: 0.002,
+    multisample: 0,
+    shader: {
+      uniforms: {
+        tDiffuse: { value: null },
+        textureMatrix: { value: new T.Matrix4() },
+        color: { value: null },
+        paint: { value: null },
+        weather: { value: null },
+        mirror: { value: true },
+        boss: { value: new T.Vector3() },
+        power: { value: 0 },
+        muzzle: { value: 0 },
+      },
+      vertexShader: `
+        uniform mat4 textureMatrix;
+        varying vec4 projected;
+        varying vec3 world;
+        varying vec2 coords;
+        void main(){
+          world=(modelMatrix*vec4(position,1.)).xyz;
+          coords=uv;
+          projected=textureMatrix*vec4(position,1.);
+          gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+        }`,
+      fragmentShader: `
+        varying vec4 projected;
+        varying vec3 world;
+        varying vec2 coords;
+        uniform vec3 boss;
+        uniform float power,muzzle;
+        uniform bool mirror;
+        uniform sampler2D tDiffuse,weather,paint;
+        void main(){
+          vec2 p=world.xz;
+          vec3 ray=normalize(world-cameraPosition);
+          vec3 n=texture2D(weather,p*.187).rgb;
+          vec3 g=texture2D(weather,p*1.4).rgb;
+          float wet=smoothstep(.39,.63,n.b*.8+g.b*.2);
+          float grit=.65*n.r+g.r*.35;
+          vec2 warp=(n.rg-.5)*vec2(.016,.053)+(g.rg-.5)*.014;
+          warp*=1.-.79*wet;
+          vec3 reflection;
+          if(mirror){
+            vec2 at=projected.xy/projected.w+warp;
+            vec2 spread=vec2(0.,.002+.019*(1.-wet));
+            reflection=texture2D(tDiffuse,at).rgb*.48+
+              (texture2D(tDiffuse,at+spread).rgb+texture2D(tDiffuse,at-spread).rgb)*.26;
+          }else{
+            reflection=mix(vec3(.51,.27,.16),vec3(.04,.114,.148),smoothstep(.0,.52,-ray.y));
+            reflection*=.48+.52*cos(.52*p.y);
+          }
+          vec3 tar=texture2D(paint,coords).rgb;
+          float clean=smoothstep(.063,.54,tar.r);
+          tar*=vec3(.66,.87,1.)*(.36+grit*.96)*(.91-n.b*.25);
+          vec2 lamp=vec2(abs(p.x)-7.4,mod(p.y+6.,12.)-6.);
+          tar+=vec3(.167,.069,.014)*exp(-dot(lamp,lamp)*.117)*(.3+grit);
+          vec3 color=tar+reflection*(.58+ray.y*.46)*(.24+.54*wet+.15*n.r)*(1.-clean*.61);
+          if(power<1.)color+=vec3(.021,.316,.48)*exp(-length(p-vec2(-7.,15.))*1.29);
+          if(power<2.)color+=vec3(.021,.316,.48)*exp(-length(p-vec2(7.,-8.))*1.29);
+          float under=exp(-.115*dot(p-boss.xz,p-boss.xz));
+          color*=1.-.61*under;
+          color+=vec3(.21,.043,.012)*under*.33;
+          color+=muzzle*vec3(.37,.166,.075)*exp(-length(p-cameraPosition.xz)*.73);
+          color*=.5+.5*smoothstep(0.,1.3,10.3-abs(p.x));
+          gl_FragColor=vec4(color,1.);
+          #include <colorspace_fragment>
+        }`,
+    },
+  })
+  floor.getRenderTarget().texture.type = T.UnsignedByteType
+  const uniforms = (floor.material as T.ShaderMaterial).uniforms
+  uniforms.weather.value = weather
+  uniforms.paint.value = paint
+  const reflect = floor.onBeforeRender
+  floor.rotation.x = -Math.PI / 2
+  scene.add(floor)
+  return {
+    update(m: Mission) {
+      uniforms.power.value = m.power
+      uniforms.muzzle.value = m.flash
+      if (m.boss) uniforms.boss.value.copy(m.boss)
+      else uniforms.boss.value.set(300, 0, 300)
+    },
+    setReflections(enabled: boolean) {
+      uniforms.mirror.value = enabled
+      floor.onBeforeRender = enabled ? reflect : () => {}
+    },
+    dispose() {
+      scene.remove(floor)
+      paint.dispose()
+      floor.dispose()
+      floor.geometry.dispose()
+    },
+  }
+}

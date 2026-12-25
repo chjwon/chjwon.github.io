@@ -11,9 +11,11 @@
     "deploy": "next build && gh-pages -d out",
     "activity": "node scripts/activity.mjs",
     "activity:schedule": "node scripts/activity-schedule.mjs",
-    "test:activity": "node --test scripts/*.test.mjs && python3 -B -m unittest discover -s scripts"
+    "test:activity": "node --test scripts/*.test.mjs && python3 -B -m unittest discover -s scripts",
+    "test:blackout": "node --test scripts/blackout.test.mjs"
   },
   "dependencies": {
+    "@fontsource/anton": "^5.3.1",
     "@heroicons/react": "^2.2.0",
     "3dmol": "^2.5.5",
     "framer-motion": "^12.23.12",
@@ -22,7 +24,8 @@
     "next": "15.4.6",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "react-typed": "^2.0.12"
+    "react-typed": "^2.0.12",
+    "three": "^0.180.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
@@ -30,6 +33,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.180.0",
     "autoprefixer": "^10.4.21",
     "ccusage": "20.1.4",
     "eslint": "^9",

@@ -1,0 +1,313 @@
+import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { crates, relays, districts, radio, type Chapter, type Mission } from './mission'
+
+const black = 0x0a141a,
+  steel = 0x748890,
+  trim = 0x40525a,
+  white = 0xffffff
+const enum Surface {
+  Paint,
+  Freight,
+  Stripe,
+  Vents,
+  Alpha,
+  Bravo,
+  Medical,
+  HighVoltage,
+}
+
+function propAtlas() {
+  const canvas = document.createElement('canvas')
+  canvas.width = 2048
+  canvas.height = 512
+  const c = canvas.getContext('2d')!
+  const rect = (color: string, x = 0, y = 0, w = 512, h = 256) => {
+    c.fillStyle = color
+    c.fillRect(x, y, w, h)
+  }
+  const cell = (id: Surface, color: string) => {
+    c.setTransform(1, 0, 0, 1, (id % 4) * 512, Math.floor(id / 4) * 256)
+    rect(color)
+  }
+  const text = (str: string, x: number, y: number, size: number, color: string, max = 480) => {
+    c.font = `900 ${size}px Arial,"Apple SD Gothic Neo",sans-serif`
+    c.textBaseline = 'middle'
+    c.textAlign = 'center'
+    c.fillStyle = color
+    c.fillText(str, x, y, max)
+  }
+  cell(Surface.Paint, '#fafcfc')
+  for (let i = 0; i < 22000; i++) rect('#00000024', Math.random() * 512, Math.random() * 256, 1, 1)
+  for (let i = 0; i < 115; i++) rect('#48505c10', Math.random() * 512, Math.random() * 256, 3 + Math.random() * 15, 1)
+  const dark = '#07131a',
+    ice = '#d1e0df'
+  cell(Surface.Freight, dark)
+  rect(ice, 6, 6, 500, 244)
+  rect('#192f39', 14, 14, 484, 77)
+  text('해진역    시설관리', 256, 57, 51, ice, 431)
+  text('08', 109, 178, 147, dark)
+  text('HAEJIN   /   METRO', 352, 133, 26, dark, 262)
+  for (let x = 223; x < 484; x += 7) rect(dark, x, 161, (x % 5) + 1, 57)
+  cell(Surface.Stripe, '#19252a')
+  c.save()
+  c.beginPath()
+  c.rect(0, 0, 512, 256)
+  c.clip()
+  for (let x = -85; x < 512; x += 128) {
+    c.fillStyle = '#ffb44b'
+    c.beginPath()
+    c.moveTo(x, 256)
+    c.lineTo(x + 93, 0)
+    c.lineTo(x + 157, 0)
+    c.lineTo(x + 64, 256)
+    c.fill()
+  }
+  c.restore()
+  cell(Surface.Vents, dark)
+  for (let x = 19; x < 512; x += 32) {
+    rect('#4f646b', x, 10, 19, 236)
+    rect('#2d4048', x + 4, 14, 15, 232)
+  }
+  for (const [index, name] of ['A', 'B'].entries()) {
+    cell(index ? Surface.Bravo : Surface.Alpha, '#111819')
+    rect('#ffffff', 7, 7, 498, 242)
+    rect('#111719', 12, 12, 488, 232)
+    text(name, 104, 141, 239, 'white', 159)
+    text('전력 제어', 341, 86, 55, 'white', 253)
+    text('POWER RELAY', 341, 149, 32, 'white', 249)
+    for (let x = 220; x < 470; x += 27) rect('white', x, 187, 20, 26)
+    for (let y = 0; y < 256; y += 5) rect('#07151c29', 0, y, 512, 1)
+  }
+  cell(Surface.Medical, '#06b792')
+  rect('white', 88, 46, 53, 164)
+  rect('white', 32, 102, 164, 53)
+  text('구급함', 349, 96, 71, 'white', 217)
+  text('FIRST AID', 349, 177, 36, 'white', 214)
+  cell(Surface.HighVoltage, '#f5ab38')
+  rect(dark, 11, 11, 490, 234)
+  rect('#f5ab38', 17, 17, 478, 222)
+  text('⚠', 120, 136, 171, dark, 162)
+  text('고전압', 350, 100, 69, dark)
+  text('DANGER', 350, 179, 39, dark)
+  const map = new THREE.CanvasTexture(canvas)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.anisotropy = 4
+  return map
+}
+
+// Store lit gradients in the vertices. One opaque draw covers all freight
+// cases, cabinet housings and their signage in both the direct and mirror pass.
+class Hardware {
+  private geometries: THREE.BufferGeometry[] = []
+  constructor(private readonly material: THREE.MeshBasicMaterial) {}
+  box(x: number, y: number, z: number, w: number, h: number, d: number, tint: number, bevel = 0, art = Surface.Paint) {
+    const g = bevel ? new RoundedBoxGeometry(w, h, d, 1, bevel) : new THREE.BoxGeometry(w, h, d).toNonIndexed()
+    const uv = g.getAttribute('uv'),
+      normals = g.getAttribute('normal'),
+      positions = g.getAttribute('position')
+    const color = new THREE.Color(tint)
+    const colors = new Float32Array(positions.count * 3)
+    for (let i = 0; i < positions.count; i++) {
+      const u = uv.getX(i),
+        v = uv.getY(i)
+      uv.setXY(i, ((art % 4) + 0.015 + u * 0.97) / 4, (1 - Math.floor(art / 4) + 0.02 + v * 0.96) / 2)
+      const light = 0.82 + 0.39 * normals.getY(i) + 0.16 * normals.getX(i) + 0.11 * normals.getZ(i)
+      const shadow = 0.91 + (0.29 * positions.getY(i)) / h
+      const gain = art === Surface.Paint ? light * shadow : 1
+      colors[i * 3] = color.r * gain
+      colors[i * 3 + 1] = color.g * gain
+      colors[i * 3 + 2] = color.b * gain
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    this.geometries.push(g.translate(x, y, z))
+  }
+  mesh() {
+    const mesh = new THREE.Mesh(mergeGeometries(this.geometries), this.material)
+    this.geometries.length = 0
+    return mesh
+  }
+}
+
+function freight(b: Hardware, x: number, z: number, w: number, h: number, d: number, paint: number) {
+  const half = w / 2,
+    side = d / 2
+  b.box(x, h * 0.49, z, w - 0.1, h - 0.12, d - 0.1, paint, 0.055)
+  b.box(x, 0.11, z, w - 0.04, 0.13, d - 0.04, black, 0.025)
+  b.box(x, h - 0.16, z, w - 0.03, 0.145, d - 0.03, black, 0.018)
+  b.box(x, h - 0.105, z, w - 0.01, 0.119, d - 0.01, trim, 0.028)
+  b.box(x, h - 0.048, z, w - 0.12, 0.05, d - 0.11, paint, 0.016)
+  if (w > 1.5) {
+    b.box(x, h - 0.021, z, 0.252 * w, 0.007, 0.25 * d, black)
+    b.box(x, h - 0.014, z, 0.249 * w, 0.01, 0.212 * d, trim)
+  }
+  for (const s of [-1, 1]) {
+    const fx = x + s * (half - 0.05),
+      fz = z + s * (side - 0.05)
+    b.box(fx, h * 0.5, z, 0.014, h * 0.46, d * 0.65, white, 0, Surface.Vents)
+    b.box(fx, h - 0.28, z, 0.033, 0.106, d * 0.53, black)
+    b.box(fx + s * 0.02, h - 0.285, z, 0.052, 0.033, d * 0.38, steel)
+    b.box(x, h * 0.55, fz, 0.29 * w, 0.145 * w, 0.014, 0xb7c9ce, 0, Surface.Freight)
+    if (w > 1.5) {
+      for (const t of [-1, 1]) {
+        // Recessed grip on each side of the freight label.
+        const p = x + t * w * 0.314
+        b.box(p, h * 0.52, fz, 0.13 * w, 0.182, 0.015, black)
+        b.box(p, h * 0.553, fz + 0.016 * s, 0.119 * w, 0.051, 0.042, trim, 0.009)
+        b.box(p, h * 0.553 + 0.02, fz + 0.037 * s, 0.113 * w, 0.01, 0.005, steel)
+        if (h > 1.5) b.box(p, h * 0.32, fz, 0.13 * w, 0.263, 0.014, white, 0, Surface.Vents)
+      }
+    }
+    b.box(x, h - 0.095, fz + s * 0.044, w * 0.32, 0.082, 0.014, 0xccc8bd, 0, Surface.Stripe)
+    for (const t of [-1, 1]) {
+      b.box(x + t * (half - 0.089), h * 0.5, fz, 0.151, h, 0.099, trim, 0.022)
+      b.box(x + t * (half - 0.089), h - 0.13, fz, 0.159, 0.13, 0.11, steel)
+      b.box(x + t * (half - 0.089), 0.14, fz, 0.16, 0.168, 0.11, black)
+      b.box(x + t * w * 0.205, h * 0.51, fz, 0.086, h - 0.42, 0.038, black)
+      b.box(x + t * w * 0.205, h * 0.51, fz + s * 0.014, 0.061, h - 0.431, 0.042, trim)
+      b.box(x + t * w * 0.302, h - 0.21, fz + s * 0.027, 0.146, 0.233, 0.038, black, 0.012)
+      b.box(x + t * w * 0.302, h - 0.18, fz + s * 0.045, 0.098, 0.137, 0.029, steel, 0.01)
+      b.box(x + t * w * 0.302, h - 0.13, fz + s * 0.054, 0.103, 0.041, 0.028, 0xd69949)
+    }
+    b.box(x + s * w * 0.205, h - 0.021, z, 0.085, 0.042, d - 0.048, trim)
+  }
+}
+
+function cabinet(b: Hardware, led: Hardware, x: number, z: number, index: number) {
+  b.box(x, 0.925, z, 1.06, 1.85, 0.76, 0x354751, 0.054)
+  b.box(x, 0.12, z, 1.12, 0.24, 0.81, black, 0.02)
+  b.box(x, 1.76, z, 1.14, 0.14, 0.82, steel, 0.016)
+  for (const s of [-1, 1]) {
+    b.box(x + s * 0.51, 0.98, z, 0.085, 1.47, 0.8, steel, 0.018)
+    b.box(x + s * 0.553, 0.61, z, 0.012, 0.47, 0.43, white, 0, Surface.Vents)
+    b.box(x, 1.28, z + s * 0.381, 0.936, 0.6, 0.052, black)
+    led.box(x, 1.28, z + s * 0.408, 0.845, 0.46, 0.013, white, 0, index ? Surface.Bravo : Surface.Alpha)
+    led.box(x + s * 0.555, 1.19, z, 0.02, 0.89, 0.057, white)
+    led.box(x, 1.772, z + s * 0.412, 0.96, 0.06, 0.02, white)
+    b.box(x, 0.6, z + s * 0.372, 0.85, 0.63, 0.04, 0x748381)
+    b.box(x + 0.19, 0.635, z + s * 0.396, 0.338, 0.173, 0.016, white, 0, Surface.HighVoltage)
+    b.box(x - 0.19, 0.62, z + s * 0.394, 0.25, 0.42, 0.03, black)
+    b.box(x - 0.19, 0.57, z + s * 0.411, 0.189, 0.079, 0.041, 0xe98536, 0.015)
+    b.box(x, 0.184, z + s * 0.403, 0.793, 0.075, 0.012, white, 0, Surface.Stripe)
+  }
+}
+
+function supplyCase(b: Hardware) {
+  b.box(0, 0.213, 0, 0.73, 0.41, 0.396, 0xc9dadd, 0.036)
+  b.box(0, 0.195, 0, 0.735, 0.015, 0.403, trim)
+  b.box(0, 0.45, 0, 0.29, 0.059, 0.08, black, 0.018)
+  b.box(0, 0.425, 0.109, 0.31, 0.014, 0.115, 0x20d7ad)
+  for (const s of [-1, 1]) {
+    b.box(0.31 * s, 0.213, 0, 0.062, 0.423, 0.416, trim, 0.016)
+    b.box(0, 0.2, s * 0.203, 0.5, 0.246, 0.016, white, 0, Surface.Medical)
+    b.box(0.36 * s, 0.21, 0, 0.023, 0.236, 0.328, 0x12cd9f)
+    b.box(0.373 * s, 0.21, 0, 0.006, 0.173, 0.053, white)
+    b.box(0.373 * s, 0.21, 0, 0.006, 0.053, 0.173, white)
+  }
+}
+
+function receiver(b: Hardware) {
+  const { x, z } = radio
+  b.box(x, 0.943, z, 0.215, 0.348, 0.133, black, 0.022)
+  b.box(x, 0.945, z, 0.228, 0.262, 0.114, 0x4e6269, 0.015)
+  b.box(x - 0.061, 1.25, z, 0.022, 0.302, 0.022, black)
+  b.box(x + 0.042, 1.13, z, 0.05, 0.05, 0.05, steel)
+  b.box(x, 1.047, z, 0.18, 0.066, 0.142, 0x69f7ff)
+  for (let i = 0; i < 6; i++)
+    b.box(x - 0.07 + i * 0.014, 1.033 + i * 0.002, z, 0.01, 0.009 + i * 0.005, 0.144, 0x164a5e)
+  b.box(x + 0.056, 1.043, z, 0.044, 0.024, 0.144, 0x063649)
+  b.box(x + 0.051, 1.043, z, 0.029, 0.013, 0.145, 0x77ffff)
+  for (let i = 0; i < 5; i++) b.box(x, 0.883 + i * 0.018, z, 0.145, 0.009, 0.143, 0x3d484f)
+  b.box(x + 0.079, 1.093, z, 0.027, 0.023, 0.139, 0xffae37)
+}
+
+export function createProps(scene: THREE.Scene, chapter: Chapter = 1) {
+  const { supplies } = districts[chapter]
+  const material = new THREE.MeshBasicMaterial({ map: propAtlas(), vertexColors: true })
+  const muzzlePos = { value: new THREE.Vector3() }
+  const flash = { value: 0 }
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.muzzlePos = muzzlePos
+    shader.uniforms.shot = flash
+    shader.vertexShader =
+      'varying vec3 wp;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n wp=(modelMatrix*vec4(position,1.)).xyz;',
+      )
+    shader.fragmentShader =
+      'varying vec3 wp;uniform vec3 muzzlePos;uniform float shot;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+      float occlusion=.54+.46*smoothstep(.02,1.25,wp.y);
+      vec3 delta=wp-muzzlePos;
+      float dist2=dot(delta,delta);
+      diffuseColor.rgb*=occlusion+vec3(1.,.55,.22)*shot*15./(1.+dist2);`,
+      )
+  }
+  const body = new Hardware(material)
+  supplyCase(body)
+  const kit = body.mesh()
+  const items = supplies.map(({ x, z }) => {
+    const m = kit.clone()
+    m.position.set(x, 0, z)
+    return m
+  })
+  scene.add(...items)
+  function pickups(m: Mission) {
+    for (let i = 0; i < items.length; i++) items[i].visible = !m.collected.has(i)
+  }
+  if (chapter !== 1) return { update: pickups }
+  const footprints: THREE.BufferGeometry[] = []
+  function shadow(x: number, z: number, w: number, d: number) {
+    footprints.push(new THREE.PlaneGeometry(w * 1.61, d * 1.68).rotateX(-Math.PI / 2).translate(x, 0.009, z))
+  }
+  const paints = [0x586265, 0x58685c, 0x677582, 0x83674a]
+  crates.forEach(([x, z, w, h, d], i) => {
+    freight(body, x, z, w, h, d, paints[i % paints.length])
+    shadow(x, z, w, d)
+  })
+  const switches = relays.map(({ x, z }, i) => {
+    const led = new Hardware(material.clone())
+    cabinet(body, led, x, z, i)
+    shadow(x, z, 1.14, 0.82)
+    return led.mesh()
+  })
+  freight(body, radio.x, radio.z, 1, 0.795, 0.7, 0x7b6547)
+  shadow(radio.x, radio.z, 1, 0.7)
+  scene.add(body.mesh(), ...switches)
+
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const c = canvas.getContext('2d')!
+  c.filter = 'blur(8px)'
+  c.fillRect(20, 20, 88, 88)
+  const contact = new THREE.MeshBasicMaterial({
+    map: new THREE.CanvasTexture(canvas),
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  })
+  scene.add(new THREE.Mesh(mergeGeometries(footprints), contact))
+
+  receiver(body)
+  const lost = body.mesh()
+  scene.add(lost)
+  return {
+    update(m: Mission, light = 1, muzzle?: THREE.Vector3) {
+      if (muzzle) muzzlePos.value.copy(muzzle)
+      flash.value = m.flash
+      material.color.setRGB(light, light * 0.97, light * 0.94)
+      for (let i = 0; i < switches.length; i++) {
+        const online = m.power > i
+        const color = switches[i].material.color
+        color.setHex(online ? 0x59ffe0 : 0xffb14b)
+        if (!online && m.power === i) color.multiplyScalar(1.2 + 0.27 * Math.sin(m.time * 4))
+      }
+      pickups(m)
+      lost.visible = !m.recovered
+    },
+  }
+}

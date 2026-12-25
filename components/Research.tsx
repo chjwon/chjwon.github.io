@@ -1,7 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Image from 'next/image'
+import { X } from 'lucide-react'
+import OrgLogo from './OrgLogo'
 import { portfolio, type Publication, type Experience } from '../data/portfolio'
 import { SectionLabel } from './Education'
 
@@ -34,7 +36,7 @@ export default function Research() {
           color: 'var(--text-ghost)',
           letterSpacing: '0.05em',
           textTransform: 'uppercase',
-          marginBottom: '56px',
+          marginBottom: '28px',
         }}
       >
         {researchInterests.join('  ·  ')}
@@ -45,13 +47,14 @@ export default function Research() {
         style={{
           display: 'flex',
           gap: '0',
-          marginBottom: '48px',
+          marginBottom: '32px',
           borderBottom: '1px solid var(--border)',
         }}
       >
         {(['publications', 'experience'] as const).map((t) => (
           <button
             key={t}
+            aria-pressed={tab === t}
             onClick={() => setTab(t)}
             style={{
               padding: '10px 0',
@@ -81,7 +84,7 @@ export default function Research() {
         <div>
           {published.length > 0 && (
             <div style={{ marginBottom: '56px' }}>
-              <p
+              <h3
                 style={{
                   fontFamily: 'var(--font-geist-mono), monospace',
                   fontSize: '0.65rem',
@@ -92,7 +95,7 @@ export default function Research() {
                 }}
               >
                 Published
-              </p>
+              </h3>
               <div>
                 {published.map((pub, i) => (
                   <PubRow key={pub.title} pub={pub} index={i + 1} />
@@ -103,7 +106,7 @@ export default function Research() {
 
           {underReview.length > 0 && (
             <div>
-              <p
+              <h3
                 style={{
                   fontFamily: 'var(--font-geist-mono), monospace',
                   fontSize: '0.65rem',
@@ -114,10 +117,10 @@ export default function Research() {
                 }}
               >
                 Under Review
-              </p>
+              </h3>
               <div>
                 {underReview.map((pub, i) => (
-                  <PubRow key={pub.title} pub={pub} index={i + 1} dimmed />
+                  <PubRow key={pub.title} pub={pub} index={i + 1} />
                 ))}
               </div>
             </div>
@@ -137,31 +140,56 @@ export default function Research() {
   )
 }
 
-function PubRow({ pub, index, dimmed = false }: { pub: Publication; index: number; dimmed?: boolean }) {
+function PaperFigure({ title, figure }: { title: string; figure: NonNullable<Publication['figure']> }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+
   return (
-    <div className="publication-row"
-      style={{
-        display: 'grid',
-        padding: '20px 0',
-        borderTop: '1px solid var(--border-subtle)',
-        alignItems: 'start',
-        opacity: dimmed ? 0.85 : 1,
-        transition: 'opacity 0.2s',
-      }}
-      onMouseEnter={(e) => { e.currentTarget.style.opacity = '1' }}
-      onMouseLeave={(e) => { e.currentTarget.style.opacity = dimmed ? '0.85' : '1' }}
-    >
-      {/* Index */}
-      <span
-        style={{
-          fontFamily: 'var(--font-geist-mono), monospace',
-          fontSize: '0.65rem',
-          color: 'var(--text-ghost)',
-          paddingTop: '3px',
+    <>
+      <button
+        type="button"
+        className="paper-thumbnail"
+        aria-label={`Enlarge figure for ${title}`}
+        aria-haspopup="dialog"
+        onClick={() => dialog.current?.showModal()}
+      >
+        <Image src={figure.thumbnail ?? figure.src} alt="" fill style={{ objectFit: 'contain' }} />
+      </button>
+      <dialog
+        ref={dialog}
+        className="paper-preview"
+        aria-label={title}
+        onClick={event => {
+          if (event.target === event.currentTarget) event.currentTarget.close()
         }}
       >
-        {String(index).padStart(2, '0')}
-      </span>
+        <figure>
+          <header>
+            <span>{title}</span>
+            <button type="button" aria-label="Close figure" onClick={() => dialog.current?.close()}>
+              <X size={20} aria-hidden="true" />
+            </button>
+          </header>
+          <Image src={figure.src} alt={figure.alt} width={760} height={440} />
+          <figcaption>
+            <p aria-hidden="true">{figure.alt}</p>
+            {figure.sourceUrl ? (
+              <a href={figure.sourceUrl} target="_blank" rel="noopener noreferrer">{figure.source} ↗</a>
+            ) : figure.source}
+          </figcaption>
+        </figure>
+      </dialog>
+    </>
+  )
+}
+
+function PubRow({ pub, index }: { pub: Publication; index: number }) {
+  return (
+    <div className="publication-row">
+      {pub.figure ? <PaperFigure title={pub.title} figure={pub.figure} /> : (
+        <span style={{ font: '0.7rem var(--font-geist-mono), monospace', color: 'var(--text-faint)' }}>
+          {String(index).padStart(2, '0')}
+        </span>
+      )}
 
       {/* Title + authors */}
       <div>
@@ -173,6 +201,7 @@ function PubRow({ pub, index, dimmed = false }: { pub: Publication; index: numbe
             lineHeight: 1.4,
             marginBottom: '6px',
             letterSpacing: '-0.005em',
+            textWrap: 'balance',
           }}
         >
           {pub.link ? (
@@ -184,7 +213,7 @@ function PubRow({ pub, index, dimmed = false }: { pub: Publication; index: numbe
               onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
               onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text)')}
             >
-              {pub.title} ↗
+              {pub.title}&nbsp;↗
             </a>
           ) : pub.title}
         </h4>
@@ -250,59 +279,21 @@ function PubRow({ pub, index, dimmed = false }: { pub: Publication; index: numbe
   )
 }
 
-function OrgLogo({ logo, abbreviation }: { logo: string; abbreviation: string }) {
-  const [imgFailed, setImgFailed] = useState(false)
-  if (imgFailed) {
-    return (
-      <span
-        style={{
-          fontFamily: 'var(--font-geist-mono), monospace',
-          fontSize: '0.6rem',
-          color: 'var(--text-ghost)',
-          letterSpacing: '0.06em',
-          textTransform: 'uppercase',
-        }}
-      >
-        {abbreviation}
-      </span>
-    )
-  }
-  return (
-    <Image
-      width={72}
-      height={28}
-      src={logo}
-      alt={abbreviation}
-      onError={() => setImgFailed(true)}
-      style={{
-        height: '28px',
-        width: 'auto',
-        maxWidth: '72px',
-        objectFit: 'contain',
-        opacity: 0.45,
-        filter: 'grayscale(100%)',
-      }}
-    />
-  )
-}
-
 function ExpRow({ exp, isFirst }: { exp: Experience; isFirst: boolean }) {
   return (
     <div
+      className="resume-row"
       style={{
-        display: 'grid',
-        gridTemplateColumns: 'var(--resume-columns, 1fr auto)',
-        gap: '24px',
         padding: '28px 0',
         borderTop: isFirst ? '1px solid var(--border)' : '1px solid var(--border-subtle)',
         borderBottom: '1px solid var(--border-subtle)',
         transition: 'background 0.2s',
-        alignItems: 'center',
       }}
       onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--hover-bg-strong)')}
       onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
     >
-      <div>
+      <OrgLogo logo={exp.logo} abbreviation={exp.abbreviation} fit={exp.logoFit} />
+      <div style={{ gridArea: 'details' }}>
         <p
           style={{
             fontFamily: 'var(--font-geist-mono), monospace',
@@ -333,20 +324,17 @@ function ExpRow({ exp, isFirst }: { exp: Experience; isFirst: boolean }) {
         )}
       </div>
 
-      {/* Right: logo + period */}
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' }}>
-        <OrgLogo logo={exp.logo} abbreviation={exp.abbreviation} />
-        <span
-          style={{
-            fontFamily: 'var(--font-geist-mono), monospace',
-            fontSize: '0.68rem',
-            color: 'var(--text-ghost)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {exp.period}
-        </span>
-      </div>
+      <span
+        style={{
+          gridArea: 'period',
+          fontFamily: 'var(--font-geist-mono), monospace',
+          fontSize: '0.72rem',
+          color: 'var(--text-faint)',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {exp.period}
+      </span>
     </div>
   )
 }

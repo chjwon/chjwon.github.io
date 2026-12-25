@@ -4,7 +4,7 @@ import { SectionLabel } from './Education'
 export default function Games() {
   return (
     <section id="games" style={{ padding: '100px 32px', maxWidth: '1120px', margin: '0 auto', background: 'var(--bg)' }}>
-      <SectionLabel index="07" title="Games" />
+      <SectionLabel index="06" title="Games" />
       <div style={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24,
         padding: '36px 0', borderBlock: '1px solid var(--border)',

@@ -126,7 +126,7 @@ export default function Activity() {
   }, [retry])
   return (
     <section id="activity" style={{ background: 'var(--bg)', padding: '100px 32px', maxWidth: 1120, margin: '0 auto' }}>
-      <SectionLabel index="06" title="AI Activity" />
+      <SectionLabel index="05" title="AI Activity" />
       <div style={{ minHeight: 720 }}>
         {data ? <Calendar data={data} today={today} /> : (
           <div role="status" style={{ borderBlock: '1px solid var(--border)', paddingBlock: 28, color: 'var(--text-muted)' }}>

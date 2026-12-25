@@ -20,6 +20,13 @@ export interface Publication {
   title: string;
   authors: string;
   venue: string;
+  figure?: {
+    src: string;
+    thumbnail?: string;
+    alt: string;
+    source: string;
+    sourceUrl?: string;
+  };
   acceptance?: string;
   award?: string;
   awardLink?: string;
@@ -35,6 +42,7 @@ export interface Experience {
   mentor?: string;
   advisor?: string;
   logo: string;
+  logoFit?: 'contain' | 'cover';
   abbreviation: string; // fallback if image fails
   // accentColor: string;
 }
@@ -126,6 +134,11 @@ export const portfolio: PortfolioData = {
   publications: [
     {
       title: 'Keep Your Boundaries: From Finite Elements to Simplicial Convolution',
+      figure: {
+        src: '/figures/boundaries.png',
+        alt: 'Finite differences on grid points and finite elements on a triangular mesh.',
+        source: 'Fig. 1 · Simplicial Element Network, earlier manuscript',
+      },
       authors: 'Choi J., Chen Y., Xia K., Rondon I., Gel Y.',
       venue: 'Transactions on Machine Learning Research (TMLR) 2026',
       status: 'published',
@@ -133,13 +146,25 @@ export const portfolio: PortfolioData = {
     },
     {
       title: 'MemeInterpret: Towards an All-in-One Dataset for Meme Understanding',
-      authors: 'Park J., Nguyen K., Park J., Kim J., Lee J., Choi J., et al.',
+      figure: {
+        src: '/figures/memeinterpret.jpg',
+        alt: 'A meme about the irony of giving the fear of long words a very long name.',
+        source: 'Fig. 1b · MemeInterpret, example from Sharma et al. (2020)',
+        sourceUrl: 'https://aclanthology.org/2025.findings-emnlp.871.pdf#page=1',
+      },
+      authors: 'Park J., Nguyen K., Park J., Kim M., Lee J., Choi J., et al.',
       venue: 'EMNLP 2025 Findings',
       status: 'published',
       link: 'https://aclanthology.org/2025.findings-emnlp.871/', // Add paper URL here
     },
     {
       title: 'SNN-PDE: Learning Dynamic PDEs from Data with Simplicial Neural Networks',
+      figure: {
+        src: '/figures/snn-pde.png',
+        alt: 'Observed and simulated PM₂.₅ in the northeastern US during the June 2023 Quebec fires.',
+        source: 'Fig. 3 · SNN-PDE, AAAI 2024',
+        sourceUrl: 'https://ojs.aaai.org/index.php/AAAI/article/download/29038/29966#page=6',
+      },
       authors: 'Choi J., Chen Y., Lee H., Kim H., Gel Y.',
       venue: 'AAAI 2024',
       acceptance: '23.75%',
@@ -148,15 +173,27 @@ export const portfolio: PortfolioData = {
     },
     {
       title: 'Revisiting Link Prediction with the Dowker Complex',
-      authors: 'Choi J., Chen Y., Frías J. Castillo J., Gel Y.',
+      figure: {
+        src: '/figures/dowker.png',
+        alt: 'Two possible 1-nets of a star graph, marking either its center or its leaves.',
+        source: 'Fig. 1 · PAKDD 2024, camera-ready manuscript',
+      },
+      authors: 'Choi J., Chen Y., Frías J., Castillo J., Gel Y.',
       venue: 'PAKDD 2024',
-      award: 'Best Paper — ASA Statistical Graphics 2024',
+      award: '2024 ASA Student Paper Award',
       awardLink: 'https://community.amstat.org/jointscsg-section/awards/student-paper-competition#:~:text=Jae%20Choi',
       status: 'published',
       link: 'https://link.springer.com/chapter/10.1007/978-981-97-2253-2_33', // Add paper URL here
     },
     {
       title: 'Self-supervised Contrastive Learning for Wildfire Detection',
+      figure: {
+        src: '/figures/wildfire-full.jpg',
+        thumbnail: '/figures/wildfire.jpg',
+        alt: 'A Landsat scene, its SIT-FUSE segmentation and the resulting fire labels.',
+        source: 'Fig. 1 · Choi et al., wildfire detection preprint',
+        sourceUrl: 'https://openreview.net/forum?id=PHntoPlWpV',
+      },
       authors: 'Choi J., LaHaye N., Chen Y., Lee H., Gel Y.',
       venue: 'Elsevier Book Chapter / GeoAI 2024',
       status: 'published',
@@ -165,17 +202,17 @@ export const portfolio: PortfolioData = {
 
     {
       title: 'PIT-GCL: Protein Interaction using Topological Graph Contrastive Learning',
+      figure: {
+        src: '/figures/pit-gcl-full.png',
+        thumbnail: '/figures/pit-gcl.png',
+        alt: 'From a protein C-alpha point cloud to persistence landscapes and a 300-dimensional descriptor.',
+        source: 'Fig. 3 · PIT-GCL, arXiv v3',
+        sourceUrl: 'https://arxiv.org/pdf/2610.04850v3#page=24',
+      },
       authors: 'Choi J., Hong R., Liang A., Wader M., Zeng B., Tang P., Liu L., Liu R.',
       venue: 'arXiv preprint 2610.04850',
       status: 'under_review',
       link: 'https://arxiv.org/abs/2610.04850',
-    },
-    {
-      title: 'DKTM: Dynamic Keyword-based Topic Modeling for Lifelong Learning',
-      authors: 'Choi J., Nguyen V.',
-      venue: 'UTD Research Scholar Award',
-      status: 'under_review',
-      link: '', // Add paper URL here
     },
   ],
 
@@ -187,13 +224,14 @@ export const portfolio: PortfolioData = {
       period: 'Aug 2024 – Feb 2025',
       mentor: 'Kyo Lee',
       logo: '/images/nasa-logo.png',
+      logoFit: 'cover', // Crop the extra white space around the JPL mark.
       abbreviation: 'NASA',
     },
     {
       role: 'Naval Research Enterprise Internship Program (NREIP)',
       org: 'Naval Postgraduate School',
       period: 'May – Jul 2024',
-      advisor: 'Rowe Neil',
+      advisor: 'Neil C. Rowe',
       logo: '/images/naval-logo.png',
       abbreviation: 'NPS',
     },

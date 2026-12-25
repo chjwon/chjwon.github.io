@@ -56,7 +56,7 @@ export default function Playground() {
 
   return (
     <section id="playground" style={{ background: 'var(--bg)', padding: '100px 32px', maxWidth: '1120px', margin: '0 auto' }}>
-      <SectionLabel index="05" title="Playground" />
+      <SectionLabel index="04" title="Playground" />
       <div id="protein-medicine" role="group" aria-label="Playground" style={{
         display: 'flex', gap: 'clamp(10px, 3vw, 36px)', margin: '-20px 0 28px', borderBottom: '1px solid var(--border)',
         scrollMarginTop: 100,

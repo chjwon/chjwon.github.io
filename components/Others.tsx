@@ -1,7 +1,27 @@
 'use client'
 
-import { portfolio } from '../data/portfolio'
+import { ArrowUpRight } from 'lucide-react'
+import { portfolio, type Project } from '../data/portfolio'
 import { SectionLabel } from './Education'
+
+function ProjectCard({ project, children }: { project: Project; children: React.ReactNode }) {
+  const style = { background: 'var(--bg)', padding: '28px', transition: 'background 0.2s' }
+  if (!project.link) return <div style={style}>{children}</div>
+
+  return (
+    <a
+      href={project.link}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={project.name}
+      style={style}
+      onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--surface)')}
+      onMouseLeave={(e) => (e.currentTarget.style.background = 'var(--bg)')}
+    >
+      {children}
+    </a>
+  )
+}
 
 export default function Others() {
   const { projects, hobbies } = portfolio
@@ -18,11 +38,11 @@ export default function Others() {
         boxSizing: 'border-box',
       }}
     >
-      <SectionLabel index="04" title="Others" />
+      <SectionLabel index="07" title="Projects & Interests" />
 
       {/* Projects */}
       <div style={{ marginBottom: '80px' }}>
-        <p
+        <h3
           style={{
             fontFamily: 'var(--font-geist-mono), monospace',
             fontSize: '0.65rem',
@@ -33,28 +53,19 @@ export default function Others() {
           }}
         >
           Projects
-        </p>
+        </h3>
 
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))',
             gap: '1px',
             background: 'var(--grid-gap)',
             border: '1px solid var(--grid-gap)',
           }}
         >
           {projects.map((project) => (
-            <div
-              key={project.name}
-              style={{
-                background: 'var(--bg)',
-                padding: '28px',
-                transition: 'background 0.2s',
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--surface)')}
-              onMouseLeave={(e) => (e.currentTarget.style.background = 'var(--bg)')}
-            >
+            <ProjectCard key={project.name} project={project}>
               <div
                 style={{
                   display: 'flex',
@@ -74,23 +85,7 @@ export default function Others() {
                   {project.name}
                 </h4>
                 {project.link && (
-                  <a
-                    href={project.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{
-                      fontFamily: 'var(--font-geist-mono), monospace',
-                      fontSize: '0.65rem',
-                      color: 'var(--text-ghost)',
-                      transition: 'color 0.2s',
-                      flexShrink: 0,
-                      marginLeft: '8px',
-                    }}
-                    onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-ghost)')}
-                  >
-                    ↗
-                  </a>
+                  <ArrowUpRight size={18} aria-hidden="true" style={{ color: 'var(--text-muted)', flexShrink: 0, marginLeft: 8 }} />
                 )}
               </div>
               <p
@@ -121,14 +116,14 @@ export default function Others() {
                   </span>
                 ))}
               </div>
-            </div>
+            </ProjectCard>
           ))}
         </div>
       </div>
 
       {/* Hobbies */}
       <div>
-        <p
+        <h3
           style={{
             fontFamily: 'var(--font-geist-mono), monospace',
             fontSize: '0.65rem',
@@ -139,7 +134,7 @@ export default function Others() {
           }}
         >
           Interests &amp; Hobbies
-        </p>
+        </h3>
 
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {hobbies.map((hobby, i) => (

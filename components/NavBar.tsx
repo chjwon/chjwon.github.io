@@ -7,10 +7,10 @@ const NAV_LINKS = [
   { label: 'Home', href: '#home' },
   { label: 'Education', href: '#education' },
   { label: 'Research', href: '#research' },
-  { label: 'Others', href: '#others' },
   { label: 'Playground', href: '#playground' },
   { label: 'AI Activity', href: '#activity' },
   { label: 'Games', href: '#games' },
+  { label: 'Projects & Interests', href: '#others' },
   { label: 'Now', href: '#where-am-i-now' },
 ]
 
@@ -248,11 +248,11 @@ export default function NavBar() {
       )}
 
       <style>{`
-        @media (max-width: 960px) {
+        @media (max-width: 1040px) {
           .nav-desktop { display: none !important; }
           .nav-mobile-btn { display: flex !important; }
         }
-        @media (min-width: 961px) {
+        @media (min-width: 1041px) {
           .nav-mobile-menu { display: none !important; }
         }
       `}</style>

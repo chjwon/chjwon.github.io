@@ -1,6 +1,7 @@
 'use client'
 
 import { portfolio } from '../data/portfolio'
+import OrgLogo from './OrgLogo'
 
 export default function Education() {
   const { education } = portfolio
@@ -23,11 +24,8 @@ export default function Education() {
         {education.map((edu, i) => (
           <div
             key={edu.institution}
+            className="resume-row"
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'var(--resume-columns, 1fr auto)',
-              gap: '24px',
-              alignItems: 'start',
               padding: '32px 0',
               borderBottom: '1px solid var(--border)',
               borderTop: i === 0 ? '1px solid var(--border)' : 'none',
@@ -36,8 +34,8 @@ export default function Education() {
             onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--hover-bg)')}
             onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
           >
-            {/* Left: institution + degree */}
-            <div>
+            <OrgLogo logo={edu.logo} abbreviation={edu.abbreviation} seal />
+            <div style={{ gridArea: 'details' }}>
               <p
                 style={{
                   fontSize: '0.7rem',
@@ -96,15 +94,14 @@ export default function Education() {
               )}
             </div>
 
-            {/* Right: year */}
             <span
               style={{
+                gridArea: 'period',
                 fontFamily: 'var(--font-geist-mono), monospace',
                 fontSize: '0.75rem',
                 color: 'var(--text-faint)',
                 letterSpacing: '0.04em',
                 whiteSpace: 'nowrap',
-                paddingTop: '2px',
               }}
             >
               {edu.year}

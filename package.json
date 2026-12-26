@@ -12,7 +12,8 @@
     "activity": "node scripts/activity.mjs",
     "activity:schedule": "node scripts/activity-schedule.mjs",
     "test:activity": "node --test scripts/*.test.mjs && python3 -B -m unittest discover -s scripts",
-    "test:blackout": "node --test scripts/blackout.test.mjs"
+    "test:blackout": "node --test scripts/blackout.test.mjs",
+    "test:dreamfall": "node --test scripts/dreamfall.test.mjs"
   },
   "dependencies": {
     "@fontsource/anton": "^5.3.1",

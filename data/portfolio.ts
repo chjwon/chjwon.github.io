@@ -72,6 +72,14 @@ export interface CurrentLocation {
   startYear: string;
 }
 
+export interface PortfolioGame {
+  title: string;
+  category: string;
+  description: string;
+  cover: string;
+  url: string;
+}
+
 export interface PortfolioData {
   name: string;
   title: string;
@@ -85,20 +93,26 @@ export interface PortfolioData {
   education: Education[];
   publications: Publication[];
   experience: Experience[];
-  game: { title: string; category: string; description: string; cover: string; url: string };
+  games: PortfolioGame[];
   projects: Project[];
   hobbies: Hobby[];
   currentLocation: CurrentLocation;
 }
 
 export const portfolio: PortfolioData = {
-  game: {
+  games: [{
     title: 'Seoul Blackout',
     category: 'Story-driven FPS',
     description: 'As night-shift signal technician Han Seojin, rescue three people trapped beneath Seoul and escort their bus across the Han River.',
     cover: '/games/seoul-blackout/haejin.webp',
     url: '/games/seoul-blackout/',
-  },
+  }, {
+    title: 'DREAMFALL',
+    category: 'First-person puzzle adventure',
+    description: 'Walk on walls, turn buildings and step inside postcards to deliver one last letter to a house that no longer exists.',
+    cover: '/games/dreamfall/supyeong.webp',
+    url: '/games/dreamfall/',
+  }],
 
   // ── Basic Info ──────────────────────────────────────────────
   name: 'Jae Won Choi',

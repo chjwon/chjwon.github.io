@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { portfolio } from '../../../../data/portfolio'
 import Game from './Game'
 
-const { game } = portfolio
+const game = portfolio.games.find(({ url }) => url === '/games/seoul-blackout/')!
 export const metadata: Metadata = {
   metadataBase: new URL('https://chjwon.github.io'),
   title: game.title + ' — Jae Won Choi',

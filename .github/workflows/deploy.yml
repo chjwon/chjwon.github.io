@@ -38,6 +38,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Include the published AI activity snapshot
+        run: |
+          git fetch --no-tags --depth=1 origin refs/heads/activity-data
+          git show FETCH_HEAD:ai-activity.json > out/ai-activity.json
+
       - name: Setup Pages
         uses: actions/configure-pages@v4
 

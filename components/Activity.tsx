@@ -4,6 +4,7 @@ import { Eye } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { SectionLabel } from './Education'
 import DailyTokenChart from './DailyTokenChart'
+import { newerSnapshot, refreshActivity, type Day, type Snapshot, type Tool } from './activitySnapshot'
 
 const tools = [
   { id: 'claude', label: 'Claude Code', color: 'var(--claude)' },
@@ -11,12 +12,8 @@ const tools = [
   { id: 'antigravity', label: 'Antigravity', color: 'var(--antigravity)' },
 ] as const
 
-type Tool = typeof tools[number]['id']
 type Filter = 'all' | Tool
-type Day = { date: string } & Record<Tool, number>
-type Snapshot = { updatedAt: string; sshUpdatedAt?: string; days: Day[] }
 
-const remote = 'https://raw.githubusercontent.com/chjwon/chjwon.github.io/activity-data/ai-activity.json'
 const dayMs = 86400000
 const mono = 'var(--font-geist-mono), monospace'
 const count = new Intl.NumberFormat('en-US')
@@ -93,41 +90,39 @@ function total(day: Day, filter: Filter) {
   return filter === 'all' ? day.claude + day.codex + day.antigravity : day[filter]
 }
 
-function loadSnapshot(signal: AbortSignal): Promise<Snapshot> {
-  const local = window.location.hostname !== 'chjwon.github.io'
-  return fetch(local ? '/ai-activity.json' : remote, { signal, cache: 'no-store' })
-    .then(async response => {
-      if (!response.ok) throw new Error('Activity unavailable')
-      const data = await response.json()
-      if (data.version !== 2 || data.timezone !== 'America/Los_Angeles' ||
-        (data.sshUpdatedAt !== undefined && !Number.isFinite(Date.parse(data.sshUpdatedAt))) ||
-        !Number.isFinite(Date.parse(data.updatedAt)) || !Array.isArray(data.days) ||
-        !data.days.every((day: Day) => /^\d{4}-\d\d-\d\d$/.test(day.date) &&
-          tools.every(({ id }) => Number.isSafeInteger(day[id]) && day[id] >= 0))) {
-        throw new Error('Invalid activity data')
-      }
-      return data
-    })
-}
-
 export default function Activity() {
   const [data, setData] = useState<Snapshot | null>()
   const [retry, setRetry] = useState(0)
+  const [delayed, setDelayed] = useState(false)
   const [today, setToday] = useState(() => dayInLA.format(new Date()))
   useEffect(() => {
     const controller = new AbortController()
-    const load = () => loadSnapshot(controller.signal).then(setData).catch(() => {
-      if (!controller.signal.aborted) setData(previous => previous ?? null)
-    })
+    const published = window.location.hostname === 'chjwon.github.io'
+    let timer: number
+    let retryDelay = 15_000
+    async function load() {
+      const fresh = await refreshActivity(published, controller.signal, next => {
+        setData(previous => newerSnapshot(previous, next))
+      })
+      if (controller.signal.aborted) return
+      setDelayed(!fresh)
+      if (!fresh) setData(previous => previous ?? null)
+      timer = window.setTimeout(load, fresh ? 3_600_000 : retryDelay)
+      retryDelay = fresh ? 15_000 : Math.min(retryDelay * 4, 300_000)
+    }
     load()
-    const timer = window.setInterval(load, 3600000)
     const clock = window.setInterval(() => setToday(dayInLA.format(new Date())), 60_000)
-    return () => { controller.abort(); clearInterval(timer); clearInterval(clock) }
+    return () => { controller.abort(); clearTimeout(timer); clearInterval(clock) }
   }, [retry])
   return (
     <section id="activity" style={{ background: 'var(--bg)', padding: '100px 32px', maxWidth: 1120, margin: '0 auto' }}>
       <SectionLabel index="05" title="AI Activity" />
       <div style={{ minHeight: 720 }}>
+        {data && delayed && (
+          <p role="status" style={{ color: 'var(--text-muted)', fontSize: '.8rem', marginBottom: 12 }}>
+            Showing saved activity from {syncLabel.format(new Date(data.updatedAt))} PT. Retrying automatically.
+          </p>
+        )}
         {data ? <Calendar data={data} today={today} /> : (
           <div role="status" style={{ borderBlock: '1px solid var(--border)', paddingBlock: 28, color: 'var(--text-muted)' }}>
             {data === undefined ? 'Loading activity…' : <>Activity is unavailable.{' '}

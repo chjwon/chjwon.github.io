@@ -91,6 +91,13 @@ Public mode sends one file, `ai-activity.json`, to the separate
 `activity-data` branch of `chjwon/chjwon.github.io`. The snapshot contains
 version, timezone, update times and daily numbers for each tool. The publisher
 builds an isolated tree, preserves local history and refuses unrelated files
-or non-fast-forward updates. The website reads that file from GitHub at
-runtime. The main branch and the Pages deployment stay independent of daily
-updates. Counts remain in public Git history after the schedule is stopped.
+or non-fast-forward updates. Each Pages build copies the already published
+file from that branch into `out/ai-activity.json`. The Pages workflow never
+reads the local preview.
+The live site loads the deployed copy and checks the GitHub Contents API for
+newer counts in parallel. If the API fails, it tries GitHub Raw. It keeps the
+newest valid snapshot on screen during outages and retries after 15 seconds,
+then after progressively longer intervals up to five minutes. A successful
+refresh restores the hourly schedule. Daily updates still require no changes
+to main or redeployment. Counts remain in public Git history after the
+schedule is stopped.

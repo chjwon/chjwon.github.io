@@ -263,6 +263,11 @@ function PubRow({ pub, index }: { pub: Publication; index: number }) {
         >
           {pub.venue}
         </span>
+        {pub.demo && (
+          <a href={pub.demo} style={{ display: 'block', color: 'var(--accent)', marginTop: 6, fontSize: '.8rem' }}>
+            Interactive demo ↓
+          </a>
+        )}
         {pub.acceptance && (
           <span
             style={{

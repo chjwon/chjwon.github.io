@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { SectionLabel } from './Education'
-import SimplicialPlayground from './SimplicialPlayground'
+import PitPlayground from './PitPlayground'
 import ProteinMedicine from './ProteinMedicine'
 
 type RepStyle = 'cartoon' | 'stick' | 'sphere'
@@ -37,17 +37,18 @@ function styleSpec(rep: RepStyle): object {
 }
 
 const views = [
-  ['complex', 'Simplicial Complex'],
-  ['molecule', 'Molecular Viewer'],
-  ['medicine', 'Protein Medicine'],
+  ['pit-gcl', 'PIT-GCL'],
+  ['molecular-viewer', 'Molecular Viewer'],
+  ['protein-medicine', 'Protein Medicine'],
 ] as const
 
 export default function Playground() {
-  const [view, setView] = useState<typeof views[number][0]>('complex')
+  const [view, setView] = useState<typeof views[number][0]>('pit-gcl')
 
   useEffect(() => {
     function visit() {
-      if (window.location.hash === '#protein-medicine') setView('medicine')
+      const tab = views.find(([id]) => '#'+id === window.location.hash)
+      if (tab) setView(tab[0])
     }
     visit()
     window.addEventListener('hashchange', visit)
@@ -57,12 +58,16 @@ export default function Playground() {
   return (
     <section id="playground" style={{ background: 'var(--bg)', padding: '100px 32px', maxWidth: '1120px', margin: '0 auto' }}>
       <SectionLabel index="04" title="Playground" />
-      <div id="protein-medicine" role="group" aria-label="Playground" style={{
+      <div role="group" aria-label="Playground" style={{
         display: 'flex', gap: 'clamp(10px, 3vw, 36px)', margin: '-20px 0 28px', borderBottom: '1px solid var(--border)',
         scrollMarginTop: 100,
       }}>
         {views.map(([id, label]) => (
-          <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)} style={{
+          <button id={id} key={id} type="button" aria-pressed={view === id} onClick={() => {
+            setView(id)
+            window.history.replaceState(window.history.state, '', '#'+id)
+          }} style={{
+            scrollMarginTop: 100, whiteSpace: id === 'pit-gcl' ? 'nowrap' : 'normal',
             fontFamily: 'var(--font-geist-mono), monospace', letterSpacing: '.05em', fontSize: 'clamp(.63rem, 2.6vw, .74rem)',
             textTransform: 'uppercase', background: 'none', border: 'none', cursor: 'pointer', padding: '10px 0 14px',
             borderBottom: view === id ? '2px solid var(--accent)' : '2px solid transparent',
@@ -72,9 +77,9 @@ export default function Playground() {
           </button>
         ))}
       </div>
-      <div hidden={view !== 'complex'}><SimplicialPlayground /></div>
-      <div hidden={view !== 'molecule'}><MolecularViewer active={view === 'molecule'} /></div>
-      {view === 'medicine' && <ProteinMedicine />}
+      {view === 'pit-gcl' && <PitPlayground />}
+      <div hidden={view !== 'molecular-viewer'}><MolecularViewer active={view === 'molecular-viewer'} /></div>
+      {view === 'protein-medicine' && <ProteinMedicine />}
     </section>
   )
 }

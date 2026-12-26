@@ -27,6 +27,7 @@ export interface Publication {
     source: string;
     sourceUrl?: string;
   };
+  demo?: string;
   acceptance?: string;
   award?: string;
   awardLink?: string;
@@ -240,6 +241,7 @@ export const portfolio: PortfolioData = {
       },
       authors: 'Choi J., Hong R., Liang A., Wader M., Zeng B., Tang P., Liu L., Liu R.',
       venue: 'arXiv preprint 2610.04850',
+      demo: '#pit-gcl',
       status: 'under_review',
       link: 'https://arxiv.org/abs/2610.04850',
     },

@@ -100,6 +100,14 @@ button.play:enabled:hover { background: color-mix(in srgb, var(--accent) 14%, tr
 :global([data-theme='glass']) .annotation { color: #862d91; }
 .annotation text { font: 500 18px var(--mono); fill: currentColor; }
 .annotation rect { fill: var(--surface); stroke: currentColor; stroke-opacity: .5; }
+.progress {
+  position: absolute;
+  bottom: 4px;
+  right: 12px;
+  color: var(--text-muted);
+  font: .68rem var(--mono);
+  pointer-events: none;
+}
 .wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); }
 .wait button { border: 1px solid var(--link-border-hover); border-radius: 6px; padding: 10px; }
 .legend {

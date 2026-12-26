@@ -73,10 +73,11 @@ export default function StructureView({ trajectory, failed, retry, frame, seek, 
     }
   }, [attempt])
 
+  const sample = trajectory && frame < trajectory.available ? trajectory.positions : null
   useLayoutEffect(() => {
-    coords.current = trajectory?.positions(frame) ?? null
+    coords.current = sample?.(frame) ?? null
     draw()
-  }, [trajectory, frame])
+  }, [sample, frame])
 
   useEffect(() => {
     const start = performance.now()
@@ -95,7 +96,9 @@ export default function StructureView({ trajectory, failed, retry, frame, seek, 
     return () => cancelAnimationFrame(id)
   }, [close, zoom])
 
-  const ready = !!trajectory && status === 'ready'
+  const ready = !!sample && status === 'ready'
+  const loading = trajectory && trajectory.available <= lastFrame
+    ? 'Loading '+Math.floor(100*trajectory.available/(lastFrame+1))+'%' : null
   return (
     <div className={styles.stage}>
       <div className={styles.toolbar}>
@@ -155,11 +158,12 @@ export default function StructureView({ trajectory, failed, retry, frame, seek, 
             })}
           </svg>
         )}
+        {ready && loading && <span className={styles.progress}>{loading}</span>}
         {!ready && (
           <div className={styles.wait} role="status">
             {failed ? <button type="button" onClick={retry}>Retry trajectory</button>
               : status === 'error' ? <button type="button" onClick={() => setAttempt(n => n+1)}>Retry 3D view</button>
-              : 'Loading trajectory…'}
+              : loading ?? 'Loading trajectory…'}
           </div>
         )}
       </div>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, ChevronDown, Pause, Play } from 'lucide-react'
 import data from '../data/crovalimab.json'
 import BindingModel from './BindingModel'
@@ -97,6 +97,7 @@ function Simulation() {
   const [run, setRun] = useState<Run>('ph74-r1')
   const [loaded, setLoaded] = useState<Trajectory | null>(null)
   const trajectory = loaded?.run === run ? loaded : null
+  const buffered = useRef(0)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -107,10 +108,16 @@ function Simulation() {
 
   useEffect(() => {
     const controller = new AbortController()
-    loadTrajectory(run, controller.signal).then(result => {
-      if (!controller.signal.aborted) setLoaded(result)
+    buffered.current = 0
+    loadTrajectory(run, controller.signal, result => {
+      if (controller.signal.aborted) return
+      buffered.current = result.available
+      setLoaded(result)
     }).catch(() => {
-      if (!controller.signal.aborted) setFailed(true)
+      if (controller.signal.aborted) return
+      setPlaying(false)
+      setLoaded(null)
+      setFailed(true)
     })
     return () => controller.abort()
   }, [run, attempt])
@@ -118,7 +125,7 @@ function Simulation() {
   useEffect(() => {
     if (!playing) return
     // 20 saved snapshots/s at 1×. Never blend coordinates between replicas.
-    const timer = setInterval(() => setFrame(i => Math.min(i+1, lastFrame)), 50/speed)
+    const timer = setInterval(() => setFrame(i => i+1 < buffered.current ? i+1 : i), 50/speed)
     const hide = () => { if (document.hidden) setPlaying(false) }
     document.addEventListener('visibilitychange', hide)
     return () => {

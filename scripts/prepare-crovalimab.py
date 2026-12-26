@@ -154,17 +154,17 @@ def analyze(ph, replica):
     jump = np.max(np.linalg.norm(np.diff(np.mean(np.array(frames)[:, 441:543], axis=1), axis=0), axis=1))
     assert jump < 10, f'Check imaging in {run}: {jump}'
     # Header, two uint16 series, then signed int16 xyz deltas at 0.02 Å.
-    # Group the low/high bytes to make gzip more effective.
+    # Group low/high bytes within each frame so playback can start during download.
     quantized = np.rint(np.array(frames) * 50).astype(np.int32)
     delta = np.diff(quantized, axis=0, prepend=0)
     assert max(np.abs(delta).max(), np.abs(quantized).max()) <= 32767
-    payload = struct.pack('<4s4H', b'MD01', ph, replica, len(frames), len(display))
+    payload = struct.pack('<4s4H', b'MD02', ph, replica, len(frames), len(display))
     payload += np.array(counts, dtype='<u2').tobytes()
     payload += np.rint(np.array(rmsds) * 100).astype('<u2').tobytes()
-    payload += delta.astype('<i2').view('u1').reshape(-1, 2).T.tobytes()
+    payload += delta.astype('<i2').view('u1').reshape(len(frames), -1, 2).transpose(0, 2, 1).tobytes()
     name = f'ph{ph}-r{replica}'
     data = gzip.compress(payload, compresslevel=6, mtime=0)
-    (SAMPLES / f'{name}.bin').write_bytes(data)
+    (SAMPLES / f'{name}-v2.bin').write_bytes(data)
     stats = dict(ph=ph / 10, replica=replica, meanContacts=round(float(np.mean(counts)), 1),
                  minContacts=min(counts), maxContacts=max(counts),
                  meanRmsd=round(float(np.mean(rmsds)), 2))

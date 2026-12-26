@@ -37,8 +37,8 @@ test('four independent MD runs reproduce the displayed metrics and continuous st
   assert.deepEqual(Object.keys(runs).sort(), ['ph58-r1', 'ph58-r2', 'ph74-r1', 'ph74-r2'])
   const starts = new Set()
   for (const [id, stats] of Object.entries(runs)) {
-    const data = gunzipSync(read(`public/samples/crovalimab/${id}.bin`))
-    assert.equal(data.toString('ascii', 0, 4), 'MD01')
+    const data = gunzipSync(read(`public/samples/crovalimab/${id}-v2.bin`))
+    assert.equal(data.toString('ascii', 0, 4), 'MD02')
     assert.equal(id, `ph${data.readUInt16LE(4)}-r${data.readUInt16LE(6)}`)
     assert.deepEqual([4, 6, 8, 10].map(p => data.readUInt16LE(p)), [stats.ph * 10, stats.replica, frames, atoms])
     const series = offset => Array.from({ length: frames }, (_, i) => data.readUInt16LE(offset + i * 2))
@@ -49,7 +49,7 @@ test('four independent MD runs reproduce the displayed metrics and continuous st
     assert.ok(Math.abs(mean(contacts) - stats.meanContacts) <= .05001)
     assert.ok(Math.abs(mean(rmsd) / 100 - stats.meanRmsd) <= .01001)
 
-    // The payload stores all low bytes, then all signed high bytes. Accumulate
+    // Each frame stores all low bytes, then all signed high bytes. Accumulate
     // in integers so drift or a missing frame cannot hide in rounding error.
     const xyz = new Int32Array(3 * atoms)
     const deltas = data.subarray(12 + frames * 4)
@@ -64,9 +64,10 @@ test('four independent MD runs reproduce the displayed metrics and continuous st
       return sum.map(n => n / ((end - start) * 50))
     }
     let initialFab, previousMG1
-    for (let frame = 0, p = 0; frame < frames; frame++) {
-      for (let j = 0; j < xyz.length; j++, p++) {
-        xyz[j] += deltas[p] + 256 * deltas.readInt8(deltas.length / 2 + p)
+    for (let frame = 0; frame < frames; frame++) {
+      const offset = frame * xyz.length * 2
+      for (let j = 0; j < xyz.length; j++) {
+        xyz[j] += deltas[offset + j] + 256 * deltas.readInt8(offset + xyz.length + j)
       }
       if (!frame) starts.add(xyz.join(','))
       const fab = centroid(0, 441), mg1 = centroid(441, 543)

@@ -23,7 +23,19 @@ import {
 } from './puzzle'
 import type { Settings } from './interface'
 import { drawDiagram } from './diagram'
-import { deckLight, stationPlacement, streetLights } from './lighting'
+import { deckLight, streetLights } from './lighting'
+import {
+  afterglow,
+  arrival,
+  dreamStreet,
+  footprints,
+  liveStreet,
+  releaseLights,
+  sameEdge,
+  shutterHeight,
+  stationPlacement,
+  type Street,
+} from './release'
 import { Art } from './cinema-art'
 
 const pi = Math.PI,
@@ -394,21 +406,59 @@ function handwheel(device: Parts, x: number, p: State, ko: boolean) {
   return { crank: hub.group, angle, glow: halo(device.group, x, y, 0, 4.4, cyan) }
 }
 
-function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
+function consoleRail(parent: T.Group, station: NonNullable<Street['station']>) {
+  const bar = new Parts(parent, station.face, station.rail)
+  const lit = Number.parseInt(station.color.slice(1), 16)
+  bar.box(0, 0.52, 0, 7.84, 0.24, 0.26, hardware)
+  bar.box(0, 0.57, 0, 7.46, 0.067, 0.28, lit, true)
+  for (const side of [-1, 1]) {
+    for (const u of [1.94, 3.76]) bar.box(side * u, 0.32, 0, 0.14, 0.64, 0.31, hardware)
+    bar.box(side * 3.76, 0.64, 0, 0.18, 0.05, 0.34, lit, true)
+  }
+  bar.finish()
+  return bar.group
+}
+
+// One draw call per released seam. The instance buffer stays fixed while
+// its visible prefix grows, then the complete strip fades into the street.
+function powerStrip(parent: T.Group, link: ReturnType<typeof releaseLights>[number]) {
+  const { path, lamps, color } = link
+  const material = new T.MeshBasicMaterial({ color, transparent: true, depthWrite: false })
+  const mesh = new T.InstancedMesh(block(), material, lamps.length)
+  mesh.position.copy(local(path.face, 0, 0, 0, path.x, path.y))
+  mesh.rotation.z = angle(path.face)
+  const matrix = new T.Matrix4()
+  lamps.forEach(({ u, s, w, d }, i) => {
+    matrix.makeScale(w, 0.01, d).setPosition(u, i < lamps.length - footprints.length ? 0.06 : 0.027, -s)
+    mesh.setMatrixAt(i, matrix)
+  })
+  mesh.computeBoundingSphere()
+  parent.add(mesh)
+  return { mesh, link }
+}
+
+function buildWalkway(p: State, layout: Space, ko: boolean, prior?: Street) {
   const group = new T.Group(),
     lanterns: T.Group[] = []
+  const previous = prior?.layout
+  const street = isDream(p) ? undefined : liveStreet(p, layout)
+  const strips = prior ? releaseLights(p, layout, prior).map((link) => powerStrip(group, link)) : []
+  const station = street?.station
+  const released = prior?.station
+  let rail: T.Group | undefined
+  if (station?.rail !== undefined) consoleRail(group, station)
+  else if (released?.rail !== undefined && strips.length) rail = consoleRail(group, released)
   const signs: Sign[] = []
   const beacons: NonNullable<ReturnType<typeof checkpoint>>[] = []
   const wheels: ReturnType<typeof handwheel>[] = []
-  const retract: T.Group[] = []
-  const walls: { path: Path; panel: T.Group }[] = []
+  let doorPanel: T.Group | undefined
+  const walls: { path: Path; panel: T.Group; opening?: Edge }[] = []
   const floor = tiles(p.layer)
   const nested = p.layer === 1 && (p.stage === 8 || p.stage === 9)
   const dream = isDream(p)
   const gate = gateS(p)
   const planned = dream ? layout : atlas(p)
-  const hasLink = (s: Space, e: Edge) =>
-    s.edges.some((q) => q.s === e.s && q.face === e.face && q.dir === e.dir)
+  const hasLink = (s: Space, e: Edge) => s.edges.some((q) => sameEdge(q, e))
   const entrance = layout.paths.find((q) => q.face === 'D' && q.end === gate + 1)
   const marks = checkpoints(p)
   const theme = faceColors[faces.indexOf(p.face)]
@@ -500,15 +550,14 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
       const z = mid - e.s
       const open = hasLink(layout, e)
       if (!open || (previous && !hasLink(previous, e))) {
-        const rail = barrier(group, e, x, y)
-        walls.push({ path, panel: rail })
-        if (open) retract.push(rail)
+        walls.push({ path, panel: barrier(group, e, x, y), opening: open ? e : undefined })
       }
-      for (let t = 0; open && t < 6; t++) {
-        const xx = e.dir * (1 + t * 0.48)
-        parts.box(xx, 0.028, z + (t % 2 ? 0.18 : -0.18), 0.31, 0.025, 0.15, white, true)
-        parts.box(xx - e.dir * 0.2, 0.028, z + (t % 2 ? 0.18 : -0.18), 0.063, 0.023, 0.14, white, true)
-      }
+      if (open)
+        for (const foot of footprints) {
+          const xx = e.dir * foot.u
+          parts.box(xx, 0.028, z - foot.s, 0.31, 0.025, 0.15, white, true)
+          parts.box(xx - e.dir * 0.2, 0.028, z - foot.s, 0.063, 0.023, 0.14, white, true)
+        }
       for (const side of [-1, 1]) {
         parts.box(3.84 * e.dir, 0.044, z + side * 1.24, 0.31, 0.04, 0.09, white, true)
         parts.box(3.96 * e.dir, 0.53, z + side * 1.24, 0.05, 1.05, 0.09, white, true)
@@ -537,7 +586,7 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
           print(door.group, row, 0, -3.94, 0.14, 0.82 * marks.length, 0.82)
         }
         door.finish()
-        if (layout.exit) retract.push(door.group)
+        if (layout.exit) doorPanel = door.group
       }
       for (const side of [-1, 1]) {
         parts.box(2.5 * side, 2.7, z, 0.38, 5.5, 0.7, hardware)
@@ -775,7 +824,21 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
     }
     frame.finish()
   }
-  return { group, layout, rotor, letter, lanterns, signs, walls, retract, beacons, wheels }
+  return {
+    group,
+    layout,
+    rotor,
+    letter,
+    lanterns,
+    signs,
+    walls,
+    doorPanel,
+    beacons,
+    wheels,
+    strips,
+    rail,
+    street,
+  }
 }
 const creamCss = '#fff1d2'
 
@@ -786,7 +849,7 @@ export class World {
   private light = streetLights(this.scene)
   private city?: ReturnType<typeof createCity>
   private scenery?: ReturnType<typeof buildWalkway>
-  private street?: Space
+  private street?: Street
   private id = ''
   private sceneID = ''
   private latch?: { rotor: T.Group; start: number; angle: number; scale: number }
@@ -810,6 +873,7 @@ export class World {
     })
   }
   trigger(event: Event) {
+    if (event === 'undo') this.signal = -Infinity
     if (event === 'connect' && this.scenery?.rotor) {
       const rotor = this.scenery.rotor
       if (this.latch) disposeObject(this.latch.rotor)
@@ -846,7 +910,8 @@ export class World {
     this.camera.updateProjectionMatrix()
     this.clock += dt
     const name = [p?.level, low].join('.')
-    if (this.id !== name) {
+    const sceneChanged = this.id !== name
+    if (sceneChanged) {
       this.id = name
       this.street = undefined
       if (this.city) disposeObject(this.city.group)
@@ -870,7 +935,7 @@ export class World {
       // wake animates only the links that actually opened in the outer maze.
       this.scenery = p ? buildWalkway(p, space(p), ko, isDream(p) ? undefined : this.street) : undefined
       if (this.scenery) this.scene.add(this.scenery.group)
-      if (p && !isDream(p)) this.street = this.scenery?.layout
+      this.street = p && isDream(p) ? dreamStreet(p, this.street) : this.scenery?.street
       this.turnedSide = p ? Math.sign(p.u) : 0
       this.signal = this.clock
       this.step = this.scenery?.rotor?.rotation.z || 0
@@ -880,7 +945,7 @@ export class World {
     if (this.latch) {
       const { rotor, start, angle, scale } = this.latch
       const a = (t - start) / 0.72
-      if (a >= 1 || !p || reduced || this.lastEvent === 'undo') {
+      if (a >= 1 || !p?.part || sceneChanged || reduced || this.lastEvent === 'undo') {
         disposeObject(rotor)
         this.latch = undefined
       } else {
@@ -904,13 +969,29 @@ export class World {
       this.camera.position.copy(pos)
       this.camera.quaternion.copy(rot)
       if (this.scenery) {
-        const { rotor, lanterns, letter, signs, walls, retract, beacons, wheels, layout } = this.scenery
-        const closed = motion * (1 - smooth(Math.min(1, (t - this.signal) / 0.86)))
-        for (const { path, panel } of walls)
-          panel.visible = path.face === p.face && path.x === x && path.y === y
-        for (const panel of retract) {
-          panel.visible = closed > 0
-          panel.scale.y = closed
+        const { rotor, lanterns, letter, signs, walls, doorPanel, beacons, wheels, layout, strips, rail } =
+          this.scenery
+        const age = reduced ? Infinity : t - this.signal
+        const closed = 1 - smooth(Math.min(1, age / 0.86))
+        for (const { mesh, link } of strips) {
+          mesh.visible = here === link.path && afterglow(age) > 0
+          mesh.material.opacity = afterglow(age)
+          mesh.count = Math.ceil(link.lamps.length * Math.min(1, age / arrival))
+        }
+        if (rail) {
+          rail.scale.y = 1 - smooth(Math.min(1, age / 0.24))
+          rail.visible = rail.scale.y > 0
+        }
+        for (const { path, panel, opening } of walls) {
+          if (opening)
+            panel.scale.y = strips.some(({ link }) => sameEdge(link.edge, opening))
+              ? shutterHeight(age)
+              : closed
+          panel.visible = panel.scale.y > 0 && path.face === p.face && path.x === x && path.y === y
+        }
+        if (doorPanel) {
+          doorPanel.visible = closed > 0
+          doorPanel.scale.y = closed
         }
         // A gravity step switches the signs in view without rebuilding the
         // decks, railings, marks or lights on every camera roll.

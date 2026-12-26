@@ -97,7 +97,7 @@ export function initial(level: number): State {
     part: stage === 6 && v > 0 ? 1 : 0,
     dial: 0,
     second: stage === 2 ? 0 : 2,
-    bridge: stage === 9 ? (v % 2 ? 1 : -1) : 0,
+    bridge: stage === 9 ? (v === 0 || v % 2 ? 1 : -1) : 0,
     x: 0,
     y: 4,
     lift: 0,
@@ -202,6 +202,13 @@ export function checkpoints(p: State): Point[] {
   return isDream(p) ? [] : streets[p.level - 1].marks
 }
 export const markCount = (p: State) => checkpoints(p).filter((_, i) => p.marks & (1 << i)).length
+
+// The first console on these streets is a short, closed practice bay.
+// Its rail and the first crossing share the same latch, including after undo.
+const practiceLevels = new Set([4, 7, 8, 11, 14, 18, 26])
+export function practiceStation(p: State) {
+  return !isDream(p) && p.part === 0 && practiceLevels.has(p.level)
+}
 export function streetPose(p: State): Pose {
   return p.street ?? pose(p)
 }
@@ -212,9 +219,9 @@ export function atlas(p: State): Space {
 }
 export function order(p: State): string {
   const seq: Record<number, string[]> = {
-    4: ['DR', 'LU', 'UR'],
+    4: ['RU', 'LU', 'UR'],
     5: ['RR', 'LR', 'UL', 'RU'],
-    7: ['UR', 'UL', 'LU'],
+    7: ['RU', 'UL', 'LU'],
     8: ['RL', 'LR', 'UR', 'LU'],
     9: ['RU', 'LU', 'RUR', 'LUL', 'RULU'],
     10: ['L', 'U'],
@@ -311,7 +318,11 @@ export function space(p: State): Space {
   const { stage, layer, v } = p
   // A stamp moves the missing section of floor in the postcard, never the city.
   const nested = layer === 1 && (stage === 8 || stage === 9)
-  const left = (!nested || p.bridge === -1) && !(stage === 5 && v === 0)
+  // Use a two-surface room to introduce the first postcard, stamp, lift
+  // and sorter. The elbow's second leg adds the ceiling after one slide.
+  const corner = (p.level === 11 || p.level === 23 || p.level === 26) && p.part === 0
+  const elbow = p.level === 18 && p.part === 0
+  const left = (!nested || p.bridge === -1) && !(stage === 5 && v === 0) && !corner && !elbow
   const right = !nested || p.bridge === 1
   path('D', 0, 11)
   if (left) {
@@ -322,7 +333,7 @@ export function space(p: State): Space {
     path('R', 0, 11)
     edge('D', 1, 5)
   }
-  if (layer !== 2 && (stage !== 5 || v >= 2)) {
+  if (layer !== 2 && (stage !== 5 || v >= 2) && !corner && !(elbow && p.x === 0)) {
     path('U', 0, 11)
     if (left) edge('L', -1, 5)
     if (right && !nested) edge('R', 1, 5)
@@ -354,10 +365,9 @@ function citySpace(p: State, plan: boolean): Space {
     else floor(14, 18, midX, midY)
     if (plan || lift === 0) fixtures.push({ ...at('D', 8), type: 'lift' })
     if (plan || (lift > 0 && part !== 2)) {
-      fixtures.push(
-        { ...at('D', 11.55), type: 'fixed' },
-        { ...at('D', lift === 2 ? 21 : 16.2), type: 'lift' },
-      )
+      // Learn to ride before introducing a second, remote control.
+      if (p.v > 0) fixtures.push({ ...at('D', 11.55), type: 'fixed' })
+      fixtures.push({ ...at('D', lift === 2 ? 21 : 16.2), type: 'lift' })
     }
   } else if (stage === 9) {
     const roof = offset(p)
@@ -393,13 +403,18 @@ export function stationAt(p: State, layout: Space = space(p)) {
     (f) =>
       f.face === p.face &&
       Math.abs(f.s - p.s) <= (f.type === 'lift' && p.stage === 7 ? 1.6 : 2.15) &&
-      ((f.type === 'wheel' && splitControls(p)) || Math.abs(p.u) < (f.type === 'stamp' ? 0.7 : 2.9)),
+      (practiceStation(p) ||
+        (f.type === 'wheel' && splitControls(p)) ||
+        Math.abs(p.u) < (f.type === 'stamp' ? 0.7 : 2.9)),
   )
+}
+const inRange = (p: State, e: Edge) => e.face === p.face && (isDream(p) || Math.abs(e.s - p.s) < 1.35)
+export function atCrossing(p: State, layout: Space = space(p)) {
+  return layout.edges.some((edge) => inRange(p, edge))
 }
 export function edgeAt(p: State, layout: Space = space(p)) {
   const side = p.u + Math.sin(p.yaw) * 1.65
-  if (isDream(p)) return layout.edges.find((e) => e.face === p.face && side * e.dir > 0.68)
-  return layout.edges.find((e) => e.face === p.face && Math.abs(e.s - p.s) < 1.35 && side * e.dir > 0.68)
+  return layout.edges.find((e) => inRange(p, e) && side * e.dir > 0.68)
 }
 function pose(p: Pose): Pose {
   return { s: p.s, u: p.u, face: p.face, yaw: p.yaw, pitch: p.pitch }
@@ -432,6 +447,7 @@ export function move(p: State, right: number, forward: number, dt: number, layou
   }
   p.u = clamp(p.u + du, min, max)
   if (!isDream(p)) {
+    if (practiceStation(p)) p.s = Math.min(p.s, layout.fixtures[0].s)
     checkpoints(p).forEach((m, i) => {
       if (m.face === p.face && Math.abs(p.s - m.s) < 0.78) p.marks |= 1 << i
     })

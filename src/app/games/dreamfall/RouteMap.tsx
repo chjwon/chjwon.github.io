@@ -213,7 +213,7 @@ function Chart({
   const inset = mini ? 8 : tight ? 12 : 19
   const start = dream ? 0 : -2,
     end = dream ? 11 : gateS(p) + 1
-  // Keep the whole district visible when opening P. For long streets the
+  // Keep the whole district visible when opening the map. For long streets the
   // HUD follows a window around the player, with an overview strip below.
   const visible = Math.max(1, width - left)
   const span = Math.max(
@@ -553,6 +553,15 @@ export default function RouteMap({ p, ko, touch, onClose }: Props) {
         role="dialog"
         aria-modal="true"
         aria-label={l('배달 지도', 'Delivery map')}
+        onKeyDown={(event) => {
+          // Tab closes the map. Keep Shift+Tab available to cycle its controls.
+          if (event.key !== 'Tab' || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return
+          const controls = event.currentTarget.querySelectorAll<HTMLElement>('button, [tabindex="0"]')
+          if (event.target === controls[0]) {
+            event.preventDefault()
+            controls[controls.length - 1].focus()
+          }
+        }}
       >
         <header className={css.header}>
           <div>
@@ -577,6 +586,7 @@ export default function RouteMap({ p, ko, touch, onClose }: Props) {
             onClick={onClose}
             autoFocus
             aria-label={l('닫기', 'Close map')}
+            aria-keyshortcuts="Tab Escape"
           >
             <X size={23} />
           </button>
@@ -707,7 +717,7 @@ export default function RouteMap({ p, ko, touch, onClose }: Props) {
           <span>{info}</span>
           {!touch && (
             <span className={css.shortcut}>
-              <kbd>P</kbd>
+              <kbd>Tab</kbd>
               {l('닫기', 'Close')}
             </span>
           )}

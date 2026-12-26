@@ -43,9 +43,13 @@ const {
   wheel,
   roadCodes,
   splitControls,
+  practiceStation,
   edgeAt,
 } = await import(puzzleURL)
-const { guidance, hint, goal } = await import(await moduleURL('guide', levelsURL, puzzleURL))
+const { liveStreet, dreamStreet, releaseLights, afterglow, shutterHeight } = await import(
+  await moduleURL('release', levelsURL, puzzleURL)
+)
+const { guidance, hint, goal, firstLesson } = await import(await moduleURL('guide', levelsURL, puzzleURL))
 
 test('each stage maps to exactly one story scene and has Korean and English titles', () => {
   assert.equal(stageNames.length, 36)
@@ -376,8 +380,7 @@ test('wheel cues agree with the map and never enable a control before reaching i
   const game = new Puzzle(4)
   assert.match(goal(4, false, game.p), /cyan wheel/i)
   assert.match(hint(game.p, true, 1), /청록색 톱니/)
-  cross(game, 9, 'L')
-  walk(game, 7.2)
+  walk(game, 0.8)
   const nearby = guidance(game.p, false, true)
   assert.match(nearby.message, /cyan wheel/i)
   assert.equal(nearby.canUse, false)
@@ -546,7 +549,7 @@ test('the independent wheels change just one road end and a wrong turn is recove
 })
 
 test('the fixed lift control sends an empty car but cannot carry the player', () => {
-  for (let level = firstLevel(7); level < firstLevel(8); level++) {
+  for (let level = firstLevel(7) + 1; level < firstLevel(8); level++) {
     const game = new Puzzle(level)
     project(game, 'lift')
     approach(game, 'fixed')
@@ -628,8 +631,17 @@ test('a postcard can be cancelled before or after a nested change, and undo rest
   assert.equal(game.action('use'), 'wake')
   assert.equal(game.action('cancel'), 'cancel')
   assert.deepEqual(game.p, city)
-  assert.equal(game.canUndo, true, 'prior maze turns remain undoable')
+  assert.equal(game.canUndo, false, 'no hidden turns before the practice card')
   assert.equal(game.action('cancel'), null)
+  project(game, 'card')
+  approach(game, 'card')
+  const next = { ...game.p }
+  enter(game)
+  enter(game, 'stamp')
+  assert.equal(game.action('cancel'), 'cancel')
+  assert.equal(game.action('cancel'), 'cancel')
+  assert.deepEqual(game.p, next)
+  assert.equal(game.canUndo, true, 'prior maze turns remain undoable')
   assert.equal(game.action('undo'), 'undo')
   assert.equal(game.p.layer, 0)
 })
@@ -717,7 +729,7 @@ async function controller(width = 800, height = 600, touch = false) {
         return game
       },
     },
-    './guide': { guidance },
+    './guide': { guidance, firstLesson },
     './audio': { Ambience: Sound },
     './world': { World: Renderer },
     './fallback': { Fallback: Renderer },
@@ -730,6 +742,7 @@ async function controller(width = 800, height = 600, touch = false) {
     },
   }
   const api = {}
+  const window = new EventTarget()
   runInNewContext(outputText, {
     exports: api,
     require: (name) => deps[name],
@@ -740,7 +753,7 @@ async function controller(width = 800, height = 600, touch = false) {
         setMaxListeners(16, this.signal)
       }
     },
-    window: new EventTarget(),
+    window,
     document: new EventTarget(),
     localStorage: {
       getItem: () => saved || '{"sound":false}',
@@ -779,6 +792,11 @@ async function controller(width = 800, height = 600, touch = false) {
     mount,
     tick,
     pointer,
+    key(code, options = {}, type = 'keydown') {
+      const event = Object.assign(new Event(type, { cancelable: true }), { code, ...options })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    },
     get state() {
       return state
     },
@@ -924,3 +942,166 @@ for (const [width, height] of [
     driver.dispose()
   })
 }
+
+test('first-use consoles stop forward movement and open a visible crossing before the maze', () => {
+  const opening = (layout) => layout.edges.filter((e) => e.face === 'D' && e.s <= 10.7).map((e) => e.s)
+  for (const level of [4, 7, 8, 11, 14, 18, 26]) {
+    const game = new Puzzle(level)
+    const p = game.p
+    assert.equal(practiceStation(p), true)
+    const before = space(p)
+    assert.equal(before.fixtures.length, 1)
+    const street = liveStreet(p, before)
+    assert.equal(street.station.rail, 4.55)
+    assert.deepEqual(opening(before), [])
+    for (let i = 0; i < 32; i++) move(p, 0, 1, 0.1)
+    assert.equal(p.s, 4)
+    assert.equal(stationAt(p)?.s, p.s)
+    if (level === 4) assert.equal(game.action('use'), 'connect')
+    else if (level === 7 || level === 8) turnWheel(game)
+    else if (level === 18) {
+      enter(game)
+      assert.deepEqual(
+        space(p).paths.map((q) => q.face),
+        ['D', 'R'],
+      )
+      wake(game, 'R')
+      assert.equal(practiceStation(p), true)
+      enter(game)
+      assert.deepEqual(
+        space(p).paths.map((q) => q.face),
+        ['D', 'R', 'U'],
+      )
+      wake(game, 'U')
+    } else project(game, 'card')
+    assert.equal(practiceStation(p), false)
+    assert.deepEqual(opening(space(p)), [9])
+    const strips = releaseLights(p, space(p), street)
+    assert.equal(strips.length, 1)
+    assert.equal(strips[0].edge.s, 9)
+    assert.equal(strips[0].lamps[0].s, street.station.s + street.station.inset)
+    assert.equal(Math.sign(strips[0].lamps.at(-1).u), strips[0].edge.dir)
+    assert.equal(space(p).exit, false)
+    walk(game, 9)
+    assert.equal(game.action('undo'), 'undo')
+    if (game.p.layer) assert.equal(game.action('cancel'), 'cancel')
+    assert.equal(practiceStation(game.p), true)
+    assert.deepEqual(opening(space(game.p)), [])
+  }
+})
+
+test('undoing a postcard restores its shutter and relights the same route on waking', () => {
+  const game = new Puzzle(11)
+  enter(game)
+  assert.deepEqual(
+    space(game.p).paths.map((q) => q.face),
+    ['D', 'R'],
+  )
+  assert.equal(game.action('use'), 'blocked')
+  wake(game, 'R')
+  const open = liveStreet(game.p, space(game.p))
+  assert.equal(game.action('undo'), 'undo')
+  const closed = dreamStreet(game.p, open)
+  assert.ok(closed.station.rail)
+  assert.equal(game.p.face, 'R')
+  assert.equal(game.action('use'), 'wake')
+  assert.equal(releaseLights(game.p, space(game.p), closed).length, 1)
+  assert.equal(releaseLights(game.p, space(game.p), open).length, 0)
+  assert.equal(shutterHeight(0), 1)
+  assert.equal(shutterHeight(1), 0)
+  assert.equal(afterglow(1.7), 0)
+  assert.equal(shutterHeight(Infinity), 0)
+  assert.equal(afterglow(Infinity), 0)
+})
+
+test('the first lift and rooftop let the player ride before routing or recalling', () => {
+  const lift = new Puzzle(23)
+  assert.ok(!atlas(lift.p).fixtures.some((f) => f.type === 'fixed'))
+  enter(lift, 'lift')
+  assert.deepEqual(
+    space(lift.p).paths.map((q) => q.face),
+    ['D', 'R'],
+  )
+  wake(lift, 'R')
+  assert.deepEqual(
+    space(lift.p).fixtures.map((f) => f.type),
+    ['lift'],
+  )
+  project(lift, 'lift')
+  assert.equal(lift.p.part, 2)
+  assert.ok(atlas(new Puzzle(24).p).fixtures.some((f) => f.type === 'fixed'))
+  const roof = new Puzzle(30)
+  enter(roof, 'lift')
+  assert.equal(roof.p.bridge, 1)
+  wake(roof, 'R')
+  assert.equal(roof.p.lift, 1)
+})
+
+test('first crossing responds to real movement, either wall, undo and dismissal', async () => {
+  for (const [side, direction] of [
+    ['KeyA', 'left'],
+    ['KeyD', 'right'],
+  ]) {
+    const run = await controller()
+    const driver = run.mount()
+    driver.handle('new')
+    assert.equal(run.state.lesson, null)
+    driver.handle('skip')
+    assert.equal(run.state.lesson, 'walk')
+    const hold = (code, frames) => {
+      run.key(code)
+      run.tick(frames)
+      run.key(code, {}, 'keyup')
+    }
+    hold('KeyW', 7)
+    assert.equal(run.state.lesson, 'choose')
+    hold(side, 2)
+    assert.equal(run.state.lesson, direction)
+    run.key('KeyF')
+    run.tick(5)
+    assert.equal(run.state.lesson, direction === 'left' ? 'band' : 'map')
+    if (direction === 'right') {
+      run.key('Tab')
+      run.key('Tab')
+      assert.equal(run.state.lesson, null)
+    }
+    run.key('KeyZ')
+    run.tick(6)
+    assert.equal(run.state.lesson, direction)
+    driver.handle('dismissLesson')
+    assert.equal(run.state.lesson, null)
+    driver.handle('level', 2)
+    assert.equal(run.state.lesson, null)
+    driver.dispose()
+  }
+})
+
+test('Tab toggles the map, H toggles hints and native focus keys remain available', async () => {
+  const run = await controller()
+  const driver = run.mount()
+  const { key } = run
+  assert.equal(key('Tab'), false)
+  driver.handle('new')
+  assert.equal(key('Tab'), false)
+  driver.handle('skip')
+  assert.equal(key('KeyP'), false)
+  assert.equal(key('Tab', { shiftKey: true }), false)
+  assert.equal(key('Tab', { ctrlKey: true }), false)
+  assert.equal(run.state.mode, 'play')
+  for (const [code, mode] of [
+    ['Tab', 'map'],
+    ['KeyH', 'letter'],
+  ]) {
+    assert.equal(key(code), true)
+    assert.equal(run.state.mode, mode)
+    if (mode === 'letter') assert.equal(key('Tab'), false)
+    assert.equal(key(code, { repeat: true }), true)
+    assert.equal(run.state.mode, mode)
+    assert.equal(key(code), true)
+    assert.equal(run.state.mode, 'play')
+    key(code)
+    key('Escape')
+    assert.equal(run.state.mode, 'play')
+  }
+  driver.dispose()
+})

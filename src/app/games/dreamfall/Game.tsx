@@ -3,7 +3,10 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import {
+  ArrowUp,
   CircleHelp,
+  CornerUpLeft,
+  CornerUpRight,
   Footprints,
   Mail,
   Map as MapIcon,
@@ -14,6 +17,7 @@ import {
   SkipForward,
   Stamp,
   Move,
+  MoveHorizontal,
   CircleDot,
   CheckCircle2,
   Cog,
@@ -101,6 +105,82 @@ function progress(p: State, ko: boolean) {
   }
 }
 
+function FirstCrossing({
+  cue,
+  ko,
+  touch,
+  act,
+}: {
+  cue: NonNullable<Display['lesson']>
+  ko: boolean
+  touch: boolean
+  act: Act
+}) {
+  const l = (k: string, en: string) => (ko ? k : en)
+  const move = touch ? l('왼쪽 패드를 위로 밀기', 'Slide the left pad up') : l('앞으로 이동', 'Move forward')
+  const shift = touch ? l('딛기 누르기', 'Tap Step') : l('중력 전환', 'Shift gravity')
+  const {
+    icon: Icon,
+    title,
+    keys,
+    instruction,
+  } = {
+    walk: {
+      icon: Footprints,
+      title: l('은빛 발자국까지 걸어가세요', 'Walk to the silver footprints'),
+      keys: ['W'],
+      instruction: move,
+    },
+    choose: {
+      icon: MoveHorizontal,
+      title: l('여기서 중력을 바꿀 수 있어요', 'You can shift gravity here'),
+      keys: ['A', 'D'],
+      instruction: touch
+        ? l('왼쪽 패드를 좌우로 밀어 벽 선택', 'Slide the left pad sideways to choose a wall')
+        : l('옆으로 움직여 벽 선택', 'Move sideways to choose a wall'),
+    },
+    left: {
+      icon: CornerUpLeft,
+      title: l('왼쪽 벽이 바닥이 돼요', 'The left wall becomes your floor'),
+      keys: ['F'],
+      instruction: shift,
+    },
+    right: {
+      icon: CornerUpRight,
+      title: l('오른쪽 벽이 바닥이 돼요', 'The right wall becomes your floor'),
+      keys: ['F'],
+      instruction: shift,
+    },
+    band: {
+      icon: CircleDot,
+      title: l('금빛 띠를 지나면 표식을 얻어요', 'Cross the gold band to collect a mark'),
+      keys: ['W'],
+      instruction: move,
+    },
+    map: {
+      icon: MapIcon,
+      title: l('지도에서 남은 표식을 찾아보세요', 'Find the remaining marks on the map'),
+      keys: ['Tab'],
+      instruction: touch ? l('미니맵 누르기', 'Tap the minimap') : l('전체 지도 열기', 'Open map'),
+    },
+  }[cue]
+  return (
+    <aside className={s.lesson}>
+      <Icon size={26} strokeWidth={1.75} aria-hidden />
+      <div role="status" aria-atomic="true">
+        <strong>{title}</strong>
+        <span>
+          {!touch && keys.map((key) => <kbd key={key}>{key}</kbd>)}
+          {instruction}
+        </span>
+      </div>
+      <button aria-label={l('튜토리얼 닫기', 'Dismiss tutorial')} onClick={() => act('dismissLesson')}>
+        <X size={17} />
+      </button>
+    </aside>
+  )
+}
+
 function Overlay({ state, act, mobile }: { state: Display; act: Act; mobile?: MobileDisplay }) {
   const { ko, mode, touch, waiting, p, guide } = state
   const l = (a: string, b: string) => (ko ? a : b)
@@ -142,8 +222,11 @@ function Overlay({ state, act, mobile }: { state: Display; act: Act; mobile?: Mo
   const allMarks = collected === marks.length
   const status = progress(p, ko)
   const mapLabel = l('전체 경로 지도', 'Full route map')
+  const lesson = state.notice ? null : state.lesson
+  const PadIcon =
+    lesson === 'walk' || lesson === 'band' ? ArrowUp : lesson === 'choose' ? MoveHorizontal : Move
   return (
-    <div className={s.hud} data-touch={touch}>
+    <div className={s.hud} data-touch={touch} data-lesson={lesson ?? undefined}>
       <header className={s.tray}>
         <div>
           <small>
@@ -167,13 +250,23 @@ function Overlay({ state, act, mobile }: { state: Display; act: Act; mobile?: Mo
               {!touch && 'Z'}
             </button>
           )}
-          <button className={s.mapButton} onClick={() => act('map')} aria-label={mapLabel} title={mapLabel}>
+          <button
+            className={s.mapButton}
+            onClick={() => act('map')}
+            aria-label={mapLabel}
+            aria-keyshortcuts="Tab"
+            title={mapLabel}
+          >
             <MapIcon size={18} />
-            {!touch && 'P'}
-          </button>
-          <button onClick={() => act('letter')} aria-label={l('봉투와 단서', 'Letter and hints')}>
-            <Mail size={19} />
             {!touch && 'Tab'}
+          </button>
+          <button
+            onClick={() => act('letter')}
+            aria-label={l('봉투와 단서', 'Letter and hints')}
+            aria-keyshortcuts="H"
+          >
+            <Mail size={19} />
+            {!touch && 'H'}
           </button>
           <button onClick={() => act('pause')} aria-label={l('일시정지', 'Pause')}>
             <Pause size={18} />
@@ -214,25 +307,37 @@ function Overlay({ state, act, mobile }: { state: Display; act: Act; mobile?: Mo
           )}
         </div>
       )}
-      {(state.notice || guide.message || guide.action) && (
-        <div className={s.prompt} data-flash={!!state.notice} aria-live="polite">
-          {state.notice || guide.message}
-          {!state.notice && guide.action && <small>{guide.action}</small>}
-        </div>
+      {lesson ? (
+        <FirstCrossing cue={lesson} ko={ko} touch={touch} act={act} />
+      ) : (
+        (state.notice || guide.message || guide.action) && (
+          <div
+            className={s.prompt}
+            data-flash={!!state.notice}
+            data-wheel={!state.notice && guide.atWheel}
+            aria-live="polite"
+          >
+            {!state.notice && !touch && !guide.inside && guide.canUse && <kbd>E</kbd>}
+            {!state.notice && !touch && guide.atWheel && !guide.canUse && <kbd>A / D</kbd>}
+            {state.notice || guide.message}
+            {!state.notice && guide.action && <small>{guide.action}</small>}
+          </div>
+        )
       )}
-      {!touch ? (
+      {!touch && !lesson && (
         <div className={s.keys}>
           {guide.inside
             ? l('A / D 방향　 F 딛기　 E 행동', 'A / D Choose side　 F Step　 E Use')
             : l(
-                'W 전진　 S 후진　 A / D 면 선택　 F 딛기　 E 행동　 P 지도',
-                'W Forward　 S Back　 A / D Side　 F Step　 E Use　 P Map',
+                'W 전진　 S 후진　 A / D 면 선택　 F 딛기　 E 행동　 Tab 지도',
+                'W Forward　 S Back　 A / D Side　 F Step　 E Use　 Tab Map',
               )}
         </div>
-      ) : (
+      )}
+      {touch && (
         <>
           <div className={s.pad}>
-            <Move size={30} />
+            <PadIcon size={30} />
           </div>
           <div className={s.actions}>
             {guide.canUse && (

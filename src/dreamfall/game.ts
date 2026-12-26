@@ -1,6 +1,6 @@
 import { Ambience } from './audio'
 import { dialogue, drawScene, durations, isMemory } from './cinema'
-import { guidance } from './guide'
+import { firstLesson, guidance } from './guide'
 import { firstLevel, groupOf, milestones, restorationStart, total } from './levels'
 import { drawRestoration, restorationDuration } from './restoration'
 import { checkpoints, edgeAt, isDream, markCount, move, Puzzle, space, type State } from './puzzle'
@@ -31,6 +31,7 @@ export interface Display extends Save {
   p: State
   canUndo: boolean
   guide: ReturnType<typeof guidance>
+  lesson: ReturnType<typeof firstLesson>
   notice: string
   fallback: boolean
   saved: boolean
@@ -151,11 +152,17 @@ export function mount(
       document.exitPointerLock()
   }
   let last = ''
+  let mapSeen = false
+  let lessonDismissed = false
   function send(force = false) {
     const p = puzzle.p
-    const guide = guidance(p, options.ko, touch)
+    const layout = space(p)
+    const guide = guidance(p, options.ko, touch, layout)
+    const lesson =
+      mode === 'play' && !lessonDismissed ? firstLesson(p, puzzle.canUndo, mapSeen, layout) : null
     const id = [
       mode,
+      lesson,
       scene,
       waiting,
       notice,
@@ -192,6 +199,7 @@ export function mount(
       replay,
       notice,
       guide,
+      lesson,
       touch,
       canUndo: puzzle.canUndo,
       p: { ...p },
@@ -243,6 +251,8 @@ export function mount(
     sound.event(index >= restorationStart ? 'turn' : 'paper')
   }
   function enter(level: number, intro: boolean) {
+    lessonDismissed = false
+    mapSeen = false
     completed = 0
     freezeUntil = 0
     replay = false
@@ -343,9 +353,16 @@ export function mount(
           switchTo('pause')
         }
         return
+      case 'dismissLesson':
+        lessonDismissed = true
+        send(true)
+        return
       case 'map':
         if (mode === 'map') return switchTo('play')
-        if (mode === 'play') switchTo('map')
+        if (mode === 'play') {
+          mapSeen = true
+          switchTo('map')
+        }
         return
       case 'letter':
         if (mode === 'letter') return switchTo('play')
@@ -391,7 +408,7 @@ export function mount(
             display(event === 'undo' ? l('한 수 전', 'Move undone') : l('꿈 취소', 'Dream cancelled'), 0.68)
           if ((event === 'connect' || event === 'wake') && space(p).exit)
             display(l('별 문 열림', 'Star gate open'), 1.6)
-          else if (event === 'connect') display(l('걸쇠가 잠겼습니다', 'Latch engaged'), 0.85)
+          else if (event === 'connect') display(l('배달로 연결', 'Route connected'), 0.85)
         } else if (name === 'step') {
           display(
             isDream(p)
@@ -415,15 +432,16 @@ export function mount(
   const keyboard = (e: KeyboardEvent) => {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     const code = e.code
+    if (code === 'Tab' && e.shiftKey) return
     if (mode === 'map') {
-      if (code === 'KeyP' || code === 'Escape') {
+      if (code === 'Tab' || code === 'Escape') {
         e.preventDefault()
         if (!e.repeat) handle('map')
       }
       return
     }
     if (mode === 'letter') {
-      if (code === 'Tab' || code === 'Escape') {
+      if (code === 'KeyH' || code === 'Escape') {
         e.preventDefault()
         if (!e.repeat) handle('letter')
       }
@@ -446,9 +464,9 @@ export function mount(
       KeyE: 'use',
       KeyQ: 'cancel',
       KeyZ: 'undo',
-      Tab: 'letter',
+      Tab: 'map',
+      KeyH: 'letter',
       Escape: 'pause',
-      KeyP: 'map',
     }
     if (actions[code]) {
       e.preventDefault()

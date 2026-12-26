@@ -1,6 +1,17 @@
 import { drawDiagram } from './diagram'
 import type { Settings } from './interface'
 import {
+  afterglow,
+  arrival,
+  dreamStreet,
+  footprints,
+  liveStreet,
+  releaseLights,
+  sameEdge,
+  shutterHeight,
+  type Street,
+} from './release'
+import {
   adjacent,
   atlas,
   checkpoints,
@@ -47,6 +58,8 @@ export class Fallback {
   private angle = 0
   private level = 0
   private open = 0
+  private street?: Street
+  private lighting?: { start: number; strips: ReturnType<typeof releaseLights> }
 
   constructor(canvas: HTMLCanvasElement) {
     this.c = canvas.getContext('2d')!
@@ -58,6 +71,7 @@ export class Fallback {
   trigger(event: Event) {
     this.last = event
     this.impact = 1
+    if (event === 'undo' || event === 'enter') this.lighting = undefined
   }
   dispose() {
     this.screen.width = this.screen.height = 0
@@ -106,6 +120,7 @@ export class Fallback {
     }
     if (!p) {
       this.level = 0
+      this.street = this.lighting = undefined
       return
     }
     // Keep the warm horizon fixed to the city as the player rolls.
@@ -139,11 +154,21 @@ export class Fallback {
     const gate = gateS(p),
       marks = checkpoints(p)
     const entrance = layout.paths.find((q) => q.face === 'D' && q.end === gate + 1)
-    if (!dream) {
+    if (dream) this.street = dreamStreet(p, this.street)
+    else {
+      const prior = this.street
+      if (!prior || prior.level !== p.level || prior.part !== p.part || prior.lift !== p.lift) {
+        const strips = prior && !options.reduced ? releaseLights(p, layout, prior) : []
+        this.lighting = strips.length ? { start: this.clock, strips } : undefined
+        this.street = liveStreet(p, layout)
+      }
       const snap = this.level !== p.level || options.reduced || !layout.exit
       this.open = snap ? Number(layout.exit) : Math.min(1, this.open + dt / 0.86)
       this.level = p.level
     }
+    const age = this.lighting ? this.clock - this.lighting.start : Infinity
+    if (options.reduced || dream || !afterglow(age)) this.lighting = undefined
+    const consoleUnit = dream ? undefined : this.street?.station
     const rot = faces.indexOf(p.face),
       cy = Math.cos(p.yaw),
       sy = Math.sin(p.yaw)
@@ -325,15 +350,36 @@ export class Fallback {
           if (p.face === face) shutter((u, h) => pt(d * 3.9, edge.s + u, h), 1.61)
           continue
         }
-        for (let j = 0; j < 7; j++) {
-          const mark = edge.s + (j % 2 ? 0.15 : -0.15)
-          const u = d * (0.65 + j * 0.48)
-          strip(chalk, u, u + d * 0.29, mark - 0.086, mark + 0.086)
+        const stripLight = this.lighting?.strips.find((link) => sameEdge(link.edge, edge))
+        if (stripLight && path === here) {
+          const { lamps, color } = stripLight
+          const visible = Math.ceil(lamps.length * Math.min(1, age / arrival))
+          c.globalAlpha = afterglow(age)
+          for (let i = 0; i < visible; i++) {
+            const { u, s, w, d } = lamps[i]
+            strip(color, u - w / 2, u + w / 2, s - d / 2, s + d / 2)
+          }
+          c.globalAlpha = 1
+          const height = shutterHeight(age)
+          if (height > 0) shutter((u, h) => pt(d * 3.9, edge.s + u, height * h), 1.61)
+        }
+        for (const foot of footprints) {
+          const mark = edge.s + foot.s
+          const u = d * foot.u
+          strip(chalk, u - d * 0.15, u + d * 0.15, mark - 0.086, mark + 0.086)
         }
         for (const k of [-1, 1]) {
           const z = edge.s + k * 1.17
           strip(tint, 1.4 * d, 3.97 * d, z, z + 0.047)
         }
+      }
+      if (consoleUnit?.rail !== undefined && path === here) {
+        const s = consoleUnit.rail
+        const bar = (u: number, width: number, y: number, height: number, color: string) =>
+          polygon(color, pt(u, s, y), pt(u + width, s, y), pt(u + width, s, y + height), pt(u, s, y + height))
+        bar(-3.92, 7.84, 0.4, 0.24, ink)
+        bar(-3.73, 7.46, 0.53, 0.07, consoleUnit.color)
+        for (const u of [-3.76, -1.94, 1.94, 3.76]) bar(u - 0.07, 0.14, 0, 0.64, ink)
       }
       if (path === entrance) {
         const lip = 5 * this.open
@@ -516,12 +562,19 @@ export class Fallback {
       const crank = f.type === 'wheel'
       const split = crank && splitControls(p)
       const reply = p.stage === 10 && f.type === 'card'
+      const practice = consoleUnit?.rail !== undefined && consoleUnit.face === f.face && consoleUnit.s === f.s
+      const inset = practice ? consoleUnit.inset : reply ? 2.45 : 0.7
       const loc = (x: number, y: number, occlude = false) =>
-        at(f.face, x, y, f.s + (reply ? 2.45 : 0.7), path.x, path.y, occlude)
+        at(f.face, x, y, f.s + inset, path.x, path.y, occlude)
       for (const side of split
         ? [-1, 1]
         : [reply ? 0 : f.type === 'fixed' || (crank && f.face === 'L') ? 1 : -1]) {
-        const u = side * Math.min(1.8, split ? Math.max(0.62, (1.2 * w) / h) : (1.38 * w) / h)
+        const u =
+          side *
+          Math.min(
+            practice ? Math.abs(consoleUnit.x) : 1.8,
+            split ? Math.max(0.62, (1.2 * w) / h) : (1.38 * w) / h,
+          )
         const selected = station === f && (!split || controlSide(p) === side)
         const center = loc(u, crank ? 2.05 : 1.85 + 0.067 * Math.sin(this.clock * 2), true)
         if (center[2] < 0.06) continue

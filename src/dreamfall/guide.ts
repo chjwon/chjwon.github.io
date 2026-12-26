@@ -1,5 +1,6 @@
 import {
   adjacent,
+  atCrossing,
   boards,
   checkpoints,
   controlSide,
@@ -176,6 +177,8 @@ export function hint(p: State, ko: boolean, tier: number) {
         return (
           l('빈 승강기를 다시 불러오세요. ', 'Recall the empty car. ') + faceName(adjacent(target, 2), ko)
         )
+      if (nested && p.layer === 1 && p.bridge === (target === 'R' ? 1 : -1))
+        return l('다리를 건너 이 면에서 깨세요. ', 'Cross the bridge and wake here. ') + faceName(target, ko)
       if (nested)
         return (
           l(
@@ -189,6 +192,8 @@ export function hint(p: State, ko: boolean, tier: number) {
       return l('이 면을 발밑에 두고 깨세요. ', 'Wake with your feet here. ') + faceName(target, ko)
     }
   }
+  if (p.level === 23)
+    return l('별이 있는 발판으로 승강기를 보내세요.', 'Guide the lift to the platform with the star.')
   return [
     l('은빛 발자국까지 걸어가서 벽을 디디세요.', 'At the silver footprints, step onto the adjoining wall.'),
     l('별관의 문과 고정된 문틀의 방향을 맞추세요.', 'Rotate the door on the annex to match the fixed frame.'),
@@ -286,10 +291,28 @@ function streetHint(p: State, ko: boolean) {
   return l('지도에서 끊어진 길을 확인하세요.', 'Check the missing links on your map.')
 }
 
-export function guidance(p: State, ko: boolean, touch: boolean) {
+// Only the opening crossing gets explicit coaching. Derive each cue from
+// the same interaction zones as the simulation, so undo and either fork work.
+export function firstLesson(p: State, stepped: boolean, mapSeen: boolean, layout = space(p)) {
+  if (p.level !== 1 || p.done) return null
+  if (!stepped) {
+    const edge = edgeAt(p, layout)
+    if (edge) return edge.dir < 0 ? 'left' : 'right'
+    return atCrossing(p, layout) ? 'choose' : 'walk'
+  }
+  if (!p.marks && p.face === 'L' && p.s < checkpoints(p)[0].s) return 'band'
+  if (!mapSeen && markCount(p) < checkpoints(p).length && !edgeAt(p, layout)) {
+    // The right fork bypasses both marks. Offer the map up to its next junction.
+    if (p.face === 'R' && !p.marks && layout.edges.some((e) => e.face === 'R' && e.s > p.s && !e.back))
+      return 'map'
+    if (p.marks && !atCrossing(p, layout) && p.face !== 'D') return 'map'
+  }
+  return null
+}
+
+export function guidance(p: State, ko: boolean, touch: boolean, layout = space(p)) {
   const l = (k: string, e: string) => (ko ? k : e)
-  const layout = space(p),
-    device = stationAt(p, layout),
+  const device = stationAt(p, layout),
     edge = edgeAt(p, layout)
   const inside = isDream(p)
   const dual = device?.type === 'wheel' && splitControls(p)
@@ -316,7 +339,7 @@ export function guidance(p: State, ko: boolean, touch: boolean) {
   // available in the HUD; the letter holds opt-in, progressive clues.
   let message = ''
   let action = ''
-  const crossing = layout.edges.some((e) => e.face === p.face && Math.abs(e.s - p.s) < 1.35)
+  const crossing = atCrossing(p, layout)
   if (!inside && p.face === 'D' && p.s >= gateS(p) - 3.1 && !layout.exit) {
     const left = checkpoints(p).length - markCount(p)
     const pending = layout.fixtures[0]
@@ -331,7 +354,7 @@ export function guidance(p: State, ko: boolean, touch: boolean) {
   else if (p.stage === 1 && p.s < 1.6)
     message = touch
       ? l('지도에서 경로를 살펴보세요', 'Tap the map to plan a route')
-      : l('P   전체 경로 지도', 'P   Full route map')
+      : l('Tab   전체 경로 지도', 'Tab   Full route map')
   else if (!inside && !edge) {
     // Identify nearby objects without pointing through a wall or naming the next turn.
     const path = pathAt(p, layout)

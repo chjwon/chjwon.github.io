@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { daylight } from './city'
-import { checkpoints, faces, splitControls, type Fixture, type Path, type Space, type State } from './puzzle'
+import { stationPlacement } from './release'
+import { checkpoints, faces, splitControls, type Path, type Space, type State } from './puzzle'
 
 // Keep the key fixed in the city when gravity turns. The cool bounce light
 // keeps the underside of a deck readable when it becomes the floor.
@@ -86,14 +87,4 @@ export function deckLight(p: State, path: Path, layout: Space) {
   const map = new T.CanvasTexture(canvas)
   map.colorSpace = T.SRGBColorSpace
   return map
-}
-
-// Fixtures are mounted just beyond the point at which the player uses them.
-// A single wheel on the left wall sits low enough to see from the floor.
-export function stationPlacement(p: State, f: Fixture) {
-  if (p.stage === 10 && f.type === 'card') return { x: 0, inset: 2.45 }
-  if (f.type === 'stamp') return { x: -0.5, inset: 2.7 }
-  if (f.type === 'fixed') return { x: 2.3, inset: 0.7 }
-  const right = f.type === 'wheel' && f.face === 'L' && !splitControls(p)
-  return { x: right ? 2.05 : -2.05, inset: 0.7 }
 }

@@ -9,6 +9,7 @@ import {
   faces,
   gateS,
   isDream,
+  markCount,
   pathAt,
   roadCodes,
   space,
@@ -25,7 +26,13 @@ const tone = ['#68f0de', '#ffbf74', '#ff9687', '#a9c5ff']
 const quarter = Math.PI / 2
 const brass = '#ffc172',
   chalk = '#fff5d7',
-  ink = '#17303e'
+  ink = '#122735',
+  gold = '#ffda79',
+  mint = '#84ead2',
+  cyan = '#6cfcff',
+  coral = '#ff785b'
+const stopRadius = 3.91,
+  stopHeight = 2.65
 
 // Canvas renderer for machines without WebGL. The same path surfaces, distances
 // and camera convention keep doors and interactions in sync with the 3D view.
@@ -101,7 +108,15 @@ export class Fallback {
       this.level = 0
       return
     }
-    c.fillStyle = p.layer === 2 ? '#cadfe5bb' : p.layer === 1 ? '#f6d49e99' : '#183d5355'
+    // Keep the warm horizon fixed to the city as the player rolls.
+    const dusk = p.level === 16
+    const dx = Math.cos(this.angle - 0.55) * size * 0.53
+    const dy = Math.sin(this.angle - 0.55) * size * 0.53
+    const sky = c.createLinearGradient(-dx, -dy, dx, dy)
+    sky.addColorStop(0, dusk ? '#051127ea' : '#051831ac')
+    sky.addColorStop(0.58, dusk ? '#0a2546bb' : '#14354d5c')
+    sky.addColorStop(1, dusk ? '#90b6d73a' : '#ffc17575')
+    c.fillStyle = p.layer === 2 ? '#cadfe5bb' : p.layer === 1 ? '#f6d49e99' : sky
     c.fillRect(-w / 2, -h / 2, w, h)
     if (!options.reduced && p.layer === 0) {
       c.save()
@@ -121,7 +136,8 @@ export class Fallback {
     const layout = space(p),
       here = pathAt(p, layout),
       dream = isDream(p)
-    const gate = gateS(p)
+    const gate = gateS(p),
+      marks = checkpoints(p)
     const entrance = layout.paths.find((q) => q.face === 'D' && q.end === gate + 1)
     if (!dream) {
       const snap = this.level !== p.level || options.reduced || !layout.exit
@@ -141,8 +157,10 @@ export class Fallback {
           (e) => !layout.edges.some((q) => q.face === e.face && q.s === e.s && q.dir === e.dir),
         )
     const prompts = [...layout.edges, ...locked]
+    let stopBack = -Infinity,
+      stopFront = Infinity
     // Transform into camera space first. Each face owns a separate floor basis.
-    function at(face: Face, u: number, y: number, s: number, ox = 0, oy = 0): Vertex {
+    function at(face: Face, u: number, y: number, s: number, ox = 0, oy = 0, occlude = false): Vertex {
       const a = (faces.indexOf(face) - rot) * quarter
       const x =
         u * Math.cos(a) -
@@ -158,6 +176,13 @@ export class Fallback {
         (oy - here.y) * Math.cos(roll)
       const z = s - p!.s,
         d = x * sy + z * cy
+      // Billboards are drawn last. Don't let a distant item appear painted
+      // onto the solid panel of the player's current dead end.
+      if (occlude && (s < stopBack || s > stopFront)) {
+        const f = ((z < 0 ? stopBack : stopFront) - p!.s) / z
+        const height = 1.6 + dy * f
+        if (Math.abs(p!.u + x * f) < stopRadius && height >= 0 && height <= stopHeight) return [0, 0, -1]
+      }
       return [x * cy - z * sy, dy * cp - d * sp, d * cp + dy * sp]
     }
     // Clip at the near plane before projecting, including when looking across
@@ -178,8 +203,41 @@ export class Fallback {
       c.fill()
     }
 
+    // Upright shutters appear on the active face only, so a wall on an
+    // adjoining lane cannot cut across a clear path as gravity changes.
+    function shutter(point: (u: number, y: number) => Vertex, radius: number, mail = false) {
+      const panel = (l: number, r: number, bottom: number, top: number, color: string) =>
+        polygon(color, point(l, bottom), point(r, bottom), point(r, top), point(l, top))
+      panel(-radius, radius, 0, stopHeight, '#0c1b29')
+      for (let j = 0; j < 6; j++)
+        panel(-radius + 0.06, radius - 0.06, 0.12 + j * 0.4, 0.49 + j * 0.4, j % 2 ? '#304555' : '#273a4c')
+      if (mail) {
+        for (const u of [-2.95, -1.82, 1.82, 2.95]) {
+          for (let j = 0; j < 3; j++) {
+            const y = 0.43 + 0.66 * j
+            panel(u - 0.53, u + 0.53, y, y + 0.6, '#405769')
+            panel(u - 0.36, u + 0.36, y + 0.29, y + 0.39, ink)
+            panel(u - 0.38, u + 0.38, y + 0.39, y + 0.43, brass)
+          }
+        }
+      }
+      panel(-radius, radius, 0.21, 0.33, coral)
+      panel(-radius, radius, 2.47, 2.62, coral)
+      panel(-0.67, 0.67, 0.87, 2.21, '#0e1d2a')
+      for (const d of [-1, 1])
+        polygon(
+          coral,
+          point(-0.51 * d, 1.15),
+          point(-0.39 * d, 1.03),
+          point(0.51 * d, 1.93),
+          point(0.39 * d, 2.05),
+        )
+    }
+
     const paths = [...layout.paths].sort(
-      (a, b) => Math.abs((b.start + b.end) / 2 - p.s) - Math.abs((a.start + a.end) / 2 - p.s),
+      (a, b) =>
+        Number(a === here) - Number(b === here) ||
+        Math.abs((b.start + b.end) / 2 - p.s) - Math.abs((a.start + a.end) / 2 - p.s),
     )
     for (const path of paths) {
       const { face, start, end, x, y } = path
@@ -193,12 +251,20 @@ export class Fallback {
       const narrow = p.layer === 1 && face === 'D' && (p.stage === 8 || p.stage === 9)
       const left = narrow && p.bridge !== -1 ? -1 : -4
       const right = narrow && p.bridge !== 1 ? 1 : 4
-      const deck = p.layer === 2 ? '#b6ccd5' : p.layer ? '#cbae8a' : face === p.face ? '#445967' : '#344857'
+      const deck = p.layer === 2 ? '#b6ccd5' : p.layer ? '#cbae8a' : face === p.face ? '#2a4155' : '#192b42'
       const shade = c.createLinearGradient(0, -h / 2, 0, h / 2)
-      shade.addColorStop(0, p.layer ? '#efd8b3' : '#2c445a')
-      shade.addColorStop(0.49, p.layer ? '#fff0d4' : '#638690')
+      shade.addColorStop(0, p.layer ? '#efd8b3' : '#0e1e32')
+      shade.addColorStop(0.49, p.layer ? '#fff0d4' : dusk ? '#31465e' : '#566e79')
       shade.addColorStop(1, deck)
       strip(shade, left, right)
+      // Angled shafts of light are anchored to the slabs, not the viewport.
+      if (!dream) {
+        const light = dusk ? '#93d3ff33' : '#ffbd6b43'
+        for (let s = start + 0.5; s + 3.8 < end; s += 8.5) {
+          polygon(light, pt(left, s), pt(right, s + 2.2), pt(right, s + 3.8), pt(left, s + 1.6))
+          polygon('#0a152c4a', pt(left, s + 0.9), pt(right, s + 3.1), pt(right, s + 3.3), pt(left, s + 1.1))
+        }
+      }
       polygon(ink, pt(left, start), pt(right, start), pt(right, start, -0.25), pt(left, start, -0.25))
       if (narrow && p.bridge) strip('#bb8654', p.bridge, p.bridge * 4)
       for (let i = start; i < end; i += 1.25) {
@@ -210,14 +276,25 @@ export class Fallback {
               continue
             const a = side * 3.9,
               b = a + side * 0.04
-            polygon('#152836', pt(a, i), pt(b, i), pt(b, i, 0.79), pt(a, i, 0.79))
-            polygon('#e0a368', pt(a, i, 0.75), pt(a, i + 1.25, 0.75), pt(a, i + 1.25, 0.81), pt(a, i, 0.81))
+            polygon('#152836', pt(a, i), pt(b, i), pt(b, i, 1.63), pt(a, i, 1.63))
+            polygon('#e0a368', pt(a, i, 1.57), pt(a, i + 1.25, 1.57), pt(a, i + 1.25, 1.65), pt(a, i, 1.65))
           }
         }
       }
       for (let i = left; i < right; i++) strip('#19334240', i, i + 0.016)
       for (const side of [left, right]) strip(tint, side * 0.97, side * 0.991)
       if (!dream) {
+        for (const [i, mark] of marks.entries()) {
+          if (mark.face !== face || mark.s < start || mark.s > end) continue
+          const taken = p.marks & (1 << i)
+          const color = taken ? mint : gold
+          strip(taken ? '#84ead229' : '#ffd46a52', -3.9, 3.9, mark.s - 0.74, mark.s + 0.74)
+          for (const d of [-1, 1]) {
+            const z = mark.s + d * 0.69
+            strip(ink, -3.9, 3.9, z - 0.12, z + 0.12)
+            strip(color, -3.9, 3.9, z - 0.065, z + 0.065)
+          }
+        }
         for (const s of [start, end]) {
           if (path === entrance && s === end) continue
           if (
@@ -229,18 +306,23 @@ export class Fallback {
             continue
           const lip = s === start ? s + 0.2 : s - 0.2
           strip(ink, -4, 4, s, lip)
-          for (let i = -6; i <= 6; i++) strip('#ff917a', 0.58 * i - 0.19, 0.58 * i + 0.19, s, lip)
+          for (let i = -6; i <= 6; i++) strip(coral, 0.58 * i - 0.19, 0.58 * i + 0.19, s, lip)
+          const recessed = s === start ? s - 0.68 : s + 0.68
+          if (path === here) {
+            if (s === start) stopBack = recessed
+            else stopFront = recessed
+          }
+          if (p.face === face && x === here.x && y === here.y && (s === start ? p.s > s : p.s < s)) {
+            strip(ink, -stopRadius, stopRadius, s, recessed)
+            shutter((u, h) => pt(u, recessed, h), stopRadius, s === end && path.partition)
+          }
         }
       }
       for (const edge of prompts) {
         if (edge.face !== face || edge.s < start || edge.s > end) continue
         const d = edge.dir
         if (locked.includes(edge)) {
-          const a = edge.s - 1.17,
-            b = edge.s + 1.17
-          const bar = (s: number, height: number) => pt(d * (4 - height), s, height)
-          polygon(ink, bar(a, 0), bar(b, 0), bar(b, 1.2), bar(a, 1.2))
-          polygon('#ff917a', bar(a, 1.1), bar(b, 1.1), bar(b, 1.2), bar(a, 1.2))
+          if (p.face === face) shutter((u, h) => pt(d * 3.9, edge.s + u, h), 1.61)
           continue
         }
         for (let j = 0; j < 7; j++) {
@@ -253,26 +335,22 @@ export class Fallback {
           strip(tint, 1.4 * d, 3.97 * d, z, z + 0.047)
         }
       }
-      if (path.partition) {
-        const z = end + 0.13
-        const panel = (l: number, r: number, bottom: number, top: number, color: string) =>
-          polygon(color, pt(l, z, bottom), pt(r, z, bottom), pt(r, z, top), pt(l, z, top))
-        panel(-2, 2, 0, 2, ink)
-        for (let i = -2; i <= 2; i++) {
-          const x = i * 0.76
-          for (let j = 0; j < 3; j++) {
-            const y = 0.38 + 0.56 * j
-            panel(x - 0.36, x + 0.36, y - 0.26, y + 0.26, '#355364')
-            panel(x - 0.26, x + 0.26, y + 0.08, y + 0.13, brass)
-          }
-          panel(x - 0.28, x + 0.28, 1.85, 1.91, '#ff917a')
-        }
-        panel(-2, 2, 1.96, 2.02, tint)
-      }
       if (path === entrance) {
         const lip = 5 * this.open
-        if (lip < 5)
+        if (lip < 5) {
           polygon(ink, pt(-2.45, gate, lip), pt(2.45, gate, lip), pt(2.45, gate, 5), pt(-2.45, gate, 5))
+          for (let y = lip; y < 4.9; y += 0.48) {
+            const color = y === lip ? coral : '#365261'
+            const bar = y === lip ? 0.1 : 0.026
+            polygon(
+              color,
+              pt(-2.45, gate, y),
+              pt(2.45, gate, y),
+              pt(2.45, gate, y + bar),
+              pt(-2.45, gate, y + bar),
+            )
+          }
+        }
         for (const u of [-2.45, 2.45])
           polygon(ink, pt(u - 0.12, gate), pt(u + 0.12, gate), pt(u + 0.12, gate, 5), pt(u - 0.12, gate, 5))
         polygon(brass, pt(-2.58, gate, 5), pt(2.58, gate, 5), pt(2.58, gate, 5.25), pt(-2.58, gate, 5.25))
@@ -308,33 +386,71 @@ export class Fallback {
       c.fillStyle = color
       c.fillText(text, 0, 0.012, 0.89)
     }
-    if (entrance) {
-      marker(at('D', 0, 3, gate, entrance.x, entrance.y), 2.8, () =>
-        label(layout.exit ? '★  17' : options.ko ? '잠김' : 'LOCKED', chalk),
-      )
+    function disk(r: number, color: string | CanvasGradient) {
+      c.beginPath()
+      c.arc(0, 0, r, 0, Math.PI * 2)
+      c.fillStyle = color
+      c.fill()
     }
-    for (const [i, m] of checkpoints(p).entries()) {
-      if (p.marks & (1 << i)) continue
+    const pulse = 0.05 * Math.sin(this.clock * 2.5)
+    function halo(color: string) {
+      const spread = 0.91 + pulse
+      const glow = c.createRadialGradient(0, 0, 0.36, 0, 0, spread)
+      glow.addColorStop(0, color + 'dc')
+      glow.addColorStop(0.48, color + '40')
+      glow.addColorStop(1, color + '00')
+      disk(spread, glow)
+    }
+    if (entrance) {
+      marker(at('D', 0, layout.exit ? 3.9 : 1.9, gate, entrance.x, entrance.y, true), 3.9, () => {
+        const count = markCount(p)
+        const closed = options.ko ? '잠김' : 'LOCKED'
+        const progress = marks.length ? '   ⊙ ' + count + '/' + marks.length : ''
+        label(layout.exit ? '★  17' : closed + progress, layout.exit ? mint : gold)
+        if (!layout.exit) {
+          for (let i = 0; i < marks.length; i++) {
+            const got = p.marks & (1 << i)
+            c.save()
+            c.translate((i - (marks.length - 1) / 2) * 0.18, 0.31)
+            disk(0.07, got ? mint : gold)
+            if (!got) disk(0.046, ink)
+            c.restore()
+          }
+        }
+      })
+    }
+    for (const [i, m] of marks.entries()) {
+      const taken = p.marks & (1 << i)
       const path = paths.find((q) => q.face === m.face && m.s >= q.start && m.s <= q.end)!
-      marker(at(m.face, 0, 1.28, m.s, path.x, path.y), 1.18, () => {
-        for (const [size, color] of [
-          [0.5, brass],
-          [0.46, ink],
-          [0.38, brass],
-          [0.35, ink],
-          [0.15, brass],
-        ] as const) {
+      const pos = at(m.face, 0, taken ? 0.38 : 1.55, m.s, path.x, path.y, true)
+      marker(pos, taken ? 0.78 : 1.75, () => {
+        if (taken) {
+          disk(0.5, mint)
+          disk(0.43, ink)
           c.beginPath()
-          c.arc(0, 0, size, 0, 2 * Math.PI)
-          c.fillStyle = color
-          c.fill()
+          c.moveTo(-0.26, -0.03)
+          c.lineTo(-0.06, 0.19)
+          c.lineTo(0.26, -0.19)
+          c.lineWidth = 0.1
+          c.strokeStyle = mint
+          c.stroke()
+        } else {
+          halo('#ffae36')
+          disk(0.5, gold)
+          disk(0.47, ink)
+          disk(0.4, gold)
+          disk(0.34, '#432812')
+          disk(0.17, gold)
+          disk(0.12, '#fff4ba')
         }
       })
     }
     const sorter = p.stage === 6 && layout.fixtures.find((f) => f.type === 'card')
     if (dream || sorter) {
       const compact = w < 760 || h < 550 || w < h
-      const anchor = sorter ? at(sorter.face, -2.05, 3.82, sorter.s + 0.7) : at(p.face, 0, 2.95, 11.1)
+      const anchor = sorter
+        ? at(sorter.face, -2.05, 3.82, sorter.s + 0.7, 0, 0, true)
+        : at(p.face, 0, 2.95, 11.1)
       if (compact) {
         marker(anchor, 1.22, () => {
           c.fillStyle = ink
@@ -397,44 +513,75 @@ export class Fallback {
     }
     for (const f of layout.fixtures) {
       const path = paths.find((a) => a.face === f.face && a.start <= f.s && a.end >= f.s)!
-      const split = f.type === 'wheel' && splitControls(p)
+      const crank = f.type === 'wheel'
+      const split = crank && splitControls(p)
       const reply = p.stage === 10 && f.type === 'card'
-      const loc = (x: number, y: number) => at(f.face, x, y, f.s + (reply ? 2.45 : 0.7), path.x, path.y)
-      for (const side of split ? [-1, 1] : [reply ? 0 : f.type === 'fixed' ? 1 : -1]) {
+      const loc = (x: number, y: number, occlude = false) =>
+        at(f.face, x, y, f.s + (reply ? 2.45 : 0.7), path.x, path.y, occlude)
+      for (const side of split
+        ? [-1, 1]
+        : [reply ? 0 : f.type === 'fixed' || (crank && f.face === 'L') ? 1 : -1]) {
         const u = side * Math.min(1.8, split ? Math.max(0.62, (1.2 * w) / h) : (1.38 * w) / h)
         const selected = station === f && (!split || controlSide(p) === side)
-        const metal = selected ? tone[0] : brass
+        const center = loc(u, crank ? 2.05 : 1.85 + 0.067 * Math.sin(this.clock * 2), true)
+        if (center[2] < 0.06) continue
+        const metal = crank ? cyan : selected ? tone[0] : brass
         polygon(ink, loc(u - 0.34, 0), loc(u + 0.34, 0), loc(u + 0.34, 1.65), loc(u - 0.34, 1.65))
         polygon(metal, loc(u - 0.57, 1.4), loc(u + 0.57, 1.4), loc(u + 0.57, 1.54), loc(u - 0.57, 1.54))
+        if (crank) {
+          polygon(cyan, loc(u - 0.64, 0.08), loc(u + 0.64, 0.08), loc(u + 0.64, 0.24), loc(u - 0.64, 0.24))
+          polygon(cyan, loc(u - 0.05, 0.24), loc(u + 0.05, 0.24), loc(u + 0.05, 1.4), loc(u - 0.05, 1.4))
+        }
+        // A wheel on a wall can sit just above the vertical field of view.
+        // Keep a small dial visible at the edge until the player looks up.
+        const edgeHeight = (center[2] * h * 0.27) / focal
+        const badge = crank && Math.abs(center[1]) > edgeHeight
+        if (badge) center[1] = Math.sign(center[1]) * edgeHeight
         marker(
-          loc(u, 1.85 + 0.067 * Math.sin(this.clock * 2)),
-          1.66,
+          center,
+          badge ? (center[2] * h * 0.13) / focal : crank ? 1.95 : 1.66,
           () => {
             if (f.type === 'wheel') {
               const { index } = wheel(p)
               const code = roadCodes[index][side < 0 ? 0 : 1]
               const dial = split ? Number(code === '△') : index
+              halo('#16edff')
+              disk(0.43, '#082136')
               c.save()
               const delta = split && !dial ? -1 : 1
               c.rotate(-quarter * (dial - (selected && this.last === 'turn' ? delta * this.impact : 0)))
-              c.strokeStyle = metal
-              c.lineWidth = 0.066
+              c.strokeStyle = cyan
+              c.lineWidth = 0.055
               c.beginPath()
-              c.arc(0, 0, 0.39, 0, Math.PI * 2)
-              c.fillStyle = ink
-              c.fill()
+              c.arc(0, 0, 0.355, 0, Math.PI * 2)
               for (let j = 0; j < 6; j++) {
+                const a = (j * Math.PI) / 3
                 c.moveTo(0, 0)
-                c.lineTo(0.39, 0)
-                c.rotate(Math.PI / 3)
+                c.lineTo(0.355 * Math.cos(a), 0.355 * Math.sin(a))
               }
               c.stroke()
+              disk(0.105, cyan)
+              disk(0.065, ink)
               c.fillStyle = chalk
               c.fillRect(-0.054, 0.28, 0.108, 0.18)
               c.restore()
+              c.strokeStyle = selected ? chalk : cyan
+              c.lineWidth = 0.055
+              c.beginPath()
+              c.arc(0, 0, 0.51, -0.22, -Math.PI, true)
+              c.stroke()
+              c.fillStyle = selected ? chalk : cyan
+              c.beginPath()
+              c.moveTo(-0.63, -0.06)
+              c.lineTo(-0.51, 0.14)
+              c.lineTo(-0.39, -0.06)
+              c.fill()
               if (split) {
+                c.translate(0, 0.65)
                 c.scale(0.78, 0.92)
-                label((side < 0 ? 'L  ' : 'R  ') + code, selected ? ink : metal, selected ? metal : ink)
+                const left = options.ko ? '좌' : 'L'
+                const right = options.ko ? '우' : 'R'
+                label((side < 0 ? left : right) + '  ' + code, selected ? ink : cyan, selected ? cyan : ink)
               }
             } else {
               c.fillStyle = chalk
@@ -453,7 +600,7 @@ export class Fallback {
               label(names[f.type], ink, station === f ? brass : chalk)
             }
           },
-          split && station === f && (selected || !controlSide(p)),
+          badge || (crank && station === f && (selected || !controlSide(p))),
         )
       }
     }

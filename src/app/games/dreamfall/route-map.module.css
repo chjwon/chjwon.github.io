@@ -79,6 +79,9 @@
   color: #9d422e;
   white-space: nowrap;
 }
+.markCount[data-complete='true'] {
+  color: #176956;
+}
 .panel .close {
   justify-content: center;
   background: none;

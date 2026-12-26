@@ -3,7 +3,7 @@ import { dialogue, drawScene, durations, isMemory } from './cinema'
 import { guidance } from './guide'
 import { firstLevel, groupOf, milestones, restorationStart, total } from './levels'
 import { drawRestoration, restorationDuration } from './restoration'
-import { checkpoints, edgeAt, isDream, markCount, move, Puzzle, type State } from './puzzle'
+import { checkpoints, edgeAt, isDream, markCount, move, Puzzle, space, type State } from './puzzle'
 import { World } from './world'
 import { Fallback } from './fallback'
 import type { Settings } from './interface'
@@ -389,7 +389,9 @@ export function mount(
             display(l('승강기만 건너갔어요. 다시 불러오세요.', 'The lift went alone. Bring it back.'), 2.7)
           if (event === 'undo' || event === 'cancel')
             display(event === 'undo' ? l('한 수 전', 'Move undone') : l('꿈 취소', 'Dream cancelled'), 0.68)
-          if (event === 'connect') display(l('걸쇠가 잠겼습니다', 'Latch engaged'), 0.85)
+          if ((event === 'connect' || event === 'wake') && space(p).exit)
+            display(l('별 문 열림', 'Star gate open'), 1.6)
+          else if (event === 'connect') display(l('걸쇠가 잠겼습니다', 'Latch engaged'), 0.85)
         } else if (name === 'step') {
           display(
             isDream(p)
@@ -629,7 +631,19 @@ export function mount(
             sound.event('connect')
             const n = markCount(p),
               total = checkpoints(p).length
-            display(l('표식 수집  ', 'Mark collected  ') + n + ' / ' + total, 1.15)
+            const count = l('표식 ', 'Marks ') + n + ' / ' + total
+            if (n < total) display(l('표식 수집  ', 'Mark collected  ') + n + ' / ' + total, 1.15)
+            else {
+              const next = space(p)
+              const status = next.exit
+                ? p.stage === 10
+                  ? l('마지막 엽서 도착', 'Last postcard ready')
+                  : l('별 문 열림', 'Star gate open')
+                : next.fixtures.some((f) => f.type === 'wheel')
+                  ? l('손잡이 남음', 'Wheel pending')
+                  : l('엽서 남음', 'Postcard pending')
+              display(count + ' · ' + status, 1.8)
+            }
           }
           if (Math.abs(p.s - s) + Math.abs(u - p.u) > 0.001 && clock - lastWalk > 0.42) {
             sound.event('walk')

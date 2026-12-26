@@ -12,7 +12,6 @@ import {
   Mail,
   Map as MapIcon,
   Navigation2,
-  Stamp,
   Star,
   Ticket,
   X,
@@ -60,8 +59,10 @@ const devices = {
 }
 const paper = '#fff5df',
   gold = '#ffda89',
+  cyan = '#67eaff',
   night = '#0e2636',
   muted = '#a0b7c3'
+const deviceColor = (type: Station) => (type === 'wheel' ? cyan : gold)
 const same = (a: Point, b: Point) => a.face === b.face && Math.abs(a.s - b.s) < 0.01
 const contains = (q: Path, at: Point) => q.face === at.face && q.start <= at.s && q.end >= at.s
 
@@ -162,7 +163,7 @@ function FixturePin({ f, x, y, r }: { f: Fixture & { active: boolean }; x: numbe
         width={2 * r}
         height={2 * r}
         rx={r * 0.28}
-        fill={f.active ? gold : night}
+        fill={f.active ? deviceColor(f.type) : night}
         stroke={f.active ? night : '#a5bbc5'}
         strokeWidth={1.7}
       />
@@ -315,7 +316,13 @@ function Chart({
           aria-label={label}
           role="img"
         >
-          <rect width={extent} y={row - step * 0.39} height={step * 0.78} fill={color[p.face]} opacity={0.08} />
+          <rect
+            width={extent}
+            y={row - step * 0.39}
+            height={step * 0.78}
+            fill={color[p.face]}
+            opacity={0.08}
+          />
           {ticks.map((s) => {
             const display = x(s) - lastTick >= 20
             if (display) lastTick = x(s)
@@ -426,7 +433,11 @@ function Chart({
             const fy = y(f.face)
             return (
               <g key={i}>
-                <path d={`M${x(f.s)} ${fy}v${offset}`} stroke={f.active ? gold : muted} strokeWidth={2} />
+                <path
+                  d={`M${x(f.s)} ${fy}v${offset}`}
+                  stroke={f.active ? deviceColor(f.type) : muted}
+                  strokeWidth={2}
+                />
                 <FixturePin
                   f={f}
                   x={x(f.s)}
@@ -440,12 +451,12 @@ function Chart({
             const got = !!(p.marks & (1 << i))
             return (
               <g key={i} transform={`translate(${x(m.s)},${y(m.face) - offset})`}>
-                <path d={`M0 0V${offset}`} stroke={got ? color[m.face] : gold} strokeWidth={2} />
+                <path d={`M0 0V${offset}`} stroke={got ? color.D : gold} strokeWidth={2} />
                 <circle
-                  r={size * 0.96}
-                  fill={got ? color[m.face] : night}
+                  r={size}
+                  fill={got ? color.D : night}
                   stroke={got ? night : gold}
-                  strokeWidth={2}
+                  strokeWidth={got ? 1.5 : mini ? 2 : 2.5}
                 />
                 {got ? (
                   <Check
@@ -457,12 +468,14 @@ function Chart({
                     strokeWidth={3.6}
                   />
                 ) : (
-                  <circle r={size * 0.4} fill={gold} />
+                  <circle r={size * 0.44} fill={gold} />
                 )}
               </g>
             )
           })}
-          <g transform={`translate(${pos},${row + (lane * p.u) / 12}) rotate(${90 + (p.yaw * 180) / Math.PI})`}>
+          <g
+            transform={`translate(${pos},${row + (lane * p.u) / 12}) rotate(${90 + (p.yaw * 180) / Math.PI})`}
+          >
             <circle r={size * 1.8} fill={paper} opacity={0.2} />
             <circle
               r={size * 1.42}
@@ -553,8 +566,8 @@ export default function RouteMap({ p, ko, touch, onClose }: Props) {
             <h2>{stageNames[p.level - 1][ko ? 0 : 1]}</h2>
           </div>
           {marks.length > 0 && (
-            <span className={css.markCount}>
-              <Stamp size={18} />
+            <span className={css.markCount} data-complete={count === marks.length}>
+              {count === marks.length ? <Check size={18} /> : <CircleDot size={18} />}
               {l('표식', 'Marks')} {count} / {marks.length}
             </span>
           )}
@@ -650,15 +663,19 @@ export default function RouteMap({ p, ko, touch, onClose }: Props) {
               const { icon: Icon, text } = devices[type]
               return (
                 <li key={type}>
-                  <Icon size={16} color={gold} />
+                  <Icon size={16} color={deviceColor(type)} />
                   {text[ko ? 0 : 1]}
                 </li>
               )
             })}
             {!dream && (
               <li>
-                <Star size={16} color={gold} />
-                {l('출구', 'Exit')}
+                <Star size={16} color={live.exit ? gold : muted} fill={live.exit ? gold : night} />
+                {live.exit
+                  ? p.stage === 10
+                    ? l('마지막 엽서', 'Last postcard')
+                    : l('별 문 열림', 'Gate open')
+                  : l('별 문 잠김', 'Gate locked')}
               </li>
             )}
             {((!live.exit && !dream) || links.some((e) => !e.open)) && (

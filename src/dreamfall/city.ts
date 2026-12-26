@@ -13,7 +13,7 @@ export function starPosition(stage: number, gate = 25) {
 }
 
 // A single sunrise across the campaign, interrupted by the moon in room 16.
-function daylight(level: number) {
+export function daylight(level: number) {
   if (level === 0) return 1
   if (level === 16) return 0
   return 0.16 + (0.84 * level) / total
@@ -60,8 +60,8 @@ const palette = `
   }
   vec3 haze(vec3 dir) {
     float scatter=exp(-2.62*length(dir-sun));
-    vec3 dawn=mix(vec3(.41,.59,.72),vec3(1.25,.79,.62),scatter);
-    return mix(dawn,vec3(.13,.30,.45),smoothstep(.1,1.,dir.y)*.86);
+    vec3 dawn=mix(vec3(.32,.48,.62),vec3(1.32,.91,.69),scatter);
+    return mix(dawn,vec3(.06,.15,.26),smoothstep(.02,.91,dir.y)*.93);
   }
 `
 const display = `
@@ -100,6 +100,8 @@ function makeSky(uniforms: SkyUniforms) {
         c=mix(c,vec3(.94,.79,.71),.22*exp(-h*7.));
         c=mix(c,mix(vec3(.21,.34,.49),vec3(1.,.71,.59),exp(-3.*r)),cloud*.66);
         c+=mix(.25,1.,light)*(vec3(.55,.35,.19)*exp(-11.*r)+vec3(.28,.27,.36)*exp(-43.*r));
+        float glint=exp(-abs(d.y-sun.y)*87.-abs(d.x-sun.x)*4.)*max(0.,-d.z);
+        c+=vec3(1.,.82,.63)*glint*.26;
         c=mix(c,mix(vec3(1.),vec3(1.,.995,.89),light),1.-smoothstep(.037,.0388,r));
         vec2 dome=d.xy*280.;
         float star=hash21(floor(dome));
@@ -176,7 +178,7 @@ function architecture(uniforms: SkyUniforms) {
         vec3 eye=world-cameraPosition;
         float dist=length(eye);
         vec3 d=eye/dist;
-        float shade=.54+.28*n.y+.24*dot(n,vec3(-.72,.2,-.4));
+        float shade=.42+.23*n.y+.22*dot(n,vec3(-.72,.2,-.4));
         vec3 c=paint*shade;
         float edge=0.;
         vec2 aa=max(fwidth(metric),vec2(.001));
@@ -226,7 +228,10 @@ function architecture(uniforms: SkyUniforms) {
         // catches the last cool skylight above the denser sea fog.
         if(typeId<.5 && paint.r>.80) c=paint;
         float sunward=max(0.,dot(n,sun));
-        c+=vec3(.43,.18,.077)*sunward*exp(-1.2*distance(d,sun));
+        // A narrow sunlit return separates the silhouettes of folded blocks.
+        float facing=distance(d,sun);
+        float rim=(1.-smoothstep(0.,2.5,contour))*exp(-1.9*facing);
+        c+=vec3(1.,.74,.48)*(.39*sunward*exp(-1.2*facing)+.68*rim);
         c*=.77+.23*smoothstep(-12.,6.,world.y);
         float depth=dist*.0125+max(-world.y-5.,0.)*.035+.15*smoothstep(59.,98.,dist);
         float veil=min(.98,1.-exp(-depth*depth));

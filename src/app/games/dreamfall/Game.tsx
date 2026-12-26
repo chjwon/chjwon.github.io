@@ -15,6 +15,8 @@ import {
   Stamp,
   Move,
   CircleDot,
+  CheckCircle2,
+  Cog,
 } from 'lucide-react'
 import type { Display, mount } from '@/dreamfall/game'
 import { clue, faceName, goal, hint } from '@/dreamfall/guide'
@@ -23,6 +25,7 @@ import { drawDiagram } from '@/dreamfall/diagram'
 import { checkpoints, markCount, order, type State } from '@/dreamfall/puzzle'
 import RouteMap, { MiniRoute } from './RouteMap'
 import Menu from './Menu'
+import { mountMobileDisplay, type MobileDisplay } from './mobileDisplay'
 import s from './game.module.css'
 
 type Act = (action: string, value?: number) => void
@@ -98,13 +101,13 @@ function progress(p: State, ko: boolean) {
   }
 }
 
-function Overlay({ state, act }: { state: Display; act: Act }) {
+function Overlay({ state, act, mobile }: { state: Display; act: Act; mobile?: MobileDisplay }) {
   const { ko, mode, touch, waiting, p, guide } = state
   const l = (a: string, b: string) => (ko ? a : b)
   if (mode === 'title' || mode === 'pause' || mode === 'complete')
     return (
       <>
-        <Menu {...state} mode={mode} canResume={mode === 'pause'} onAction={act} />
+        <Menu {...state} mode={mode} canResume={mode === 'pause'} onAction={act} mobile={mobile} />
         {!state.saved && <span className={s.warning}>{l('브라우저 저장 불가', 'Storage unavailable')}</span>}
       </>
     )
@@ -135,6 +138,8 @@ function Overlay({ state, act }: { state: Display; act: Act }) {
     )
   const stage = String(p.level).padStart(2, '0')
   const marks = checkpoints(p)
+  const collected = markCount(p)
+  const allMarks = collected === marks.length
   const status = progress(p, ko)
   const mapLabel = l('전체 경로 지도', 'Full route map')
   return (
@@ -147,9 +152,9 @@ function Overlay({ state, act }: { state: Display; act: Act }) {
           <p>{goal(p.level, ko, p)}</p>
           {marks.length > 0 && (
             <div className={s.progress}>
-              <span>
-                <CircleDot size={14} />
-                {l('표식', 'Marks')} {markCount(p)} / {marks.length}
+              <span data-collected={allMarks}>
+                {allMarks ? <CheckCircle2 size={14} /> : <CircleDot size={14} />}
+                {l('표식', 'Marks')} {collected} / {marks.length}
               </span>
               {status && <span>{status}</span>}
             </div>
@@ -230,7 +235,12 @@ function Overlay({ state, act }: { state: Display; act: Act }) {
             <Move size={30} />
           </div>
           <div className={s.actions}>
-            {guide.canUse && <button onClick={() => act('use')}>{guide.name}</button>}
+            {guide.canUse && (
+              <button onClick={() => act('use')} data-wheel={guide.atWheel}>
+                {guide.atWheel && <Cog size={18} aria-hidden />}
+                {guide.name}
+              </button>
+            )}
             <button data-live={guide.canStep} onClick={() => act('step')}>
               <Footprints size={20} />
               {l('딛기', 'Step')}
@@ -243,12 +253,27 @@ function Overlay({ state, act }: { state: Display; act: Act }) {
 }
 
 export default function Game({ cover }: { cover: string }) {
+  const root = useRef<HTMLElement>(null)
   const gpu = useRef<HTMLCanvasElement>(null)
   const flat = useRef<HTMLCanvasElement>(null)
   const story = useRef<HTMLCanvasElement>(null)
   const driver = useRef<ReturnType<typeof mount> | null>(null)
+  const display = useRef<ReturnType<typeof mountMobileDisplay> | null>(null)
+  const [mobile, setMobile] = useState<MobileDisplay>()
   const [state, setState] = useState<Display>()
   const [error, setError] = useState(false)
+  useEffect(() => {
+    if (!state?.touch || !root.current) return
+    display.current = mountMobileDisplay(root.current, setMobile)
+    return () => {
+      display.current?.dispose()
+      display.current = null
+    }
+  }, [state?.touch])
+  const act: Act = (name, value) => {
+    if (name !== 'fullscreen') driver.current?.handle(name, value)
+    display.current?.handle(name)
+  }
   useEffect(() => {
     let closed = false
     import('@/dreamfall/game')
@@ -269,12 +294,21 @@ export default function Game({ cover }: { cover: string }) {
     }
   }, [])
   return (
-    <main className={s.game} lang={state?.ko ? 'ko' : 'en'} style={{ backgroundImage: 'url(' + cover + ')' }}>
+    <main
+      ref={root}
+      className={s.game}
+      lang={state?.ko ? 'ko' : 'en'}
+      style={{ backgroundImage: 'url(' + cover + ')' }}
+    >
       <canvas className={s.screen} ref={gpu} />
       <canvas className={s.screen} ref={flat} hidden />
-      <canvas className={s.screen} ref={story} hidden={state?.mode !== 'story' && state?.mode !== 'restore'} />
+      <canvas
+        className={s.screen}
+        ref={story}
+        hidden={state?.mode !== 'story' && state?.mode !== 'restore'}
+      />
       {state ? (
-        <Overlay state={state} act={(name, value) => driver.current?.handle(name, value)} />
+        <Overlay state={state} act={act} mobile={mobile} />
       ) : (
         <div className={s.loader} role="status">
           {error ? (

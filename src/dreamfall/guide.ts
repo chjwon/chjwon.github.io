@@ -7,6 +7,7 @@ import {
   gateS,
   goalFace,
   isDream,
+  markCount,
   order,
   pathAt,
   roadCodes,
@@ -22,7 +23,7 @@ import {
 import { groupOf } from './levels'
 
 const goals = [
-  ['표식을 모아 별이 있는 문을 열자.', 'Collect the marks to unlock the star gate.'],
+  ['금빛 띠를 모두 지나 별 문을 열자.', 'Cross every gold band to open the star gate.'],
   ['편지가 들어간 별관의 문을 열자.', 'Open a passage through the turning annex.'],
   ['끊어진 우편로의 양끝을 잇자.', 'Reconnect both ends of the mail route.'],
   ['엽서 안에서 가려진 표식을 확인하자.', 'Find the hidden markings inside the postcards.'],
@@ -68,6 +69,17 @@ export function goal(level: number, ko: boolean, p?: State) {
         return ko ? '별 문 앞에서 마지막 엽서를 펼치자.' : 'Open the last postcard by the star gate.'
       return ko ? '별이 켜졌다. 문을 통과하자.' : 'The star is lit. Reach the gate.'
     }
+    if (p.stage === 10)
+      return ko ? '표식을 모두 모아 마지막 엽서를 찾자.' : 'Collect every mark to reveal the last postcard.'
+    if (layout.fixtures.some((f) => f.type === 'wheel')) {
+      return p.stage === 2
+        ? ko
+          ? '청록색 손잡이로 별관을 돌리자.'
+          : 'Turn the annex with the cyan wheels.'
+        : ko
+          ? '청록색 손잡이로 길을 잇자.'
+          : 'Connect the road with the cyan wheels.'
+    }
     if (!layout.fixtures.length && p.stage > 1)
       return ko ? '남은 표식을 모아 별 문을 열자.' : 'Collect the remaining marks to open the star gate.'
   }
@@ -102,14 +114,19 @@ export function hint(p: State, ko: boolean, tier: number) {
               '지도에서 별이 있는 바닥까지 길을 거꾸로 따라가 보세요.',
               'Trace the route back from the star on your map.',
             )
+      if (layout.fixtures.some((f) => f.type === 'wheel'))
+        return l(
+          '지도에서 청록색 톱니가 손잡이예요. 길이 이어지면 막혀 있던 곳에 발자국이 생겨요.',
+          'The cyan cog on the map marks the wheel. When a crossing opens, footprints appear.',
+        )
       if (layout.fixtures.length)
         return l(
-          '금빛 장치로 가는 길을 찾아보세요. 장치를 풀면 닫혀 있던 길에 발자국이 생겨요.',
-          'Look for a gold device. Solving it reveals footprints at locked crossings.',
+          '지도에서 금색 봉투를 찾으세요. 엽서 속에서 한 일이 바깥길을 바꿔요.',
+          'Look for the gold envelope on the map. Actions inside the postcard change the streets outside.',
         )
       return l(
-        '발자국을 지나쳤다면 돌아갈 수 있어요. 같은 색 길도 틈이 있으면 다른 면을 거쳐야 해요.',
-        'Retrace your steps to earlier crossings. Even paths of the same color can have gaps.',
+        '지도에서 금색 동그라미가 남은 표식이에요. 그 면에서 금빛 띠를 지나면 자동으로 모여요.',
+        'Gold circles on the map are missing marks. Walk across each gold band on its own surface to collect it.',
       )
     }
     return streetHint(p, ko)
@@ -230,12 +247,18 @@ function streetHint(p: State, ko: boolean) {
                 'About ' + metres + ' m to the right on the map, ',
               )
       if (via) return where + l('이 면을 디뎌 보세요. ', 'step onto this face. ') + faceName(via.face, ko)
-      if ('type' in target) return where + l('장치에 다가가세요.', 'approach the device.')
+      if ('type' in target)
+        return (
+          where +
+          (target.type === 'wheel'
+            ? l('청록색 손잡이에 다가가세요.', 'approach the cyan wheel.')
+            : l('엽서에 다가가세요.', 'approach the postcard.'))
+        )
       return (
         where +
         (layout.exit
           ? l('문 가운데로 들어가세요.', 'walk through the middle of the gate.')
-          : l('금색 표식을 지나세요.', 'walk across the gold mark.'))
+          : l('금빛 띠를 지나세요.', 'walk across the gold band.'))
       )
     }
     for (const q of layout.paths) {
@@ -294,15 +317,41 @@ export function guidance(p: State, ko: boolean, touch: boolean) {
   let message = ''
   let action = ''
   const crossing = layout.edges.some((e) => e.face === p.face && Math.abs(e.s - p.s) < 1.35)
-  if (!inside && p.face === 'D' && p.s >= gateS(p) - 3.1 && !layout.exit)
-    message = l('문이 잠겨 있다 · 남은 표식과 장치 확인', 'Gate locked · check missing marks and mechanisms')
-  else if (device) message = name || l('두 개의 손잡이', 'Twin wheels')
-  else if (!inside && crossing && !edge) message = l('중력 전환 지점', 'Gravity crossing')
+  if (!inside && p.face === 'D' && p.s >= gateS(p) - 3.1 && !layout.exit) {
+    const left = checkpoints(p).length - markCount(p)
+    const pending = layout.fixtures[0]
+    const needs = []
+    if (left) needs.push(l(`표식 ${left}개`, `${left} mark${left === 1 ? '' : 's'}`))
+    if (pending) needs.push(pending.type === 'wheel' ? l('손잡이', 'wheel') : l('엽서', 'postcard'))
+    message = l('별 문 잠김 · ', 'Gate locked · ') + needs.join(' + ') + l(' 필요', ' needed')
+  } else if (device) {
+    message = name || l('좌우로 이동해 손잡이 선택', 'Move left or right to choose a wheel')
+    if (device.type === 'wheel' && !dual) message = l('손잡이 · ', 'Wheel · ') + name
+  } else if (!inside && crossing && !edge) message = l('중력 전환 지점', 'Gravity crossing')
   else if (p.stage === 1 && p.s < 1.6)
     message = touch
       ? l('지도에서 경로를 살펴보세요', 'Tap the map to plan a route')
       : l('P   전체 경로 지도', 'P   Full route map')
+  else if (!inside && !edge) {
+    // Identify nearby objects without pointing through a wall or naming the next turn.
+    const path = pathAt(p, layout)
+    const nearby = (q: Point) =>
+      q.face === p.face && q.s >= path.start && q.s <= path.end && Math.abs(p.s - q.s) < 4
+    if (checkpoints(p).some((q, i) => !(p.marks & (1 << i)) && nearby(q)))
+      message = l('금빛 띠를 지나면 표식 수집', 'Cross the gold band to collect the mark')
+    else if (layout.fixtures.some((q) => q.type === 'wheel' && nearby(q)))
+      message = l('청록색 손잡이', 'Cyan wheel')
+  }
   if (edge) action = faceName(adjacent(p.face, edge.dir), ko)
   const showMap = inside || !!device
-  return { message, action, showMap, canStep: !!edge, canUse: !!name, name, inside }
+  return {
+    message,
+    action,
+    showMap,
+    canStep: !!edge,
+    canUse: !!name,
+    atWheel: device?.type === 'wheel',
+    name,
+    inside,
+  }
 }

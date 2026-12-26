@@ -23,6 +23,7 @@ import {
 } from './puzzle'
 import type { Settings } from './interface'
 import { drawDiagram } from './diagram'
+import { deckLight, stationPlacement, streetLights } from './lighting'
 import { Art } from './cinema-art'
 
 const pi = Math.PI,
@@ -52,6 +53,7 @@ export function disposeObject(root: T.Object3D) {
   for (const g of geometries) g.dispose()
   for (const m of materials) {
     if ('map' in m && m.map instanceof T.Texture) m.map.dispose()
+    if (m instanceof T.MeshStandardMaterial) m.emissiveMap?.dispose()
     m.dispose()
   }
   root.removeFromParent()
@@ -184,26 +186,42 @@ function symbol(x: number, y: number, z: number, parent: T.Group, sign: string, 
   print(parent, face, x, y, z, 2.55, 0.88)
 }
 
-// Both approaches to a locked seam meet at a single retractable barrier.
-// Its local Y points out of the crease, even on the ceiling.
-function barrier(group: T.Group, e: Edge, x: number, y: number, stage: number) {
-  const rail = new Parts(group, e.face, e.s, x, y)
-  rail.group.position.copy(local(e.face, 4 * e.dir, 0, e.s, x, y))
-  rail.group.rotation.z += (e.dir * pi) / 4
-  for (const sign of [-1, 1]) rail.box(0, 0.89, 1.24 * sign, 0.15, 1.72, 0.13, hardware)
-  rail.box(0, 1.74, 0, 0.18, 0.12, 2.6, 0xff9070, true)
-  if (stage === 8) {
-    for (let j = 0; j < 7; j++) {
-      rail.box(0, 0.21 + j * 0.22, 0, 0.11, 0.2, 2.4, j % 2 ? 0x39546a : 0x567084)
+// At the open end of a deck, the shutter lives on its own surface. Leaving
+// fixed full-height walls on every face would cut through the adjacent lanes.
+const stop = 0xff785b
+function shutter(parts: Parts, z: number, width: number, boxes?: number) {
+  const half = width / 2
+  const height = 2.65
+  // The recessed panel is interrupted by a pair of white-hot warning strips.
+  parts.box(0, 1.27, z, width, 2.54, 0.12, 0x243744)
+  for (let j = 0; j < 6; j++)
+    parts.box(0, 0.31 + j * 0.37, z, width - 0.17, 0.343, 0.16, j % 2 ? 0x40515c : 0x364650)
+  if (boxes) mailboxes(parts, z, boxes)
+  for (const sign of [-1, 1]) {
+    parts.box((half - 0.1) * sign, height / 2, z, 0.21, height, 0.29, hardware)
+    parts.box((half - 0.1) * sign, 2.08, z, 0.115, 0.77, 0.31, stop, true)
+    if (width > 4) {
+      parts.box(sign * 2.09, 1.25, z, 0.19, 2.5, 0.28, hardware)
+      for (let j = 0; j < 3; j++)
+        parts.box(sign * (2.6 + 0.36 * j), 1.39, z, 0.18, 0.79, 0.22, 0xc56a59, true, sign * 0.48)
     }
-  } else if (stage === 5) {
-    for (const side of [-1, 1]) rail.box(0, 1.44, side * 0.58, 0.05, 0.6, 0.05, bronze)
-    rail.box(0, 0.86, 0, 0.15, 0.88, 1.61, bronze)
-    for (let i = -2; i <= 2; i++) rail.box(0, 0.86, i * 0.22, 0.17, 0.31, 0.08, cream, true)
-  } else {
-    for (const h of [0.49, 1.07]) rail.box(0, h, 0, 0.11, 0.15, 2.4, bronze)
-    for (let i = -3; i <= 3; i++) rail.box(0, 0.82, i * 0.31, 0.06, 1.58, 0.06, hardware)
   }
+  parts.box(0, 2.52, z, width, 0.22, 0.33, hardware)
+  parts.box(0, 2.56, z, width - 0.34, 0.076, 0.35, stop, true)
+  parts.box(0, 0.15, z, width, 0.085, 0.24, stop, true)
+  // A solid silhouette and an X remain legible in monochrome and from afar.
+  parts.box(0, 1.54, z, 1.35, 1.35, 0.32, 0x7e8482)
+  parts.box(0, 1.54, z, 1.28, 1.28, 0.34, 0x101b26)
+  for (const x of [-0.55, 0.55])
+    for (const y of [0.99, 2.09]) parts.box(x, y, z, 0.066, 0.066, 0.35, 0xb09d84)
+  for (const sign of [-1, 1]) parts.box(0, 1.54, z, 0.16, 1.2, 0.36, stop, true, (sign * pi) / 4)
+}
+
+function barrier(group: T.Group, e: Edge, x: number, y: number) {
+  const rail = new Parts(group, e.face, e.s, x, y)
+  rail.group.position.copy(local(e.face, 3.9 * e.dir, 0, e.s, x, y))
+  rail.group.rotateY(-e.dir * quarter)
+  shutter(rail, 0, 3.22)
   rail.finish()
   return rail.group
 }
@@ -238,30 +256,152 @@ function crossingSign({ edge, path, open, parent }: Sign, dream: boolean) {
   return panel
 }
 
-// The locked mailboxes sit in the void just beyond the lip, leaving
-// clearance for the perpendicular walking surfaces and the crossing signs.
-function mailboxes(parts: Parts, z: number, stage: number, tint: number) {
+// The banks of locked mailboxes distinguish a path that resumes across a gap.
+function mailboxes(parts: Parts, z: number, stage: number) {
   const enamel = stage <= 3 ? 0x396074 : stage <= 6 ? 0x844435 : stage <= 9 ? 0x356660 : 0x775a46
-  parts.box(0, 0.98, z, 3.96, 1.96, 0.42, hardware)
-  for (let i = -2; i <= 2; i++) {
-    const x = i * 0.76
-    for (let j = 0; j < 3; j++) {
-      const y = 0.38 + 0.56 * j
-      parts.box(x, y, z + 0.22, 0.73, 0.535, 0.08, enamel)
-      parts.box(x, y + 0.08, z + 0.27, 0.53, 0.068, 0.035, hardware)
-      parts.box(x, y + 0.135, z + 0.29, 0.56, 0.042, 0.1, bronze)
-      parts.box(x - 0.13, y - 0.115, z + 0.27, 0.24, 0.075, 0.025, (j + i + stage) % 3 ? bronze : cream)
+  for (const x of [-1.48, 1.48]) {
+    for (let j = 0; j < 4; j++) {
+      const y = 0.48 + 0.53 * j
+      parts.box(x, y, z + 0.09, 1.04, 0.49, 0.06, enamel)
+      parts.box(x, y + 0.08, z + 0.13, 0.65, 0.06, 0.035, hardware)
+      parts.box(x, y + 0.135, z + 0.14, 0.69, 0.042, 0.08, bronze)
+      parts.box(x - 0.13, y - 0.115, z + 0.13, 0.24, 0.075, 0.025, j === 2 ? bronze : cream)
     }
-    parts.box(x, 1.88, z + 0.22, 0.57, 0.06, 0.035, 0xff917a, true)
   }
-  parts.box(0, 1.99, z, 3.99, 0.06, 0.55, tint, true)
+}
+
+const cyan = 0x67eaff
+const gold = 0xffda89
+const mint = 0x84ead2
+// The luminous edges and dark centres survive both a bright sky and a deep
+// shadow. Sprites remain legible when approached edge-on from another wall.
+function halo(parent: T.Group, x: number, y: number, z: number, size: number, color: number) {
+  const map = canvasMap(128, 128, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64)
+    g.addColorStop(0, '#fff')
+    g.addColorStop(0.44, '#ffffff6e')
+    g.addColorStop(0.7, '#ffffff17')
+    g.addColorStop(1, '#ffffff00')
+    c.fillStyle = g
+    c.fillRect(0, 0, 128, 128)
+  })
+  const glow = new T.Sprite(
+    new T.SpriteMaterial({
+      map,
+      color,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+      opacity: 0.56,
+    }),
+  )
+  glow.position.set(x, y, z)
+  glow.scale.setScalar(size)
+  parent.add(glow)
+  return glow
+}
+
+function seal(c: CanvasRenderingContext2D, taken: boolean) {
+  const art = new Art(c, false, 0, true)
+  const ink = taken ? '#84ead2' : '#ffda89'
+  art.circle(128, 128, 126, '#102331')
+  art.circle(128, 128, 118, ink)
+  art.circle(128, 128, 99, '#102331')
+  if (taken) art.path(ink, 19, 69, 130, 111, 171, 190, 88)
+  else {
+    art.circle(128, 128, 55, '#ffad2b')
+    art.circle(128, 128, 42, '#fff5c2')
+  }
+}
+
+function checkpoint(parts: Parts, z: number, taken: boolean) {
+  const ink = taken ? mint : gold
+  const map = canvasMap(256, 256, (c) => seal(c, taken))
+  for (const sign of [-1, 1]) {
+    parts.box(0, 0.03, z + sign * 0.68, 7.68, 0.03, taken ? 0.045 : 0.13, ink, true)
+    if (taken) continue
+    parts.box(sign * 3.67, 1.18, z, 0.18, 2.36, 0.17, hardware)
+    parts.box(sign * 3.67, 1.29, z, 0.092, 2.15, 0.19, ink, true)
+    parts.box(sign * 3.67, 2.4, z, 0.25, 0.12, 0.22, cream, true)
+    for (let i = 0; i < 4; i++) parts.box(sign * (1.35 + i * 0.56), 0.04, z, 0.14, 0.02, 0.62, ink, true)
+  }
+  if (taken) {
+    print(parts.group, map, 0, 0.08, z, 1.36, 1.36, true)
+    return
+  }
+  const sign = new T.Sprite(new T.SpriteMaterial({ map, alphaTest: 0.35 }))
+  sign.position.set(0, 1.82, z)
+  sign.renderOrder = 1
+  parts.group.add(sign)
+  const ring = new T.Mesh(new T.TorusGeometry(1.02, 0.038, 6, 52), new T.MeshBasicMaterial({ color: gold }))
+  ring.position.copy(sign.position)
+  parts.group.add(ring)
+  parts.box(0, 0.48, z, 0.064, 0.9, 0.064, cream, true)
+  const centre = parts.group.localToWorld(sign.position.clone())
+  return { sign, ring, centre, glow: halo(parts.group, 0, 1.82, z, 4.9, 0xffa633) }
+}
+
+function handwheel(device: Parts, x: number, p: State, ko: boolean) {
+  const y = 2.18
+  const dial = canvasMap(384, 384, (c) => {
+    c.translate(192, 192)
+    c.fillStyle = '#092535'
+    c.beginPath()
+    c.arc(0, 0, 190, 0, 2 * pi)
+    c.fill()
+    for (let i = 0; i < 2; i++) {
+      c.rotate(pi)
+      c.strokeStyle = c.fillStyle = '#92f6ff'
+      c.lineWidth = 13
+      c.beginPath()
+      c.arc(0, 0, 164, 0.24, pi - 0.37)
+      c.stroke()
+      c.beginPath()
+      c.moveTo(-180, 62)
+      c.lineTo(-151, 7)
+      c.lineTo(-133, 74)
+      c.fill()
+    }
+  })
+  print(device.group, dial, x, y, 0, 2.12, 2.12)
+  const hub = new Parts(device.group)
+  hub.group.position.set(x, y, 0)
+  for (const angle of [0, pi / 3, -pi / 3]) hub.box(0, 0, 0, 0.1, 1.32, 0.21, cyan, true, angle)
+  hub.box(0, 0, 0, 0.31, 0.31, 0.29, white, true, pi / 4)
+  hub.box(0.55, 0.33, 0, 0.21, 0.21, 0.64, bronze)
+  hub.box(0.55, 0.33, 0, 0.14, 0.14, 0.69, white, true)
+  const rim = new T.Mesh(
+    new T.TorusGeometry(0.66, 0.086, 9, 40),
+    new T.MeshStandardMaterial({ color: 0x15526a, emissive: 0x37cce6, metalness: 0.3, roughness: 0.32 }),
+  )
+  hub.group.add(rim)
+  hub.finish()
+  // Keep the symbol with the dial, below any marks on the adjoining wall.
+  const dual = splitControls(p)
+  const { index, target } = wheel(p)
+  const n = x < 0 ? 0 : 1
+  const code = roadCodes[index][n]
+  const angle = -quarter * (dual ? Number(code === '△') : index)
+  const side = ko ? ['좌', '우'] : ['L', 'R']
+  const text = dual ? side[n] + '   ' + code : ko ? '손잡이' : 'TURN'
+  const ink = dual ? (code === roadCodes[target][n] ? '#7fead2' : '#ffc767') : '#84efff'
+  const panel = label(text, ink, '', 0.5)
+  for (const way of [-1, 1]) {
+    const plate = print(device.group, panel, x, 0.77, way * 0.36, 1.59, 0.55)
+    if (way === -1) plate.rotation.y = pi
+    device.box(x + way * 0.73, 0.63, 0, 0.085, 1.08, 0.68, cyan, true)
+  }
+  device.box(x, 0.14, 0, 1.82, 0.08, 1.18, cyan, true)
+  return { crank: hub.group, angle, glow: halo(device.group, x, y, 0, 4.4, cyan) }
 }
 
 function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
   const group = new T.Group(),
     lanterns: T.Group[] = []
   const signs: Sign[] = []
+  const beacons: NonNullable<ReturnType<typeof checkpoint>>[] = []
+  const wheels: ReturnType<typeof handwheel>[] = []
   const retract: T.Group[] = []
+  const walls: { path: Path; panel: T.Group }[] = []
   const floor = tiles(p.layer)
   const nested = p.layer === 1 && (p.stage === 8 || p.stage === 9)
   const dream = isDream(p)
@@ -284,11 +424,19 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
     const width = nested && face === 'D' ? 2.1 : 8
     const map = floor.clone()
     map.repeat.set(width / 5, length / 5)
-    const slab = new T.Mesh(block(), new T.MeshStandardMaterial({ map, roughness: 0.45, metalness: 0.08 }))
+    const slab = new T.Mesh(
+      block(),
+      new T.MeshStandardMaterial({
+        map,
+        roughness: 0.54,
+        metalness: 0.1,
+        emissive: 0xffffff,
+        emissiveMap: deckLight(p, path, layout),
+      }),
+    )
     slab.position.y = -0.14
     slab.scale.set(width, 0.28, length)
     parts.group.add(slab)
-    if (path.partition) mailboxes(parts, mid - front - 0.38, p.stage, tint)
     parts.box(0, -0.38, 0, width - 0.08, 0.2, length - 0.04, hardware)
     if (nested && face === 'D' && p.bridge) {
       for (let j = 0; j < 11; j++) {
@@ -297,9 +445,9 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
       }
     }
     const edges = planned.edges.filter((e) => e.face === face && e.s >= back && e.s <= front)
-    // A break in a rail and a break in a deck are different decisions. Show
-    // red stop bars at both lips of a gap, never across a docked lift.
+    // Never close the joint between a landing and a docked lift.
     if (!dream) {
+      const ends = new Parts(group, face, mid, x, y)
       for (const side of [-1, 1]) {
         const end = side === 1 ? front : back
         if (path === entrance && side === 1) continue
@@ -308,7 +456,11 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
             q !== path && q.face === face && q.x === x && q.y === y && (side === 1 ? q.start : q.end) === end,
         )
         if (joined) continue
-        const z = mid - end + side * 0.12
+        // Recess the shutter behind a raised sill. When the player stops
+        // at the lip, the X still fits in the field of view.
+        ends.box(0, 0.045, mid - end - side * 0.33, 7.82, 0.14, 0.68, hardware)
+        shutter(ends, mid - end - side * 0.68, 7.82, side === 1 && path.partition ? p.stage : undefined)
+        const z = mid - end + side * 0.22
         parts.box(0, 0.022, z, 7.9, 0.044, 0.24, hardware)
         for (let j = -6; j <= 6; j++) parts.box(j * 0.58, 0.054, z, 0.38, 0.02, 0.18, 0xff917a, true)
         for (const d of [-1, 1]) {
@@ -316,6 +468,8 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
           parts.box(3.79 * d, 0.83, z, 0.17, 0.12, 0.17, 0xff917a, true)
         }
       }
+      ends.finish()
+      walls.push({ path, panel: ends.group })
     }
     for (const side of [-1, 1]) {
       const edge = width / 2
@@ -328,10 +482,10 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
           if (edges.some((e) => e.dir === side && Math.abs(e.s - at) < 2.15)) continue
           const w = Math.min(1, length - j),
             z = mid - back - j - w / 2
-          parts.box(3.89 * side, 0.49, z, 0.052, 0.98, 0.052, hardware)
-          for (const h of [0.16, 0.84, 1])
-            parts.box(3.89 * side, h, z, 0.062, h === 1 ? 0.073 : 0.027, w, h === 1 ? bronze : hardware)
-          if (j % 3 === 0) parts.box(3.89 * side, 1.055, z, 0.1, 0.08, 0.14, cream, true)
+          parts.box(3.92 * side, 0.85, z, 0.071, 1.7, 0.064, hardware)
+          parts.box(3.92 * side, 0.46, z, 0.059, 0.88, w, 0x344757)
+          for (const h of [0.94, 1.63]) parts.box(3.92 * side, h, z, 0.1, 0.08, w, h > 1 ? bronze : hardware)
+          if (j % 3 === 0) parts.box(3.92 * side, 1.68, z, 0.11, 0.06, 0.31, cream, true)
         }
       }
     }
@@ -345,8 +499,9 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
     for (const e of edges) {
       const z = mid - e.s
       const open = hasLink(layout, e)
-      if (!e.back && (!open || (previous && !hasLink(previous, e)))) {
-        const rail = barrier(group, e, x, y, p.stage)
+      if (!open || (previous && !hasLink(previous, e))) {
+        const rail = barrier(group, e, x, y)
+        walls.push({ path, panel: rail })
         if (open) retract.push(rail)
       }
       for (let t = 0; open && t < 6; t++) {
@@ -362,30 +517,8 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
     }
     for (const [i, m] of marks.entries()) {
       if (m.face !== face || m.s < back || m.s > front) continue
-      const z = mid - m.s,
-        taken = !!(p.marks & (1 << i))
-      const color = taken ? 0x84ead2 : 0xffda89
-      for (const side of [-1, 1]) {
-        parts.box(0, 0.025, z + side * 0.52, 7.6, 0.01, 0.044, color, true)
-        parts.box(3.74 * side, 0.65, z, 0.075, 1.3, 0.075, color, true)
-      }
-      const seal = canvasMap(256, 256, (c) => {
-        const art = new Art(c, ko, 0, true),
-          ink = taken ? '#84ead2' : '#ffda89'
-        art.circle(128, 128, 124, ink)
-        art.circle(128, 128, 113, '#102937')
-        art.circle(128, 128, 94, ink)
-        art.circle(128, 128, 89, '#102937')
-        if (taken) art.path(ink, 15, 80, 131, 115, 164, 184, 91)
-        else art.circle(128, 128, 40, ink)
-      })
-      print(parts.group, seal, 0, taken ? 0.075 : 1.29, z, 1.12, 1.12, taken)
-      if (!taken) {
-        const ring = new T.Mesh(new T.TorusGeometry(0.71, 0.026, 6, 48), new T.MeshBasicMaterial({ color }))
-        ring.position.set(0, 1.29, z)
-        parts.group.add(ring)
-        parts.box(0, 0.3, z, 0.025, 0.55, 0.025, color, true)
-      }
+      const beacon = checkpoint(parts, mid - m.s, !!(p.marks & (1 << i)))
+      if (beacon) beacons.push(beacon)
     }
     if (!dream && path === entrance) {
       const z = mid - gate
@@ -393,6 +526,16 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
         const door = new Parts(group, 'D', gate, x, y + 5.2)
         for (let j = 0; j < 12; j++) door.box(0, -0.22 - j * 0.43, -0.12, 4.55, 0.409, 0.13, 0x233b4b)
         door.box(0, -5.04, 0.15, 4.55, 0.09, 0.12, 0xff946a, true)
+        if (marks.length) {
+          // Mirror the exact row of remaining marks on the shutter.
+          const row = canvasMap(256 * marks.length, 256, (c) => {
+            for (let i = 0; i < marks.length; i++) {
+              seal(c, !!(p.marks & (1 << i)))
+              c.translate(256, 0)
+            }
+          })
+          print(door.group, row, 0, -3.94, 0.14, 0.82 * marks.length, 0.82)
+        }
         door.finish()
         if (layout.exit) retract.push(door.group)
       }
@@ -406,19 +549,21 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
       parts.box(0, 0.033, z + 1, 4.62, 0.036, 0.16, cream, true)
       const destination = p.stage === 10 ? (ko ? '답 장' : 'REPLY') : ko ? '배 달 로' : 'DELIVERY'
       symbol(0, 4.58, z + 0.51, parts.group, '✦  17', layout.exit ? destination : ko ? '잠 김' : 'LOCKED')
+      const starHeight = layout.exit ? 2.2 : 2.85
       const ring = new T.Mesh(
-        new T.TorusGeometry(0.99, 0.023, 6, 64),
-        new T.MeshBasicMaterial({ color: 0xffc680 }),
+        new T.TorusGeometry(0.99, 0.035, 6, 64),
+        new T.MeshBasicMaterial({ color: layout.exit ? mint : 0x8193a0 }),
       )
-      ring.position.set(0, 2.2, z)
+      ring.position.set(0, starHeight, z)
       parts.group.add(ring)
       const starMap = canvasMap(160, 160, (c) => {
         c.textAlign = 'center'
         c.font = '126px Georgia'
-        c.fillStyle = '#fff5bd'
+        c.fillStyle = layout.exit ? '#fff5bd' : '#91a7b3'
         c.fillText('★', 80, 124)
       })
-      print(parts.group, starMap, 0, 2.2, z, 1.65, 1.65)
+      print(parts.group, starMap, 0, starHeight, z, 1.65, 1.65)
+      if (layout.exit) halo(parts.group, 0, starHeight, z, 5.6, gold)
     }
     parts.finish()
   }
@@ -428,40 +573,26 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
     const path = layout.paths.find((a) => a.face === f.face && a.start <= f.s && a.end >= f.s)!
     const stamp = f.type === 'stamp'
     const reply = p.stage === 10 && f.type === 'card'
-    const inset = reply ? 2.45 : stamp ? 2.7 : 0.7
+    const { x: standX, inset } = stationPlacement(p, f)
     const device = new Parts(group, f.face, f.s + inset, path.x, path.y)
-    const standX = reply ? 0 : stamp ? -0.5 : f.type === 'fixed' ? 2.3 : -2.05
-    const height = stamp ? 0.82 : 1.26
+    const height = stamp ? 0.82 : f.type === 'wheel' ? 1.06 : 1.26
     const dual = f.type === 'wheel' && splitControls(p)
     for (const x of dual ? [standX, -standX] : [standX]) {
       const width = stamp ? 0.78 : 1.38
       device.box(x, 0.11, 0, width, 0.22, 1.08, hardware)
-      device.box(x, height / 2, 0, width * 0.55, height, 0.66, f.type === 'wheel' ? 0x9e4235 : 0x266471)
+      device.box(x, height / 2, 0, width * 0.55, height, 0.66, f.type === 'wheel' ? hardware : 0x266471)
       device.box(x, height, 0, width, 0.17, 1.04, bronze)
-      device.box(x, height + 0.12, 0, width * 0.94, 0.08, 0.89, cream, true)
-      if (f.type === 'wheel') {
-        for (const a of [0, pi / 3, -pi / 3]) device.box(x, 2.1, 0.1, 0.076, 1.2, 0.09, bronze, false, a)
-        const rim = new T.Mesh(
-          new T.TorusGeometry(0.6, 0.085, 8, 32),
-          new T.MeshStandardMaterial({ color: 0xd96b36 }),
-        )
-        rim.position.set(x, 2.1, 0.1)
-        device.group.add(rim)
-        if (dual) {
-          const { index, target } = wheel(p)
-          const n = x < 0 ? 0 : 1
-          const code = roadCodes[index][n]
-          const sign = label(code, code === roadCodes[target][n] ? '#7fead2' : '#ffc767')
-          print(device.group, sign, x, 3.16, 0.1, 1.96, 0.68)
-        }
-      }
+      device.box(x, height + 0.12, 0, width * 0.94, 0.08, 0.89, f.type === 'wheel' ? cyan : cream, true)
+      if (f.type === 'wheel') wheels.push(handwheel(device, x, p, ko))
     }
     if (f.type === 'wheel') {
       const dial = wheel(p)
       // A scale model on the controls can turn on any surface without
       // blocking the view through the neighbouring fork.
-      const unit = new Parts(group, f.face, f.s + 0.7, path.x, path.y)
-      unit.group.position.copy(local(f.face, dual ? 0 : standX, dual ? 3.1 : 3.94, f.s + 0.7, path.x, path.y))
+      const unit = new Parts(group, f.face, f.s + inset, path.x, path.y)
+      unit.group.position.copy(
+        local(f.face, dual ? 0 : standX, dual ? 3.1 : 4.34, f.s + inset, path.x, path.y),
+      )
       rotor = unit.group
       rotor.scale.setScalar(dual ? 0.21 : 0.24)
       rotor.rotation.z = angle(f.face) + dial.index * quarter
@@ -534,7 +665,12 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
         print(device.group, map, standX, 3.82, 0.1, 2.44, 1.464)
       }
     }
-    device.box(0, 0.018, inset, stamp ? 1.85 : 3.86, 0.025, 0.086, cream, true)
+    if (f.type === 'wheel') {
+      for (const side of [-1, 1]) {
+        device.box(0, 0.04, inset + side * 1.06, 6.17, 0.025, 0.072, cyan, true)
+        device.box(side * 3.06, 0.04, inset, 0.062, 0.03, 2.09, cyan, true)
+      }
+    } else device.box(0, 0.018, inset, stamp ? 1.85 : 3.86, 0.025, 0.086, cream, true)
     device.finish()
   }
 
@@ -639,7 +775,7 @@ function buildWalkway(p: State, layout: Space, ko: boolean, previous?: Space) {
     }
     frame.finish()
   }
-  return { group, layout, rotor, letter, lanterns, signs, retract }
+  return { group, layout, rotor, letter, lanterns, signs, walls, retract, beacons, wheels }
 }
 const creamCss = '#fff1d2'
 
@@ -647,6 +783,7 @@ export class World {
   private renderer: T.WebGLRenderer
   private camera = new T.PerspectiveCamera(66, 1, 0.045, 240)
   private scene = new T.Scene()
+  private light = streetLights(this.scene)
   private city?: ReturnType<typeof createCity>
   private scenery?: ReturnType<typeof buildWalkway>
   private street?: Space
@@ -660,6 +797,7 @@ export class World {
   private clock = 0
   private signal = 0
   private step = 0
+  private turnedSide = 0
   private slow = 0
   private autoLow = false
   private fold = 0
@@ -670,9 +808,6 @@ export class World {
       alpha: false,
       powerPreference: 'high-performance',
     })
-    const sun = new T.DirectionalLight(0xffdeac, 2.15)
-    sun.position.set(6, 10, 5)
-    this.scene.add(new T.HemisphereLight(0xfff4e2, 0x6a7e93, 1.85), sun)
   }
   trigger(event: Event) {
     if (event === 'connect' && this.scenery?.rotor) {
@@ -728,6 +863,7 @@ export class World {
       : 'menu'
     if (key !== this.sceneID) {
       this.sceneID = key
+      this.light(p?.level || 0, p?.layer || 0)
       configureSky(this.scene, p?.stage || 0, p?.layer || 0, p?.level || 0)
       if (this.scenery) disposeObject(this.scenery.group)
       // Keep the last city layout while inside a card or stamp. A successful
@@ -735,6 +871,7 @@ export class World {
       this.scenery = p ? buildWalkway(p, space(p), ko, isDream(p) ? undefined : this.street) : undefined
       if (this.scenery) this.scene.add(this.scenery.group)
       if (p && !isDream(p)) this.street = this.scenery?.layout
+      this.turnedSide = p ? Math.sign(p.u) : 0
       this.signal = this.clock
       this.step = this.scenery?.rotor?.rotation.z || 0
     }
@@ -767,8 +904,10 @@ export class World {
       this.camera.position.copy(pos)
       this.camera.quaternion.copy(rot)
       if (this.scenery) {
-        const { rotor, lanterns, letter, signs, retract, layout } = this.scenery
+        const { rotor, lanterns, letter, signs, walls, retract, beacons, wheels, layout } = this.scenery
         const closed = motion * (1 - smooth(Math.min(1, (t - this.signal) / 0.86)))
+        for (const { path, panel } of walls)
+          panel.visible = path.face === p.face && path.x === x && path.y === y
         for (const panel of retract) {
           panel.visible = closed > 0
           panel.scale.y = closed
@@ -778,6 +917,25 @@ export class World {
         for (const sign of signs) {
           if (sign.path === here && !sign.panel) sign.panel = crossingSign(sign, isDream(p))
           if (sign.panel) sign.panel.visible = sign.path === here
+        }
+        for (const { sign, ring, glow, centre } of beacons) {
+          // Cap the projected diameter at close range. A mark at eye height
+          // must not eclipse the next junction as the player crosses its band.
+          const scale = Math.min(1, pos.distanceTo(centre) / 3.9)
+          sign.scale.setScalar(1.68 * scale)
+          ring.scale.setScalar(scale)
+          glow.scale.setScalar(4.9 * scale)
+          sign.position.y = 1.18 + 0.64 * scale + motion * 0.09 * Math.sin(t * 2.2)
+          glow.position.y = ring.position.y = sign.position.y
+          ring.rotation.x = 0.78 + motion * 0.33 * Math.sin(t * 1.35)
+          ring.rotation.y = motion * 0.44 * Math.cos(t * 1.35)
+          glow.material.opacity = 0.55 + motion * 0.16 * Math.sin(t * 2.2)
+        }
+        for (const { crank, glow, angle } of wheels) {
+          glow.material.opacity = 0.42 + motion * 0.11 * Math.sin(2 * t)
+          const selected = wheels.length === 1 || this.turnedSide === Math.sign(crank.position.x)
+          const turn = wheels.length === 2 && angle === 0 ? -quarter : quarter
+          crank.rotation.z = angle + (this.lastEvent === 'turn' && selected ? weight * turn : 0)
         }
         if (rotor) rotor.rotation.z = this.step - (this.lastEvent === 'turn' ? quarter * weight : 0)
         for (const thing of lanterns) {

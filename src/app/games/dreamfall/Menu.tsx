@@ -2,12 +2,24 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, Check, LockKeyhole, Play, Volume2, VolumeX } from 'lucide-react'
-import type { MenuProps } from '@/dreamfall/interface'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  LockKeyhole,
+  Maximize,
+  Minimize,
+  Play,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import type { MenuProps as BaseMenuProps } from '@/dreamfall/interface'
 import { firstLevel, groupOf, milestones, restorationStart, stageNames, total } from '@/dreamfall/levels'
+import type { MobileDisplay } from './mobileDisplay'
 import m from './menu.module.css'
 
 type Names = [string, string][]
+type MenuProps = BaseMenuProps & { mobile?: MobileDisplay }
 const chapters: Names = [
   ['사라진 주소', 'The Missing Address'],
   ['엽서 안쪽', 'Inside the Postcard'],
@@ -87,6 +99,7 @@ function MenuScreen({
   voice,
   reduced,
   quality,
+  mobile,
   onAction,
 }: MenuProps) {
   const [page, setPage] = useState<Page>('home')
@@ -100,6 +113,22 @@ function MenuScreen({
   const pause = mode === 'pause'
   const hasSave = current > 0
   const main = page === 'home'
+  const fullscreen = mobile === 'active'
+  const fullLabel = fullscreen ? l('전체화면 종료', 'Exit fullscreen') : l('전체화면', 'Enter fullscreen')
+  const displayHint =
+    mobile === 'ios'
+      ? l(
+          '화면을 넓게 쓰려면 Safari에서 공유 → 홈 화면에 추가 후 웹 앱으로 여세요.',
+          'For a larger view in Safari, tap Share → Add to Home Screen, then open as a web app.',
+        )
+      : mobile === 'blocked'
+        ? l(
+            '전체화면이 차단됐어요. 소리 옆 버튼으로 다시 시도하세요.',
+            'Fullscreen was blocked. Tap the button next to sound to retry.',
+          )
+        : mobile === 'unsupported'
+          ? l('이 브라우저에서는 창 크기에 맞춰 플레이합니다.', 'The game will fit your browser window.')
+          : ''
   const library = page === 'levels' || page === 'scenes'
   const scenes = page === 'scenes'
   const sceneLocked = (id: number) => {
@@ -223,6 +252,11 @@ function MenuScreen({
           <button onClick={() => onAction('sound')} aria-pressed={sound} aria-label={l('소리', 'Sound')}>
             {sound ? <Volume2 size={18} aria-hidden /> : <VolumeX size={18} aria-hidden />}
           </button>
+          {(fullscreen || mobile === 'ready' || mobile === 'blocked') && (
+            <button onClick={() => onAction('fullscreen')} aria-label={fullLabel} title={fullLabel}>
+              {fullscreen ? <Minimize size={18} aria-hidden /> : <Maximize size={18} aria-hidden />}
+            </button>
+          )}
           <i aria-hidden />
           <button
             onClick={() => ko && onAction('language')}
@@ -237,6 +271,23 @@ function MenuScreen({
           </button>
         </div>
       </div>
+      {mobile && (main || page === 'levels' || page === 'new') && (
+        <div className={m.rotate}>
+          <svg
+            width="32"
+            height="26"
+            viewBox="0 0 32 26"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            aria-hidden
+          >
+            <rect x="3" y="10" width="26" height="14" rx="3" />
+            <path d="M25 15v4M6 7a11 11 0 0 1 18 0m-5 0h5V2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {l('휴대폰을 가로로 돌려 보세요', 'Turn your phone sideways for a wider view')}
+        </div>
+      )}
       <div className={m.scroll} ref={scroll} tabIndex={-1} aria-label={title}>
         <div key={page} className={main ? m.home : m.inner}>
           {main && (
@@ -246,6 +297,7 @@ function MenuScreen({
                   <Postmark />
                   <h1 lang="en">DREAMFALL</h1>
                   <p>{l('수평동 17번지', '17 Supyeong-dong')}</p>
+                  {displayHint && <div className={m.displayHint}>{displayHint}</div>}
                 </div>
               )}
               {pause && (
@@ -256,6 +308,7 @@ function MenuScreen({
                     </p>
                   )}
                   <h1>{title}</h1>
+                  {displayHint && <div className={m.displayHint}>{displayHint}</div>}
                 </div>
               )}
               {mode === 'complete' && (

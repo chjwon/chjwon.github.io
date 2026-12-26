@@ -251,6 +251,10 @@
   background: #182635b0;
   color: #fffbefb0;
 }
+.actions button[data-wheel='true'] {
+  background: #67eaff;
+  color: #092535;
+}
 .hud[data-touch='true'] .prompt {
   bottom: 9%;
   max-width: 42vw;
@@ -258,7 +262,8 @@
 .veil {
   z-index: 5;
   overflow: auto;
-  padding: 18px;
+  padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
   touch-action: pan-y;
   background: #081b28b5;
 }
@@ -320,7 +325,7 @@
 }
 .warning {
   z-index: 25;
-  bottom: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
   color: var(--gold);
 }
 @media (max-width: 650px) {
@@ -413,6 +418,10 @@
   gap: 6px;
   align-items: center;
   font-variant-numeric: tabular-nums;
+}
+.progress span[data-collected='true'] {
+  color: #84ead2;
+  border-color: #84ead277;
 }
 .hud .routeMini {
   position: absolute;

@@ -45,7 +45,7 @@ const {
   splitControls,
   edgeAt,
 } = await import(puzzleURL)
-const { guidance, hint } = await import(await moduleURL('guide', levelsURL, puzzleURL))
+const { guidance, hint, goal } = await import(await moduleURL('guide', levelsURL, puzzleURL))
 
 test('each stage maps to exactly one story scene and has Korean and English titles', () => {
   assert.equal(stageNames.length, 36)
@@ -353,6 +353,39 @@ test('the HUD waits for the player to choose a surface before showing the step t
   assert.equal(game.canUndo, false)
 })
 
+test('gold bands are identified on approach and disappear from local cues once collected', () => {
+  const game = new Puzzle(1)
+  assert.match(goal(1, true, game.p), /금빛 띠/)
+  assert.match(hint(game.p, false, 1), /gold band/i)
+  cross(game, 3.5, 'L')
+  walk(game, 5.2)
+  assert.match(guidance(game.p, false, true).message, /gold band/i)
+  assert.match(guidance(game.p, true, false).message, /금빛 띠/)
+  walk(game, 6.5)
+  assert.equal(markCount(game.p), 1)
+  assert.equal(guidance(game.p, true, true).message, '')
+  // The next mark is within four metres on the right wall, but beyond a gap.
+  const gap = new Puzzle(5)
+  cross(gap, 9, 'R')
+  walk(gap, 10.2)
+  assert.ok(checkpoints(gap.p).some((q) => q.face === gap.p.face && Math.abs(q.s - gap.p.s) < 4))
+  assert.doesNotMatch(guidance(gap.p, false, true).message, /gold band/i)
+})
+
+test('wheel cues agree with the map and never enable a control before reaching it', () => {
+  const game = new Puzzle(4)
+  assert.match(goal(4, false, game.p), /cyan wheel/i)
+  assert.match(hint(game.p, true, 1), /청록색 톱니/)
+  cross(game, 9, 'L')
+  walk(game, 7.2)
+  const nearby = guidance(game.p, false, true)
+  assert.match(nearby.message, /cyan wheel/i)
+  assert.equal(nearby.canUse, false)
+  walk(game, 4)
+  assert.match(guidance(game.p, true, true).message, /손잡이/)
+  assert.equal(guidance(game.p, true, true).canUse, true)
+})
+
 test('the second hint adds information at every starting position', () => {
   for (let level = 1; level <= total; level++) {
     const { p } = new Puzzle(level)
@@ -389,6 +422,8 @@ test('the shortcut to the door misses both marks but the player can backtrack an
   assert.equal(markCount(game.p), 0)
   assert.equal(space(game.p).exit, false)
   assert.ok(game.p.s < 24 && !game.p.done)
+  assert.match(guidance(game.p, true, true).message, /표식 2개 필요/)
+  assert.match(guidance(game.p, false, false).message, /2 marks needed/)
   cross(game, 19.5, 'R')
   cross(game, 15.5, 'U')
   cross(game, 9.5, 'L')
@@ -677,11 +712,9 @@ async function controller(width = 800, height = 600, touch = false) {
     './levels': await import(levelsURL),
     './puzzle': {
       ...(await import(puzzleURL)),
-      Puzzle: class extends Puzzle {
-        constructor(level) {
-          super(level)
-          game = this
-        }
+      Puzzle: function (level) {
+        game = new Puzzle(level)
+        return game
       },
     },
     './guide': { guidance },
@@ -861,7 +894,15 @@ for (const [width, height] of [
             return
           }
           pointer('pointermove', x + 42 * dx, y + 42 * dy)
+          const before = this.p.marks
           tick(1, 1000 / 60)
+          if (this.p.marks !== before) {
+            const count = markCount(this.p)
+            assert.ok(run.state.notice.includes(`${count} / ${checkpoints(this.p).length}`))
+            if (space(this.p).exit)
+              assert.match(run.state.notice, this.p.stage === 10 ? /마지막 엽서/ : /별 문 열림/)
+            else assert.doesNotMatch(run.state.notice, /별 문 열림/)
+          }
         }
         assert.fail('Touch movement stuck on stage ' + this.p.level)
       },
@@ -870,6 +911,8 @@ for (const [width, height] of [
         if (key === 'use' && !run.state.guide.canUse) return null
         const event = run.action(driver, key)
         tick(4)
+        if ((event === 'connect' || event === 'wake') && space(this.p).exit)
+          assert.match(run.state.notice, /별 문 열림/)
         return event
       },
     }

@@ -1,177 +1,204 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, ChevronDown, Pause, Play } from 'lucide-react'
+import data from '../data/crovalimab.json'
+import BindingModel from './BindingModel'
 import C5Comparison from './C5Comparison'
 import StructureView from './StructureView'
+import { lastFrame, loadTrajectory, type Run, type Trajectory } from './crovalimabTrajectory'
 import styles from './ProteinMedicine.module.css'
 
-// Human C5, SKY59. Fukuzawa et al. (2017) Table 1, doi:10.1038/s41598-017-01087-7.
-// The two endpoints are experimental. The log-linear interpolation is illustrative.
-const endosome = { ph: 5.8, kd: 168 }
-const plasma = { ph: 7.4, kd: .152 }
-const freeC5 = 5 // nM, a fixed teaching example, not an in vivo concentration
-function binding(ph: number) {
-  const t = (ph-endosome.ph) / (plasma.ph-endosome.ph)
-  const kd = t === 0 ? endosome.kd : t === 1 ? plasma.kd :
-    endosome.kd * (plasma.kd / endosome.kd) ** t
-  return { t, kd, fraction: freeC5/(freeC5+kd) }
-}
-const low = binding(endosome.ph).fraction, high = binding(plasma.ph).fraction
-
-// Chart and pH slider share a horizontal axis.
-const curve = Array.from({length: 81}, (_, i) => {
-  const { fraction } = binding(endosome.ph+i*.02)
-  return (i === 0 ? 'M' : 'L') + i*4 + ' ' + (73-66*fraction).toFixed(3)
-}).join(' ')
-
-function BindingChart({ t, fraction }: { t: number; fraction: number }) {
+function RunChart({ trajectory, frame, seek }: {
+  trajectory: Trajectory | null
+  frame: number
+  seek: (frame: number) => void
+}) {
+  const [rmsd, setRmsd] = useState(false)
+  const series = rmsd ? trajectory?.rmsd : trajectory?.contacts
+  // Keep the vertical scale fixed across replicas. RMSD is stored in 0.01 Å.
+  const top = rmsd ? 16 : 60, bottom = rmsd ? 0 : 30
+  const factor = rmsd ? 100 : 1
+  const path = useMemo(() => series && Array.from(series, (n,i) =>
+    (i ? 'L' : 'M') + (i*360/lastFrame).toFixed(1) + ' ' +
+    ((top-n/factor)*90/(top-bottom)).toFixed(2)).join(''), [series, top, bottom, factor])
+  const x = frame*360/lastFrame
+  const contacts = trajectory?.contacts[frame] ?? '–'
+  const deviation = trajectory ? (trajectory.rmsd[frame]/100).toFixed(2)+' Å' : '–'
+  function scrub(e: React.PointerEvent<SVGSVGElement>) {
+    if (!series) return
+    const box = e.currentTarget.getBoundingClientRect()
+    seek(Math.round(Math.max(0, Math.min(1, (e.clientX-box.left)/box.width))*lastFrame))
+  }
   return (
-    <div aria-hidden="true" className={styles.chart}>
-      <svg viewBox="0 0 320 80" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="c5-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop stopColor="var(--accent)" stopOpacity=".19" />
-            <stop offset="1" stopColor="var(--accent)" stopOpacity=".015" />
-          </linearGradient>
-        </defs>
-        <path d="M0 7H320 M0 40H320 M0 73H320" stroke="var(--link-border)" strokeDasharray="3 4" />
-        <path d={curve+' L320 80H0Z'} fill="url(#c5-fill)" />
-        <path d={curve} fill="none" stroke="var(--accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-      </svg>
-      <div className={styles.cursor} style={{left: t*100+'%', top: (73-66*fraction)/.8+'%'}} />
-    </div>
+    <>
+      <div className={styles.metrics} role="group" aria-label="Plot metric">
+        <button type="button" aria-label={'Plot contact pairs, '+contacts} aria-pressed={!rmsd} onClick={() => setRmsd(false)}>
+          <span>Contact pairs</span><strong>{contacts}</strong>
+        </button>
+        <button type="button" aria-label={'Plot MG1 RMSD, '+deviation} aria-pressed={rmsd} onClick={() => setRmsd(true)}>
+          <span>MG1 RMSD</span><strong>{deviation}</strong>
+        </button>
+      </div>
+      <div className={styles.trace} aria-hidden="true">
+        <div className={styles.scale}><span>{top}</span><span>{(top+bottom)/2}</span><span>{bottom}</span></div>
+        <svg viewBox="0 0 360 90" preserveAspectRatio="none"
+          onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); scrub(e) }}
+          onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e) }}>
+          <path d="M0 0H360 M0 45H360 M0 90H360" stroke="var(--link-border)" strokeDasharray="3 4" />
+          {series && <>
+            <path d={path} fill="none" stroke="var(--accent)" strokeOpacity=".72" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+            <path d={'M'+x+' 0V90'} stroke="var(--text)" strokeWidth="1.5" />
+            <circle cx={x} cy={(top-series[frame]/factor)*90/(top-bottom)} r={4.8} fill="var(--accent)" stroke="var(--bg)" strokeWidth={2}/>
+          </>}
+        </svg>
+        <div className={styles.axis}><span>0</span><span>50</span><span>100 ns</span></div>
+      </div>
+    </>
   )
 }
 
-type Motion = { from: number; to: number; cycle: boolean }
-export default function ProteinMedicine() {
-  const [ph, setPh] = useState(plasma.ph)
-  const [motion, setMotion] = useState<Motion | null>(null)
-  const direction = useRef(endosome.ph)
-  const playing = Boolean(motion?.cycle)
-  const { t, kd, fraction } = binding(ph)
-  const measured = ph === plasma.ph || ph === endosome.ph
-  // A representative pose for an ensemble, never a measured gap or a threshold.
-  const release = (high-fraction)/(high-low)
+function Methods() {
+  return (
+    <details className={styles.sources}>
+      <summary>Simulation results, methods and sources <ChevronDown size={15}/></summary>
+      <table className={styles.results}>
+        <caption>Means over 1,000 snapshots per 100 ns run</caption>
+        <thead><tr><th>pH</th><th>Run</th><th>Contacts</th><th>Range</th><th>MG1 RMSD</th></tr></thead>
+        <tbody>
+          {Object.entries(data.runs).map(([name, run]) => (
+            <tr key={name}><td>{run.ph}</td><td>{run.replica}</td><td>{run.meanContacts.toFixed(1)}</td>
+              <td>{run.minContacts}–{run.maxContacts}</td><td>{run.meanRmsd.toFixed(2)} Å</td></tr>
+          ))}
+        </tbody>
+      </table>
+      <p className={styles.interpretation}>The contact ranges overlap between pH conditions. These short runs show fluctuations within the complex and cannot establish a release rate or an equilibrium binding affinity.</p>
+      <div>
+        <p><b>Starting model.</b> We used the crovalimab Fab and C5 MG1 from PDB 5B71 (A, B and E). We filled the missing C5 loop at residues 90–98 from 9T6J and modeled two missing residues in the heavy chain.</p>
+        <p><b>Simulation.</b> We ran two OpenMM simulations per condition at 310 K with explicit water and fixed histidine protonation states. The pH labels describe those assignments. Each trajectory samples one condition throughout.</p>
+        <p><b>Playback.</b> After correcting for periodic boundaries, we aligned each frame to the starting model using all Fab Cα atoms. Ribbons follow the simulated Cα positions with secondary structure assigned from the starting model. Sticks show residues within 4 Å of the other partner in the starting model. Snapshots span 0.02 to 99.92 ns at 0.1 ns intervals.</p>
+      </div>
+      <div className={styles.links}>
+        <a href="https://www.rcsb.org/structure/5B71" target="_blank" rel="noopener noreferrer">PDB 5B71 <ArrowUpRight size={13}/></a>
+        <a href="https://www.rcsb.org/structure/9T6J" target="_blank" rel="noopener noreferrer">PDB 9T6J <ArrowUpRight size={13}/></a>
+        <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5430875/#Tab1" target="_blank" rel="noopener noreferrer">Binding data · Table 1 <ArrowUpRight size={13}/></a>
+        <a href="https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0209509" target="_blank" rel="noopener noreferrer">Antibody recycling <ArrowUpRight size={13}/></a>
+      </div>
+    </details>
+  )
+}
+
+const simulations = [
+  { label: '7.4 Plasma', ids: ['ph74-r1','ph74-r2'] },
+  { label: '5.8 Endosome', ids: ['ph58-r1','ph58-r2'] },
+] as const
+
+function Simulation() {
+  const [run, setRun] = useState<Run>('ph74-r1')
+  const [loaded, setLoaded] = useState<Trajectory | null>(null)
+  const trajectory = loaded?.run === run ? loaded : null
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [frame, setFrame] = useState(0)
+  const [speed, setSpeed] = useState(1)
+  const stats = data.runs[run]
+  const current = simulations.find(({ ids }) => ids.some(id => id === run))!
 
   useEffect(() => {
-    if (!motion) return
-    const { from, to, cycle } = motion
-    const duration = cycle ? 5300 * Math.abs(to-from) / (plasma.ph-endosome.ph) : 840
-    const since = performance.now()
-    let id = 0
-    const tick = (now: number) => {
-      const elapsed = Math.max(0, now-since)
-      const t = duration ? Math.min(1, elapsed/duration) : 1
-      const progress = cycle ? t : t*t*(3-2*t)
-      setPh(Math.round((from+(to-from)*progress)*100)/100)
-      if (t < 1 || (cycle && elapsed < duration+1100)) {
-        id = requestAnimationFrame(tick)
-      } else if (cycle && to === endosome.ph) {
-        direction.current = plasma.ph
-        setMotion({ from: to, to: plasma.ph, cycle: true })
-      } else {
-        direction.current = to === plasma.ph ? endosome.ph : plasma.ph
-        setMotion(null)
-      }
-    }
-    const hide = () => { if (document.hidden) setMotion(null) }
+    const controller = new AbortController()
+    loadTrajectory(run, controller.signal).then(result => {
+      if (!controller.signal.aborted) setLoaded(result)
+    }).catch(() => {
+      if (!controller.signal.aborted) setFailed(true)
+    })
+    return () => controller.abort()
+  }, [run, attempt])
+
+  useEffect(() => {
+    if (!playing) return
+    // 20 saved snapshots/s at 1×. Never blend coordinates between replicas.
+    const timer = setInterval(() => setFrame(i => Math.min(i+1, lastFrame)), 50/speed)
+    const hide = () => { if (document.hidden) setPlaying(false) }
     document.addEventListener('visibilitychange', hide)
-    id = requestAnimationFrame(tick)
     return () => {
-      cancelAnimationFrame(id)
+      clearInterval(timer)
       document.removeEventListener('visibilitychange', hide)
     }
-  }, [motion])
+  }, [playing, speed])
 
-  function select(next: number, animate = false) {
-    direction.current = next === endosome.ph ? plasma.ph : endosome.ph
-    if (animate && next !== ph && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setMotion({ from: ph, to: next, cycle: false })
-    } else {
-      setPh(next)
-      setMotion(null)
-    }
+  useEffect(() => { if (frame === lastFrame) setPlaying(false) }, [frame])
+
+  function select(next: Run) {
+    if (next === run) return
+    setPlaying(false)
+    setLoaded(null)
+    setFailed(false)
+    setRun(next)
+  }
+  function seek(i: number) {
+    setPlaying(false)
+    setFrame(i)
   }
   function play() {
-    if (playing) {
-      setMotion(null)
-      return
-    }
-    if (ph === endosome.ph) direction.current = plasma.ph
-    if (ph === plasma.ph) direction.current = endosome.ph
-    setMotion({ from: ph, to: direction.current, cycle: true })
+    if (frame === lastFrame) setFrame(0)
+    setPlaying(!playing)
   }
 
   return (
-    <div className={styles.lab}>
+    <>
       <div className={styles.header}>
         <div>
           <h3>Crovalimab</h3>
-          <p>A recycling antibody that binds C5 in plasma and releases it in acidic endosomes.</p>
+          <p>Explore four 100 ns molecular dynamics simulations of the antibody fragment bound to C5.</p>
         </div>
-        <button className={styles.play} type="button" onClick={play}>
+        <button className={styles.play} type="button" onClick={play} disabled={!trajectory}>
           {playing ? <Pause size={14} fill="currentColor"/> : <Play size={14} fill="currentColor"/>}
-          {playing ? 'Pause cycle' : 'Play cycle'}
+          {playing ? 'Pause MD' : frame === lastFrame ? 'Replay MD' : 'Play MD'}
         </button>
       </div>
       <div className={styles.panel}>
-        <StructureView release={release} />
+        <StructureView trajectory={trajectory} frame={frame} speed={speed} setSpeed={setSpeed}
+          seek={seek} failed={failed}
+          retry={() => { setFailed(false); setAttempt(i => i+1) }} />
         <div className={styles.readout}>
-          <div className={styles.environment}>
-            <label htmlFor="binding-ph">Environment pH</label>
-            <span>{ph.toFixed(2)}</span>
-          </div>
-          <div className={styles.metrics}>
+          <div className={styles.conditions}>
             <div>
-              <span>{measured ? 'Measured' : 'Estimated'} K<sub>D</sub></span>
-              <strong>{Number(kd.toPrecision(3))} nM</strong>
+              <h4>Simulation pH</h4>
+              <div className={styles.segment} role="group" aria-label="Simulation pH">
+                {simulations.map(condition => (
+                  <button key={condition.label} type="button" aria-pressed={condition === current}
+                    onClick={() => select(condition.ids[stats.replica-1])}>{condition.label}</button>
+                ))}
+              </div>
             </div>
             <div>
-              <span>Bound fraction</span>
-              <strong>{(fraction*100).toFixed(1)}%</strong>
+              <h4>Replicate</h4>
+              <div className={styles.segment} role="group" aria-label="Replicate">
+                {current.ids.map((id,i) => <button key={i} type="button" aria-label={'Replicate '+(i+1)}
+                  aria-pressed={run === id} onClick={() => select(id)}>R{i+1}</button>)}
+              </div>
             </div>
           </div>
-          <BindingChart t={t} fraction={fraction} />
-          <input id="binding-ph" type="range" min={endosome.ph} max={plasma.ph} step={.01} value={ph}
-            aria-valuetext={'pH '+ph.toFixed(2)+', '+(fraction*100).toFixed(1)+' percent bound'}
-            onChange={event => select(event.currentTarget.valueAsNumber)} />
-          <div className={styles.presets}>
-            <button type="button" aria-label="Endosome" aria-pressed={ph === endosome.ph}
-              onClick={() => select(endosome.ph, true)}><span>5.8</span> Endosome</button>
-            <button type="button" aria-label="Plasma" aria-pressed={ph === plasma.ph}
-              onClick={() => select(plasma.ph, true)}>Plasma <span>7.4</span></button>
-          </div>
+          <RunChart trajectory={trajectory} frame={frame} seek={seek} />
           <div className={styles.explanation}>
-            {fraction > .8 ? <>
-              <h4>C5 binding is favored</h4>
-              <p>Both Fab chains contact C5’s MG1 domain. Select Interface to see the contacts, then lower the pH.</p>
-            </> : fraction < .2 ? <>
-              <h4>C5 release is favored</h4>
-              <p>Changes in charge at the interface weaken binding. C5 can detach, freeing the antibody for reuse.</p>
-            </> : <>
-              <h4>A mix of bound and free</h4>
-              <p>The curve estimates the fraction of sites occupied by C5. Intermediate positions illustrate the shift in binding preference.</p>
-            </>}
+            <h4>C5 stays in contact</h4>
+            <p>This run has {stats.minContacts}–{stats.maxContacts} contact pairs per frame, with an average of {stats.meanContacts.toFixed(1)}. None of the four simulations captures a full release.</p>
           </div>
-          <p className={styles.note}>The curve models binding at 5 nM free C5. The bound pose is experimental. Separation is schematic.</p>
+          <p className={styles.note}>A contact means two residues across the Fab–C5 interface have heavy atoms within 4.5 Å. RMSD measures the displacement of MG1 Cα atoms from the starting model after Fab alignment.</p>
         </div>
       </div>
+    </>
+  )
+}
+
+export default function ProteinMedicine() {
+  return (
+    <div className={styles.lab}>
+      <Simulation />
+      <BindingModel />
       <C5Comparison />
-      <details className={styles.sources}>
-        <summary>Structure, model and sources <ChevronDown size={15}/></summary>
-        <div>
-          <p><b>Crystal structure.</b> 5B71 shows a crovalimab (SKY59) Fab and the MG1 domain of human C5. We show assembly 1 (chains A, B and E). Sticks mark residues within 4 Å of the partner in the crystal. The crystallization pH was not reported.</p>
-          <p><b>Binding model.</b> Published SKY59 binding measurements with human C5 give K<sub>D</sub> values of 168 nM at pH 5.8 and 0.152 nM at pH 7.4. We interpolate log K<sub>D</sub> between those points. The curve shows equilibrium occupancy, [C5] / ([C5] + K<sub>D</sub>), at an illustrative free C5 concentration of 5 nM.</p>
-          <p><b>Motion.</b> The gap represents the shift in the population. Both protein folds stay fixed. The path and playback speed are illustrative. The model does not predict atomic rearrangements or release times in the body.</p>
-        </div>
-        <div className={styles.links}>
-          <a href="https://www.rcsb.org/structure/5B71" target="_blank" rel="noopener noreferrer">RCSB PDB 5B71 <ArrowUpRight size={13}/></a>
-          <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC5430875/#Tab1" target="_blank" rel="noopener noreferrer">Binding data · Table 1 <ArrowUpRight size={13}/></a>
-          <a href="https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0209509" target="_blank" rel="noopener noreferrer">Antibody recycling <ArrowUpRight size={13}/></a>
-        </div>
-      </details>
+      <Methods />
     </div>
   )
 }

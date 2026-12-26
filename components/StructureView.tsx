@@ -1,16 +1,27 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Focus, Minus, Plus, RotateCcw } from 'lucide-react'
-import { type Camera, loadComplex, projectLabels, renderComplex } from './crovalimabRenderer'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Focus, Minus, Plus, RotateCcw } from 'lucide-react'
+import { type Camera, projectLabels, renderComplex } from './crovalimabRenderer'
+import { lastFrame, timeNs, type Trajectory } from './crovalimabTrajectory'
 import styles from './ProteinMedicine.module.css'
 
-const initial = { yaw: 0, pitch: 0, zoom: 1, focus: 0, release: 0 }
+const initial = { yaw: 0, pitch: 0, zoom: 1, focus: 0 }
 
-export default function StructureView({ release }: { release: number }) {
+type Props = {
+  trajectory: Trajectory | null
+  failed: boolean
+  retry: () => void
+  frame: number
+  seek: (index: number) => void
+  speed: number
+  setSpeed: (speed: number) => void
+}
+
+export default function StructureView({ trajectory, failed, retry, frame, seek, speed, setSpeed }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const view = useRef<ReturnType<typeof renderComplex> | null>(null)
-  const centers = useRef<Float32Array | null>(null)
+  const coords = useRef<Float32Array | null>(null)
   const [labels, setLabels] = useState<ReturnType<typeof projectLabels> | null>(null)
   const pose = useRef<Camera>({ ...initial })
   const drag = useRef({ x: 0, y: 0 })
@@ -20,9 +31,9 @@ export default function StructureView({ release }: { release: number }) {
   const [zoom, setZoom] = useState(1)
 
   function draw() {
-    view.current?.draw(pose.current)
-    setLabels(view.current && centers.current && pose.current.focus > .96
-      ? projectLabels(centers.current, pose.current) : null)
+    if (coords.current) view.current?.draw(pose.current, coords.current)
+    setLabels(view.current && coords.current && pose.current.focus > .96
+      ? projectLabels(coords.current, pose.current) : null)
   }
   function reset() {
     pose.current.yaw = pose.current.pitch = 0
@@ -37,20 +48,15 @@ export default function StructureView({ release }: { release: number }) {
   useEffect(() => {
     const node = canvas.current
     if (!node) return
-    const controller = new AbortController()
-    let mesh: Awaited<ReturnType<typeof loadComplex>> | undefined
     function prepare() {
-      if (!mesh || !node || controller.signal.aborted) return
+      if (!node) return
       try {
-        centers.current = mesh.centers
-        view.current = renderComplex(node, mesh.parts)
+        view.current = renderComplex(node)
         draw()
         setStatus('ready')
       } catch { setStatus('error') }
     }
-    loadComplex(controller.signal).then(data => { mesh = data; prepare() }).catch(() => {
-      if (!controller.signal.aborted) setStatus('error')
-    })
+    prepare()
     function lost(event: Event) {
       event.preventDefault()
       view.current = null
@@ -60,7 +66,6 @@ export default function StructureView({ release }: { release: number }) {
     node.addEventListener('webglcontextlost', lost)
     node.addEventListener('webglcontextrestored', prepare)
     return () => {
-      controller.abort()
       node.removeEventListener('webglcontextlost', lost)
       node.removeEventListener('webglcontextrestored', prepare)
       view.current?.dispose()
@@ -68,10 +73,10 @@ export default function StructureView({ release }: { release: number }) {
     }
   }, [attempt])
 
-  useEffect(() => {
-    pose.current.release = release
+  useLayoutEffect(() => {
+    coords.current = trajectory?.positions(frame) ?? null
     draw()
-  }, [release])
+  }, [trajectory, frame])
 
   useEffect(() => {
     const start = performance.now()
@@ -90,6 +95,7 @@ export default function StructureView({ release }: { release: number }) {
     return () => cancelAnimationFrame(id)
   }, [close, zoom])
 
+  const ready = !!trajectory && status === 'ready'
   return (
     <div className={styles.stage}>
       <div className={styles.toolbar}>
@@ -106,8 +112,8 @@ export default function StructureView({ release }: { release: number }) {
         </div>
       </div>
       <div className={styles.scene}>
-        <canvas ref={canvas} width={1440} height={900} role="img" tabIndex={0}
-          aria-label={'Crovalimab Fab and C5 MG1, PDB 5B71. ' + (close ? 'Contact residues. ' : '') +
+        <canvas ref={canvas} style={{ visibility: ready ? 'visible' : 'hidden' }} width={1440} height={900} role="img" tabIndex={0}
+          aria-label={'Simulated crovalimab Fab and C5 MG1. ' + (close ? 'Contact residues. ' : '') +
             'Drag or use arrow keys to rotate. Double-click to reset.'}
           onPointerDown={e => {
             drag.current = { x: e.clientX, y: e.clientY }
@@ -149,11 +155,11 @@ export default function StructureView({ release }: { release: number }) {
             })}
           </svg>
         )}
-        {status !== 'ready' && (
+        {!ready && (
           <div className={styles.wait} role="status">
-            {status === 'loading' ? 'Loading 5B71…' : (
-              <button type="button" onClick={() => { setStatus('loading'); setAttempt(n => n + 1) }}>Retry 5B71</button>
-            )}
+            {failed ? <button type="button" onClick={retry}>Retry trajectory</button>
+              : status === 'error' ? <button type="button" onClick={() => setAttempt(n => n+1)}>Retry 3D view</button>
+              : 'Loading trajectory…'}
           </div>
         )}
       </div>
@@ -162,14 +168,16 @@ export default function StructureView({ release }: { release: number }) {
         <span style={{'--key':'var(--light-chain)'} as React.CSSProperties}>Fab light</span>
         <span style={{'--key':'var(--c5)'} as React.CSSProperties}>C5 · MG1</span>
       </div>
-      <div className={styles.credit}>
-        <a href="https://www.rcsb.org/structure/5B71" target="_blank" rel="noopener noreferrer">
-          PDB 5B71 <ArrowUpRight size={13}/>
-        </a>
-        <span>X-ray · 2.11 Å</span>
-        <span className={styles.hint}>Drag to rotate</span>
+      <div className={styles.timeline}>
+        <span>{timeNs(frame)} ns</span>
+        <input type="range" min={0} max={lastFrame} step={1} value={frame} disabled={!trajectory}
+          aria-label="Simulation time" aria-valuetext={timeNs(frame)+' nanoseconds'}
+          onChange={e => seek(e.currentTarget.valueAsNumber)} />
+        <select aria-label="Playback speed" value={speed} onChange={e => setSpeed(Number(e.currentTarget.value))}>
+          {[.25, .5, 1, 2].map(value => <option key={value} value={value}>{value}×</option>)}
+        </select>
       </div>
-      {close && <p className={styles.detail}>Pink highlights three C5 histidines at the interface. At lower pH, these groups are more likely to carry a positive charge.</p>}
+      {close && <p className={styles.detail}>Pink marks the rings of three C5 histidines. The labels follow their centers through the simulation.</p>}
     </div>
   )
 }

@@ -1,13 +1,92 @@
 import * as T from 'three'
+import { powerShader, type PowerUniforms } from './station-lighting'
+
+// Integrate light scattered in the wet air only up to the first solid
+// surface. This runs at half resolution, sharing the occlusion depth pass.
+const mist =
+  powerShader +
+  `
+  uniform mat4 cameraWorld;
+  uniform vec4 scanOrigin[2],scanAxis[2];
+
+  // Estimate the path through each search cone at the closest point on
+  // the eye ray. Stop at the sampled surface, even on grilles and cover.
+  vec3 searchlights(vec3 p,vec3 normal,out float shade){
+    vec3 pos=(cameraWorld*vec4(p,1.)).xyz;
+    vec3 ray=normalize(pos-cameraWorld[3].xyz);
+    vec3 n=mat3(cameraWorld)*normal;
+    vec3 light=vec3(0.);
+    shade=1.;
+    for(int i=0;i<2;i++){
+      vec4 source=scanOrigin[i], axis=scanAxis[i];
+      if(source.w<=.0)continue;
+      vec3 l=pos-source.xyz;
+      vec3 cam=cameraWorld[3].xyz-source.xyz;
+      float f=dot(ray,axis.xyz);
+      float align=max(.035,1.-f*f);
+      float d=clamp((dot(cam,axis.xyz)*f-dot(cam,ray))/align,0.,length(p));
+      vec3 nearPoint=cam+d*ray;
+      float u=dot(nearPoint,axis.xyz);
+      vec3 radial=nearPoint-u*axis.xyz;
+      float penumbra=.058+.21*u;
+      float spread=dot(radial,radial)/max(.003,penumbra*penumbra);
+      vec3 color=mix(vec3(.35,.69,.91),vec3(1.,.126,.04),axis.w);
+      float cone=smoothstep(.0,.36,u)*(1.-smoothstep(2.,4.5,u));
+      light+=source.w*color*.19*cone*exp(-2.25*spread)*smoothstep(.0,.58,d);
+      float travel=dot(l,axis.xyz);
+      float radius=.06+.21*travel;
+      vec3 delta=l-travel*axis.xyz;
+      float spot=length(delta)/max(.01,radius);
+      float beam=smoothstep(.1,.4,travel)*(1.-smoothstep(3.6,5.,travel));
+      float focus=1.-smoothstep(.43,1.15,spot);
+      float ndotl=clamp(dot(n,-axis.xyz),0.,1.);
+      light+=color*source.w*beam*(.08+.92*ndotl)*focus*(2.24+exp(-spot*spot*6.));
+      // The housing casts a broad ambient footprint below the rotors.
+      float blur=.14+.29*max(.0,-l.y);
+      shade*=1.-.56*smoothstep(.02,.55,-l.y)*exp(-dot(l.xz,l.xz)/(blur*blur));
+    }
+    return light;
+  }
+  vec3 atmosphere(vec3 endPoint){
+    float span=min(length(endPoint),26.);
+    vec3 origin=cameraWorld[3].xyz;
+    vec3 stepRay=mat3(cameraWorld)*normalize(endPoint)*(span/12.);
+    float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+    vec3 samplePos=origin+stepRay*jitter;
+    vec3 total=vec3(0.);
+    for(int i=0;i<12;i++){
+      vec3 r=samplePos;
+      samplePos+=stepRay;
+      if(r.y>4.6 || r.y<0. || abs(r.x)>9.3)continue;
+      vec2 state=powerAt(r.xz);
+      float shaft=sideLight(r);
+      float band=mod(r.z+6.,12.)-6.;
+      vec3 d=vec3(abs(r.x)-3.64,r.y-3.62,band);
+      float scatter=1./(1.+dot(d,d)*1.6);
+      float vapor=.75+.25*sin(dot(r,vec3(.92,.74,1.27))-.57*circuit.w);
+      vec3 light=vec3(.015,.094,.16)*shaft*(.19+state.y+state.x*.65);
+      light+=vec3(.41,.067,.016)*scatter*state.y;
+      light+=vec3(.026,.034,.043)*state.x*smoothstep(1.7,4.4,r.y);
+      total+=light*vapor;
+    }
+    return total*(span/12.);
+  }`
+
 import type { Mission, Point } from './mission'
 
 // Positions are in view space, so a single depth read locates the receiver for
 // every light, including on the custom surfaces that bypass Three's light list.
-export function incidentLight(depth: T.DepthTexture) {
+export function incidentLight(depth: T.DepthTexture, grid?: PowerUniforms) {
   const lamps = Array.from({ length: 4 }, () => new T.Vector4())
   const rgb = lamps.map(() => new T.Color())
   const view = new T.Vector3()
+  const origins = [new T.Vector4(), new T.Vector4()]
+  const axes = origins.map(() => new T.Vector4())
   const u = {
+    ...grid,
+    scanOrigin: { value: origins },
+    scanAxis: { value: axes },
+    cameraWorld: { value: new T.Matrix4() },
     zBuffer: { value: depth },
     ray: { value: new T.Vector2() },
     pixel: { value: new T.Vector2() },
@@ -21,21 +100,29 @@ export function incidentLight(depth: T.DepthTexture) {
     depthWrite: false,
     vertexShader: 'varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader: `
+    ${grid ? mist : ''}
     varying vec2 uv0;
     uniform sampler2D zBuffer;
     uniform vec2 ray,pixel,planes;
     uniform vec4 lamps[4];
     uniform vec3 radiance[4];
     vec3 receiver(vec2 uv){
-      float d=texture2D(zBuffer,uv).r;
+      // The half-resolution pass lands between depth samples. Reconstruct
+      // both XY and depth at the same full-resolution texel centre. Using
+      // interpolated UVs with nearest Z produces bands on grazing surfaces.
+      ivec2 dims=textureSize(zBuffer,0);
+      ivec2 ij=clamp(ivec2(floor(uv*vec2(dims)+.001)),ivec2(0),dims-1);
+      float d=texelFetch(zBuffer,ij,0).r;
       float z=planes.x/(1.-d*planes.y);
-      return vec3((2.*uv-1.)*ray,-1.)*z;
+      vec2 center=(vec2(ij)+.5)*pixel;
+      return vec3((2.*center-1.)*ray,-1.)*z;
     }
     vec3 shorter(vec3 a,vec3 b){return dot(a,a)<dot(b,b)?a:b;}
     void main(){
       vec3 p=receiver(uv0);
-      if(p.z < -62.){gl_FragColor=vec4(0.,0.,0.,1.);return;}
-      vec2 dx=vec2(pixel.x,0.),dy=vec2(0.,pixel.y);
+      vec3 air=${grid ? 'atmosphere(p)' : 'vec3(0.)'};
+      if(p.z < -62.){gl_FragColor=vec4(air,1.);return;}
+      vec2 dx=vec2(pixel.x*2.,0.),dy=vec2(0.,pixel.y*2.);
       vec3 x=shorter(receiver(uv0+dx)-p,p-receiver(uv0-dx));
       vec3 y=shorter(receiver(uv0+dy)-p,p-receiver(uv0-dy));
       vec3 n=normalize(cross(x,y)+vec3(0.,0.,.0000001));
@@ -52,7 +139,9 @@ export function incidentLight(depth: T.DepthTexture) {
         ao+=max(0.,dot(n,delta)*inversesqrt(.0005+sq)-.082)*max(0.,1.-sq/(radius*radius));
         dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;
       }
-      vec3 light=vec3(0.);
+      float shade=1.;
+      vec3 light=air;
+      ${grid ? 'light+=searchlights(p,n,shade);' : ''}
       for(int i=0;i<4;i++){
         vec3 l=lamps[i].xyz-p;
         float sq=dot(l,l)+.05;
@@ -60,13 +149,46 @@ export function incidentLight(depth: T.DepthTexture) {
         float incident=max(0.,dot(n,l)*inversesqrt(sq));
         light+=radiance[i]*(.12+.88*incident)*attenuation*attenuation/(1.+sq);
       }
-      gl_FragColor=vec4(light,1.-min(.54,ao*.20)*(1.-smoothstep(28.,60.,-p.z)));
+      gl_FragColor=vec4(light,shade*(1.-min(.54,ao*.20)*(1.-smoothstep(28.,60.,-p.z))));
     }`,
   })
   function prepare(camera: T.PerspectiveCamera, w: number, h: number, m?: Mission, blast?: T.PointLight) {
     u.ray.value.set(1 / camera.projectionMatrix.elements[0], 1 / camera.projectionMatrix.elements[5])
+    u.cameraWorld.value.copy(camera.matrixWorld)
     u.pixel.value.set(1 / w, 1 / h)
     u.planes.value.set(camera.near, 1 - camera.near / camera.far)
+    if (grid) {
+      // Keep the two nearest airborne pools. The shader cost does not
+      // grow with the number of enemies or their distance from the player.
+      const { x: stage, w: clock } = grid.circuit.value
+      origins[0].w = origins[1].w = 0
+      let near = 600,
+        far = 600
+      for (const e of m?.enemies ?? []) {
+        if (e.track || e.stun > 0 || stage < 0.52 || (e.id > 1 && stage < 0.73)) continue
+        view.copy(e).applyMatrix4(camera.matrixWorldInverse)
+        const d = view.lengthSq()
+        if (view.z > 1 || d >= far) continue
+        const slot = d < near ? 0 : 1
+        if (!slot) {
+          origins[1].copy(origins[0])
+          axes[1].copy(axes[0])
+          far = near
+          near = d
+        } else far = d
+        const yaw = e.yaw + 0.58 * Math.sin(clock * 1.43 + 3.71 * e.id) * (1 - e.charge)
+        const launch = T.MathUtils.smoothstep(stage, 0.52, 0.71)
+        const h = 0.56 + 0.23 * e.charge
+        const gain = launch * (1 - T.MathUtils.smoothstep(d, 230, 600))
+        origins[slot].set(e.x, e.y - (e.kind === 'heavy' ? 0.43 : 0.31), e.z, gain)
+        axes[slot].set(
+          Math.sin(yaw) * h,
+          -Math.sqrt(1 - h * h),
+          Math.cos(yaw) * h,
+          T.MathUtils.smoothstep(e.charge, 0.02, 0.45),
+        )
+      }
+    }
     let used = 0
     function add(p: Point, range: number, color: number, energy: number) {
       view.copy(p).applyMatrix4(camera.matrixWorldInverse)

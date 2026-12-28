@@ -1,3 +1,5 @@
+import { patrolLibrary } from './patrol'
+import { releaseModel } from './asset'
 import * as T from 'three'
 import { direct, directCollapse, directDeparture } from './director'
 import { introSeconds, openings, outroSeconds } from './story'
@@ -10,6 +12,7 @@ import { createMall } from './mall'
 import { createStation } from './station'
 import { createRangeScene } from './range-scene'
 import { createOptics } from './optics'
+import { createSurfaceDamage } from './surface-damage'
 import { createImpacts } from './impacts'
 import { createWeapon } from './weapon'
 import { createDrone, droneTypes } from './drone'
@@ -50,8 +53,10 @@ function rain(scene: T.Scene, street: boolean) {
   }
 }
 
-function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) {
-  const impacts = createImpacts(scene, chapter)
+function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter, stationProbe?: T.Texture | null) {
+  const impacts = createImpacts(scene, chapter, stationProbe)
+  const damage = stationProbe === undefined ? undefined : createSurfaceDamage(scene, stationProbe)
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   const texture = document.createElement('canvas')
   texture.width = texture.height = 64
   const c = texture.getContext('2d')!
@@ -89,17 +94,46 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
   sparks.frustumCulled = false
   sparks.count = 0
   scene.add(sparks)
-  const particles: { p: T.Vector3; v: T.Vector3; life: number; size: number; color: T.Color }[] = []
+  const particles: { p: T.Vector3; v: T.Vector3; life: number; size: number; trail: number; color: T.Color }[] = []
   const streaks: { a: Point; b: Point; life: number; enemy: boolean }[] = []
   const flash = new T.PointLight(0xff933e, 0, 8, 2)
   const muzzle = new T.PointLight(0xffad63, 0, 4, 2)
   scene.add(flash, muzzle)
   const temp = new T.Object3D(),
+    plasma = new T.Color(1.58, 2.67, 4.05),
+    tungsten = new T.Color(4.25, 1.18, 0.18),
     orange = new T.Color(0xff481d),
     locks = { sniper: new T.Color(0x63baf7), interceptor: new T.Color(0xffac35) },
     yellow = new T.Color(0xffdc96)
   function add(e: Event) {
     impacts.add(e)
+    if (e.type === 'mark' && e.surface && damage) {
+      damage.add(e)
+      const glass = e.surface === 'glass'
+      if (glass || e.surface === 'metal') {
+        const normal = vec(e.normal)
+        if (glass && !reduced) {
+          flash.position.copy(e.at)
+          flash.position.y -= 0.12
+          flash.color.setHex(0x9bdbff)
+          flash.intensity = 24
+        }
+        for (let j = 0; j < (glass ? 43 : 15); j++) {
+          const v = new T.Vector3().randomDirection()
+          v.addScaledVector(normal, 0.27 - Math.min(0, v.dot(normal)) * 1.48)
+          v.multiplyScalar((0.24 + Math.random()) * (glass ? 4.9 : 6.5))
+          particles.push({
+            p: vec(e.at),
+            v,
+            life: 0.089 + Math.random() * (glass ? 0.55 : 0.27),
+            size: 0.006 + Math.random() * 0.01,
+            trail: 0.023,
+            color: glass && j % 3 === 0 ? plasma : tungsten,
+          })
+        }
+      }
+      return
+    }
     if (e.type === 'mark') {
       temp.position.copy(e.at).addScaledVector(vec(e.normal), 0.014)
       temp.quaternion.setFromUnitVectors(new T.Vector3(0, 0, 1), vec(e.normal))
@@ -111,20 +145,38 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
     }
     if (e.type === 'tracer') streaks.push({ a: e.from, b: e.to, life: 0.074, enemy: e.hostile })
     if (e.type === 'burst') {
+      if (e.size > 1 || e.contact) flash.color.setHex(0xff933e)
       if (e.size > 1) {
         shock = Math.max(shock, Math.min(1, (e.size * 2) / (1 + camera.position.distanceTo(vec(e.at)))))
         flash.position.copy(e.at)
         flash.intensity = e.size * 25
       }
-      for (let j = 0; j < e.size * 32; j++) {
-        const v = new T.Vector3().randomDirection().multiplyScalar((0.3 + Math.random()) * (3 + e.size * 3))
+      const hit = e.contact
+      const cone = hit && vec(hit.normal)
+      if (hit && !hit.lethal && flash.intensity < 5) {
+        flash.position.copy(e.at)
+        flash.intensity = hit.critical ? 8 : 3
+      }
+      const n = hit ? (hit.critical ? 27 : 16) : e.size * 32
+      for (let j = 0; j < n; j++) {
+        const v = new T.Vector3().randomDirection()
+        if (cone && hit) {
+          // Scatter a fan into the free hemisphere, with the longest
+          // streaks leaving tangentially rather than through the hull.
+          const inward = v.dot(cone)
+          v.addScaledVector(cone, 0.22 - Math.min(0, inward) * 1.3)
+          v.multiplyScalar((0.41 + Math.random()) * (hit.critical ? 10.2 : 7.3))
+        } else {
+          v.multiplyScalar((0.3 + Math.random()) * (3 + e.size * 3))
+        }
         v.y += 1.5
         particles.push({
           p: vec(e.at),
           v,
           life: (0.14 + Math.random() * 0.35) * Math.min(1.6, 0.56 + e.size),
           size: 0.008 + Math.random() * 0.017,
-          color: Math.random() < 0.65 ? yellow : orange,
+          trail: hit ? 0.015 + Math.random() * 0.017 : 0,
+          color: hit ? (hit.critical && j % 3 === 0 ? plasma : tungsten) : Math.random() < 0.65 ? yellow : orange,
         })
       }
     }
@@ -135,6 +187,7 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
     toEye = new T.Vector3()
   function update(m: Mission, dt: number) {
     impacts.update(m, dt)
+    damage?.update(dt)
     shock *= Math.exp(-dt * 8)
     muzzle.intensity = m.flash * 6
     muzzle.position.set(0.12, -0.2, -0.8).applyQuaternion(camera.quaternion).add(camera.position)
@@ -160,8 +213,9 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
         p.v.y = Math.abs(p.v.y) * 0.48
       }
       temp.position.copy(p.p)
-      temp.scale.set(p.size, p.size, p.size * 4 * clamp(p.life * 12))
-      temp.lookAt(p.p.clone().add(p.v))
+      const fade = clamp(p.life * 12)
+      temp.scale.set(p.size * fade, p.size * fade, (p.size * 4 + p.v.length() * p.trail) * fade)
+      temp.lookAt(end.copy(p.p).add(p.v))
       draw(p.color)
     }
     function line(a: Point, b: Point, width: number, color: T.Color) {
@@ -209,6 +263,7 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
   return {
     add,
     update,
+    ready: impacts.ready,
     get shock() {
       return shock
     },
@@ -218,6 +273,7 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
     },
     clear() {
       impacts.clear()
+      damage?.clear()
       shock = marks.count = index = 0
       particles.length = streaks.length = sparks.count = 0
       flash.intensity = muzzle.intensity = 0
@@ -227,12 +283,12 @@ function effects(scene: T.Scene, camera: T.PerspectiveCamera, chapter: Chapter) 
 
 export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range = false) {
   const canvas = renderer.domElement
-  const optics = createOptics(renderer)
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(66, 1, 0.04, 200)
   const area = districts[chapter]
   const station = !range && chapter === 1 ? createStation(scene) : undefined
+  const optics = createOptics(renderer, station?.grid)
   const environment:
     | {
         update(m: Mission, dt: number, camera: T.PerspectiveCamera): void
@@ -250,15 +306,17 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
           : chapter === 5
             ? createBridge(scene, area.cover)
             : undefined
-  const props = range ? undefined : createProps(scene, chapter)
-  const missionProps = !range && chapter <= 2 ? createMissionProps(scene, chapter) : undefined
+  const weapon = createWeapon(optics.sceneColor)
+  const props = range ? undefined : createProps(scene, chapter, weapon.scene.environment)
+  const missionProps = !range && chapter <= 2 ? createMissionProps(scene, chapter, weapon.scene.environment) : undefined
   const survivors = chapter === 2 ? createEvacuees(scene) : undefined
-  const weapon = createWeapon()
+  const patrol = station ? patrolLibrary(scene, weapon.scene.environment) : undefined
+  let detailDistance = 32
   const tint = new T.Color(),
     rim = new T.Color()
   // View models live in a separate millimetre-scale scene. Approximate the
   // nearest practicals in world space before shading the glove and receiver.
-  function lightWeapon(m: Mission) {
+  function lightWeapon(m: Mission, restored: number) {
     const { x, z } = m.player
     const side = Math.sin(m.yaw)
     const pool = 0.5 + 0.5 * Math.cos((Math.PI * z) / 3)
@@ -266,10 +324,16 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
       tint.setRGB(0.92, 1.06, 1.19)
       rim.setRGB(1.51, 0.84, 0.52)
     } else if (chapter === 1) {
-      const restored = m.power === 2 || (m.power === 1 && z > 0)
       tint.setRGB(0.84 + 0.28 * pool, 0.96 + 0.11 * pool, 1.14)
-      if (restored) rim.setRGB(0.62, 1.24, 1.55)
-      else rim.setRGB(1.6 + 0.42 * pool, 0.24 + 0.19 * pool, 0.14 + 0.16 * pool)
+      const blue =
+        T.MathUtils.smoothstep(x, -2, 5) * Math.exp(-((z - 4.5 - 12 * Math.round((z - 4.5) / 12)) ** 2) * 0.156)
+      tint.multiplyScalar(0.76 + 0.24 * restored)
+      tint.b += blue * 0.46
+      rim.setRGB(
+        1.69 + 0.43 * pool - 1.46 * restored,
+        0.25 + 0.16 * pool + restored + blue * 0.53,
+        0.18 + restored * 1.34 + blue * 1.65,
+      )
     } else if (chapter === 2 || chapter === 3) {
       const shop = 0.5 + 0.5 * Math.sin(z * 0.44 + x * 0.31 + side)
       tint.setRGB(0.7 + 0.15 * shop, 0.84, 0.94 - 0.19 * shop)
@@ -289,7 +353,7 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
     tint.g += 0.3 * energy
   }
   const weather = !range && (chapter === 1 || chapter === 4) ? rain(scene, chapter === 4) : () => {}
-  const fx = effects(scene, camera, chapter)
+  const fx = effects(scene, camera, chapter, station ? weapon.scene.environment : undefined)
   const drones: Record<(typeof droneTypes)[number], ReturnType<typeof createDrone>[]> = {
     scout: [],
     heavy: [],
@@ -309,6 +373,7 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
   function resize(w: number, h: number, low: boolean) {
     width = w
     height = h
+    detailDistance = low ? 14 : 32
     const scale = Math.min(devicePixelRatio, low ? 1 : 1.5, Math.sqrt((low ? 980000 : 2400000) / (w * h)))
     renderer.setSize(Math.floor(w * scale), Math.floor(h * scale), false)
     optics.resize(canvas.width, canvas.height, low)
@@ -344,7 +409,10 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
     if (m.transforming) directCollapse(camera, m, reduceMotion)
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
-    for (const e of m.events) fx.add(e)
+    for (const e of m.events) {
+      if (e.type === 'mark' && e.surface === 'puddle') station?.splash(e.at.x, e.at.z, now)
+      fx.add(e)
+    }
     fx.update(m, dt)
     const light = range
       ? 1
@@ -355,11 +423,12 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
           : chapter === 3
             ? 0.82
             : (m.power === 2 ? 1 : m.power === 1 ? 0.79 : 0.57) * (1 - 0.75 * dark)
-    station?.update(now, dt, m.power, m.train, false, grid, fx.muzzle, m.flash)
+    station?.update(now, dt, m.power, m.train, false, grid, fx.muzzle, m.flash, m.brokenLights)
     environment?.update(m, dt, camera)
     weather(now)
-    props?.update(m, light, fx.muzzle)
-    missionProps?.(m, dt)
+    const transmission = station && stationBeat >= 2 && stationBeat < 3 ? stationBeat - 2 : -1
+    props?.update(m, light, fx.muzzle, transmission)
+    missionProps?.update(m, dt)
     survivors?.(m, dt)
     const active = { heavy: 0, scout: 0, interceptor: 0, sniper: 0 }
     for (const e of m.enemies) {
@@ -367,27 +436,58 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
       const pool = drones[type]
       const index = active[type]++
       if (!pool[index]) {
-        const model = createDrone(type)
+        const model = createDrone(type, patrol)
         pool.push(model)
         scene.add(model.root)
       }
       const drone = pool[index]
-      drone.root.visible = chapter !== 1 || intro > 0.18 + e.id * 0.03
+      const waking = chapter === 1 && intro < 1
+      const first = waking && e.id === 1
+      const boot = first ? smooth(stationBeat, 1.39, 1.62) : 1
+      drone.root.visible = !waking || first || stationBeat > 2
+      const descent = first && !reduceMotion ? 1 - smooth(stationBeat, 1.36, 1.85) : 0
       drone.root.position.copy(e)
+      drone.root.position.y += descent * 0.44
       const bank =
         type === 'interceptor'
           ? -0.31 * Math.cos(3.35 * (m.time + e.id * 4)) * (1 - e.charge)
           : 0.052 * Math.sin(now * 2.1 + e.id)
-      drone.root.rotation.set(0, e.yaw, bank + Math.min(1, e.stun * 3) * 0.45, 'YXZ')
-      drone.update(m.time + e.id, dt, e.charge, e.flash, e.damage)
+      const stagger = reduceMotion ? 0 : e.damage * (e.impactSide ?? 0)
+      drone.root.rotation.set(
+        descent * 0.23,
+        first ? -0.26 + descent * 1.62 : e.yaw + 0.18 * stagger,
+        bank - 0.29 * stagger + Math.min(1, e.stun * 3) * 0.45,
+        'YXZ',
+      )
+      const power = boot * (1 - smooth(e.stun, 0, 0.24))
+      drone.update(now + e.id, dt, first ? 0.58 * boot : e.charge, e.flash, e.damage, power)
+      if (station && drone.root.visible) {
+        const level = 1 - 0.97 * dark
+        const illumination =
+          (0.64 + 0.36 * Math.max(station.illumination(e.x, e.z), 1 - smooth(grid, 0.2, 0.38))) * level
+        const reach = detailDistance * (m.aim > 0.6 ? 1.7 : 1)
+        drone.track(
+          e,
+          camera.position,
+          now,
+          dt,
+          boot,
+          illumination,
+          reduceMotion,
+          camera.position.distanceToSquared(drone.root.position) < reach * reach,
+        )
+      }
     }
     for (const kind of droneTypes)
       for (let j = active[kind]; j < drones[kind].length; j++) drones[kind][j].root.visible = false
     bombs.count = m.bombs.length
     m.bombs.forEach((b, i) => bombs.setMatrixAt(i, translation.makeTranslation(b.p.x, b.p.y, b.p.z)))
     bombs.instanceMatrix.needsUpdate = true
-    lightWeapon(m)
+    const mains = station?.illumination(m.player.x, m.player.z) ?? 0
+    lightWeapon(m, mains)
     weapon.update({
+      shot: m.events.some((e) => e.type === 'tracer' && !e.hostile),
+      yaw: m.yaw,
       weapon: m.weapon,
       parts: m.parts,
       slash: m.slash,
@@ -396,8 +496,8 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
       tint,
       rim,
       time: now,
-      ready: smooth(intro, 0.85, 1) * m.ready,
-      light,
+      ready: smooth(intro, station ? 0.93 : 0.85, 1) * m.ready,
+      light: station ? 0.58 + 0.46 * mains : light,
       dt,
       aspect: width / height,
       aim: m.aim,
@@ -417,12 +517,12 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
       now,
       m.weapon === 'rifle' && m.parts.optic === 'standard' ? m.aim : 0,
       m.flash,
-      dark * 0.82,
+      dark * 0.52,
       m,
       fx.blast,
+      (intro === 1 || (station && !reduceMotion && intro > 0.93)) && !m.transforming ? weapon : undefined,
+      transmission >= 0,
     )
-    renderer.clearDepth()
-    if (intro === 1 && !m.transforming) renderer.render(weapon.scene, weapon.camera)
   }
   function departure(m: Mission, progress: number, dt: number) {
     const seconds = progress * outroSeconds(chapter)
@@ -431,7 +531,7 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     const travel = Math.max(seconds - 1, 0)
-    station?.update(now, dt, 2, 1 + (travel * travel * 1.65) / 115, true)
+    station?.update(now, dt, 2, 1 + (travel * travel * 1.65) / 115, true, 1, undefined, 0, m.brokenLights)
     environment?.update(m, dt, camera)
     survivors?.(m, dt)
     weather(now)
@@ -442,19 +542,21 @@ export function createWorld(renderer: T.WebGLRenderer, chapter: Chapter, range =
     optics.dispose()
     station?.dispose()
     environment?.dispose()
-    const materials = new Set<T.Material>()
-    for (const layer of [scene, weapon.scene])
-      layer.traverse((o) => {
-        if (o instanceof T.Mesh || o instanceof T.Sprite || o instanceof T.Line || o instanceof T.Points) {
-          o.geometry.dispose()
-          if (o instanceof T.InstancedMesh) o.dispose()
-          for (const material of Array.isArray(o.material) ? o.material : [o.material]) materials.add(material)
-        }
-      })
-    for (const mat of materials) {
-      for (const field of Object.values(mat)) if (field instanceof T.Texture) field.dispose()
-      mat.dispose()
-    }
+    releaseModel(scene)
+    releaseModel(weapon.scene)
   }
-  return { chapter, range, camera, resize, render, dispose, departure, clear: fx.clear }
+  return {
+    ready: Promise.all([weapon.ready, props?.ready, missionProps?.ready, station?.ready, patrol?.ready, fx.ready]),
+    chapter,
+    range,
+    camera,
+    resize,
+    render,
+    dispose,
+    departure,
+    clear() {
+      fx.clear()
+      station?.clearWaves()
+    },
+  }
 }

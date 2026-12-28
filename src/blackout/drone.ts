@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { heavyScale, type Enemy, type Point } from './mission'
+import type { PatrolLibrary } from './patrol'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
@@ -273,14 +275,17 @@ function texture(size: number, flare: boolean) {
   return dataMap(pixels, size)
 }
 
-export function createDrone(kind: Variant) {
+export function createDrone(kind: Variant, library?: PatrolLibrary) {
   const heavy = kind === 'heavy',
     interceptor = kind === 'interceptor',
     sniper = kind === 'sniper'
   const model = (chassis[kind] ??= buildChassis(kind))
   const root = new THREE.Group()
-  root.scale.setScalar(heavy ? 1.38 : 1)
+  root.scale.setScalar(heavy ? heavyScale : 1)
+  const proxy = new THREE.Group()
   const airframe = new THREE.Group()
+  airframe.add(proxy)
+  let production: ReturnType<PatrolLibrary['mount']>
   root.add(airframe)
   const armor = new THREE.MeshPhongMaterial({
     map: (paintMap ??= texture(128, false)),
@@ -291,13 +296,13 @@ export function createDrone(kind: Variant) {
   })
   const lens = heavy ? 'scout' : kind
   const optics = new THREE.MeshBasicMaterial({ map: (eyes[lens] ??= lensMap(lens)), vertexColors: true, fog: false })
-  airframe.add(new THREE.Mesh(model.hull, armor), new THREE.Mesh(model.lit, optics))
+  proxy.add(new THREE.Mesh(model.hull, armor), new THREE.Mesh(model.lit, optics))
   const fans = model.fanMounts.map((mount) => {
     const joint = new THREE.Group()
     joint.applyMatrix4(mount)
     const fan = new THREE.Mesh(model.blades, armor)
     joint.add(fan)
-    airframe.add(joint)
+    proxy.add(joint)
     return fan
   })
   const glow = new THREE.Sprite(
@@ -320,7 +325,7 @@ export function createDrone(kind: Variant) {
   })
   const pulse = Math.random() * tau
   let angle = pulse
-  function update(time: number, dt: number, charge: number, flash: number, damage: number) {
+  function update(time: number, dt: number, charge: number, flash: number, damage: number, power = 1) {
     const dive = interceptor ? THREE.MathUtils.smoothstep(charge, 0.39, 0.58) : 0
     angle = (angle + dt * (heavy ? 27 : 36 + dive * 38)) % tau
     // The stabiliser levels the housing during target lock, then the
@@ -338,15 +343,41 @@ export function createDrone(kind: Variant) {
     }
     const hot = charge * charge + flash * 0.47
     armor.emissive.setRGB(0.007 + damage * 0.92 + hot * 0.08, 0.013 + damage * 0.27, 0.023 + damage * 0.108)
-    optics.color.setRGB(1, 1 + hot * 3, 1 + hot)
+    armor.emissive.multiplyScalar(power)
+    optics.color.setRGB(1, 1 + hot * 3, 1 + hot).multiplyScalar(power)
     if (sniper) glow.material.color.setRGB(0.042 + hot * 0.22, 0.45 + hot * 0.37, 1)
     else if (interceptor) glow.material.color.setRGB(1, 0.38 + hot * 0.28, 0.026 + hot * 0.06)
     else glow.material.color.setRGB(1, 0.026 + hot * 0.29, 0.015 + hot * 0.06)
     glow.material.opacity = 0.78 + 0.13 * Math.sin(time * 4.8 + pulse) + hot * 1.5
+    glow.material.opacity *= power
     glow.scale.setScalar(1.14 + hot * 1.17 + flash * 0.57)
   }
   update(0, 0, 0, 0, 0)
-  return { root, update }
+  function track(
+    e: Enemy,
+    viewer: Point,
+    t: number,
+    dt: number,
+    power: number,
+    illumination: number,
+    motion: boolean,
+    close: boolean,
+  ) {
+    if (!library || interceptor || sniper) return
+    if (!production && close) {
+      production = library.mount(heavy)
+      if (production) airframe.add(production.craft)
+    }
+    if (!production) return
+    production.craft.visible = close
+    proxy.visible = !close
+    const anchor = close ? production.head : airframe
+    if (glow.parent !== anchor) anchor.add(glow)
+    if (!close) return
+    production.update(e, viewer, t, dt, power, illumination, motion)
+    glow.material.opacity *= 0.63
+  }
+  return { root, update, track }
 }
 
 // Scaled in local metres, with each broken part's resting face pointing up.

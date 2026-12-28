@@ -1,4 +1,4 @@
-import type { Sound } from './mission'
+import type { Sound, Mission, Enemy } from './mission'
 
 // Bake one-shot effects once in memory. A burst then costs one source and
 // one panner per shot, independent of how many layers make up its sound.
@@ -76,6 +76,35 @@ function effect(name: Sound): Clip {
         .noise(0.133, 0.17, 0.25, 1700, 8830)
         .metal(0.241, 0.171, 828)
         .metal(0.394, 0.117, 468)
+    case 'startup':
+      // Ratchet, paired duct motors winding up, then the shutter seats.
+      return new Clip(2.65)
+        .metal(0.008, 0.25, 933)
+        .metal(0.073, 0.19, 670)
+        .sweep(0.027, 2.38, 0.102, 48, 152, 0.26, 0.34)
+        .sweep(0.095, 2.23, 0.058, 113, 387, 0.41, 0.31)
+        .sweep(0.11, 2.24, 0.055, 119, 401, 0.37, 0.31)
+        .noise(0.038, 2.49, 0.34, 54, 464, 0.51, 0.25)
+        .noise(0.18, 2.29, 0.16, 698, 3110, 0.87, 0.29)
+        .sweep(1.51, 0.43, 0.088, 1220, 346, 0.083)
+        .metal(1.81, 0.17, 1662)
+        .metal(1.87, 0.25, 532)
+    case 'short':
+      return new Clip(0.68)
+        .noise(0, 0.12, 0.58, 2180, 10930, 0.001)
+        .sweep(0.009, 0.41, 0.32, 1570, 87, 0.006)
+        .noise(0.084, 0.13, 0.32, 2280, 6760)
+        .sweep(0.028, 0.58, 0.17, 224, 48, 0.011)
+        .metal(0.22, 0.19, 770)
+    case 'fuse':
+      return new Clip(1.38)
+        .noise(0, 0.19, 0.63, 1100, 9640, 0.0002)
+        .sweep(0.004, 0.21, 0.26, 415, 61)
+        .noise(0.031, 0.23, 0.23, 120, 1870)
+        .noise(0.18, 0.16, 0.24, 3100, 8290)
+        .metal(0.76, 0.084, 2640)
+        .metal(0.817, 0.061, 1825)
+        .metal(0.948, 0.047, 2801)
     case 'emergency':
       return new Clip(1.14)
         .metal(0.001, 0.37, 653)
@@ -145,6 +174,8 @@ function effect(name: Sound): Clip {
         .noise(0.004, 0.042, 0.56, 2000, 9800, 0.0004)
         .sweep(0.009, 0.174, 0.239, 99, 48, 0.002)
         .noise(0.018, 0.089, 0.34, 423, 5310, 0.001)
+        .noise(0.025, 0.071, 0.32, 790, 6370, 0.002)
+        .sweep(0.039, 0.17, 0.18, 124, 42, 0.003)
         .metal(0.033, 0.156, 1770)
         .metal(0.046, 0.22, 845)
         .noise(0.081, 0.36, 0.21, 112, 1010, 0.006)
@@ -185,17 +216,56 @@ function effect(name: Sound): Clip {
         .noise(0, 0.155, 0.47, 330, 1600)
         .noise(0.006, 0.146, 0.39, 2000, 8180)
         .sweep(0.011, 0.204, 0.114, 2576, 1520)
+        .noise(0.023, 0.047, 0.34, 2620, 8930, 0.0004)
         .metal(0.041, 0.211, 2368)
         .sweep(0.015, 0.145, 0.26, 317, 75)
     case 'critical':
       return new Clip(0.405)
         .metal(0, 0.59, 2320)
         .noise(0.005, 0.116, 0.51, 1780, 8520)
+        .noise(0.014, 0.071, 0.29, 3100, 9460, 0.0002)
         .metal(0.043, 0.33, 1862)
         .sweep(0.014, 0.143, 0.305, 425, 71)
         .noise(0, 0.173, 0.58, 390, 2100)
         .sweep(0.022, 0.3, 0.26, 2180, 2070)
         .sweep(0.023, 0.22, 0.118, 3510, 3390)
+    case 'tube': {
+      const glass = new Clip(1.72)
+        .noise(0, 0.086, 0.63, 2200, 10700)
+        .noise(0.012, 0.22, 0.34, 220, 2700)
+        .sweep(0.012, 0.16, 0.14, 2370, 842)
+      // The first crack travels directly. Loose glass lands on the platform later.
+      for (let i = 0; i < 25; i++) {
+        const t = i < 9 ? 0.016 + Math.random() * 0.11 : 0.78 + Math.random() * 0.64
+        const hz = 1560 + Math.random() * 4080
+        glass
+          .sweep(t, 0.18, 0.057, hz, hz - 18)
+          .sweep(t, 0.083, 0.029, hz * 1.384)
+          .noise(t, 0.024, 0.066, 3600, 10900)
+      }
+      return glass
+    }
+    case 'clatter':
+      return new Clip(0.59)
+        .metal(0, 0.23, 702)
+        .metal(0.039, 0.122, 1326)
+        .noise(0.008, 0.29, 0.19, 69, 547)
+        .sweep(0.023, 0.27, 0.12, 296, 273)
+    case 'ceramic':
+      return new Clip(0.4)
+        .noise(0.008, 0.108, 0.32, 1250, 10455)
+        .noise(0.051, 0.204, 0.146, 620, 3300)
+        .sweep(0.041, 0.15, 0.055, 2081, 1994)
+    case 'splash':
+      return new Clip(0.54)
+        .noise(0.006, 0.12, 0.28, 660, 9970)
+        .noise(0.061, 0.43, 0.28, 270, 4680, 0.021)
+        .sweep(0.105, 0.089, 0.078, 447, 802)
+    case 'ricochet':
+      return new Clip(0.47)
+        .metal(0.008, 0.27, 1281)
+        .sweep(0.021, 0.29, 0.127, 2293, 825)
+        .sweep(0.023, 0.24, 0.089, 4640, 1951)
     case 'kill':
       return new Clip(1.44)
         .noise(0, 0.091, 0.54, 1980, 10492)
@@ -399,6 +469,79 @@ function platform(context: AudioContext) {
   return room
 }
 
+// Two slightly detuned duct motors modulate the air rush. The loudest
+// nearby craft owns one continuous, spatialised loop, even in a full wave.
+function rotorAudio(ctx: AudioContext, output: AudioNode) {
+  const wind = ctx.createBuffer(1, rate * 2, rate)
+  const samples = wind.getChannelData(0)
+  let bass = 0,
+    air = 0
+  for (let i = 0; i < samples.length; i++) {
+    const a = (i * tau) / rate
+    const pair = Math.sin(a * 83 + Math.sin(a * 3)) + 0.68 * Math.sin(a * 87 + 0.91 * Math.sin(a * 2.5))
+    const value = random()
+    bass += (value - bass) * 0.043
+    air += (value - air) * 0.34
+    samples[i] =
+      0.059 * pair + 0.18 * bass + 0.086 * (air - bass) * (0.79 + 0.32 * pair) + 0.016 * Math.sin(a * 332 + 0.71 * pair)
+  }
+  const source = ctx.createBufferSource(),
+    level = ctx.createGain(),
+    pan = ctx.createStereoPanner?.()
+  source.buffer = wind
+  source.loop = true
+  source.connect(level)
+  if (pan) {
+    level.connect(pan)
+    pan.connect(output)
+  } else level.connect(output)
+  level.gain.value = 0
+  source.start()
+  let last = -1
+  return {
+    source,
+    silence() {
+      level.gain.setTargetAtTime(0, ctx.currentTime, 0.05)
+      last = -1
+    },
+    update(m: Mission) {
+      if (m.status !== 'playing') {
+        this.silence()
+        return
+      }
+      const now = ctx.currentTime
+      if (now - last < 0.04) return
+      last = now
+      const p = m.player
+      let best: Enemy | undefined,
+        range = 22
+      for (const craft of m.enemies) {
+        const d = Math.hypot(craft.x - p.x, craft.y - p.y, craft.z - p.z)
+        if (d < range) {
+          best = craft
+          range = d
+        }
+      }
+      if (!best) {
+        level.gain.setTargetAtTime(0, now, 0.13)
+        return
+      }
+      const angle = Math.atan2(best.x - p.x, p.z - best.z) - m.yaw
+      const occlusion = m.canSee(p, best) ? 1 : 0.29
+      const speed = best.kind === 'heavy' ? 0.71 : best.role === 'interceptor' ? 1.32 : 1
+      const engine = best.stun > 0 ? 0.34 : 1
+      const volume = (engine * occlusion * 0.83 * (1 - range / 22)) / (1 + 0.16 * range)
+      pan?.pan.setTargetAtTime(Math.sin(angle) * 0.86, now, 0.065)
+      level.gain.setTargetAtTime(volume, now, 0.083)
+      source.playbackRate.setTargetAtTime(
+        speed * (0.56 + 0.44 * engine + 0.19 * best.charge + 0.036 * Math.sin(m.time * 2.9)),
+        now,
+        0.07,
+      )
+    },
+  }
+}
+
 function mixer(context: AudioContext) {
   const output = context.createGain()
   const limiter = context.createDynamicsCompressor()
@@ -418,7 +561,7 @@ function mixer(context: AudioContext) {
   rain.connect(weather)
   weather.connect(limiter)
   rain.start()
-  return { output, limiter, rain, room, weather }
+  return { output, limiter, rain, room, weather, rotors: rotorAudio(context, limiter) }
 }
 
 export class Soundscape {
@@ -444,11 +587,17 @@ export class Soundscape {
         return
       }
     }
+    this.mix?.rotors.silence()
     if (this.mix) this.mix.weather.gain.value = indoors ? 0 : 1
     void this.context.resume().catch(() => {})
   }
 
+  flight(m: Mission) {
+    if (!this.muted && m.chapter === 1 && !m.range) this.mix?.rotors.update(m)
+  }
+
   mute(muted: boolean) {
+    if (muted) this.mix?.rotors.silence()
     this.muted = muted
     if (this.context && this.mix) {
       this.mix.output.gain.setTargetAtTime(muted ? 0 : volume, this.context.currentTime, 0.009)
@@ -480,6 +629,11 @@ export class Soundscape {
     const source = ctx.createBufferSource()
     source.buffer = clip
     source.playbackRate.value = 1 + random() * (name === 'step' ? 0.107 : name === 'train' ? 0 : 0.032)
+    if (name === 'impact' || name === 'critical' || name === 'clatter' || name === 'ricochet') {
+      // The fracture transient carries through the rifle report, with
+      // enough variation that successive hits do not phase together.
+      source.playbackRate.value += random() * 0.069
+    }
     const level = ctx.createGain()
     level.gain.value = (suppressed ? 0.54 : 1) / Math.sqrt(1 + (distance / 13) ** 2)
     const filter = suppressed ? ctx.createBiquadFilter() : null
@@ -509,6 +663,7 @@ export class Soundscape {
 
   dispose() {
     this.mix?.rain.stop()
+    this.mix?.rotors.source.stop()
     if (this.context) void this.context.close().catch(() => {})
     this.samples.clear()
     this.mix = undefined

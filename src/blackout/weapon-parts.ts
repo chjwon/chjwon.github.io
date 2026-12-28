@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Gun, GunParts } from './mission'
+import { model } from './asset'
 import { batch, texture } from './weapon-mesh'
 
 const black = 0x101318,
@@ -12,6 +13,38 @@ type Surface = GunParts['finish']
 type Barrel = GunParts['muzzle']
 type Magazine = GunParts['magazine']
 type Parts = ReturnType<typeof batch>
+
+// Resolve every mount before touching the rig. If a download fails or an
+// asset has the wrong socket names, both halves keep their local geometry.
+export function gunShell(owner: T.Group, file: 'ar08' | 'pistol', mounts: [string, T.Group, T.Object3D | undefined][]) {
+  let finish: Surface = 'graphite'
+  const enamel = new Set<T.MeshStandardMaterial>()
+  function apply() {
+    for (const layer of enamel)
+      layer.color.setHex(finish === 'sand' ? 0xb79673 : finish === 'arctic' ? 0xa6bdc8 : 0x575f61)
+  }
+  const ready = model(owner, file, (root) => {
+    const parts = mounts.map(([name, parent, proxy]) => {
+      const shell = root.getObjectByName(name)
+      if (!shell) throw Error('Missing gun part ' + name)
+      return { shell, parent, proxy }
+    })
+    root.traverse((o) => {
+      if (o instanceof T.Mesh && o.material.name === 'AR08_Coating') enamel.add(o.material)
+    })
+    apply()
+    for (const { shell, parent, proxy } of parts) {
+      parent.add(shell)
+      if (proxy) proxy.visible = false
+    }
+  })
+  function respray(next: Surface) {
+    if (finish === next) return
+    finish = next
+    apply()
+  }
+  return { ready, respray }
+}
 
 // Respray just the receiver panels and broad machined surfaces. Vertex wear,
 // recessed screws, amber indexes and the black rubber grip keep their finish.
@@ -289,5 +322,81 @@ export function accessories(gun: Gun, body: T.Group, mag: T.Group, metal: T.Mate
       magazine = parts.magazine
       for (const [key, mesh] of plates) mesh.visible = key === magazine
     }
+  }
+}
+
+// Keep the well, the free-falling empty shell and the next magazine separate.
+// Both magazines share meshes, including the player's fitted floor plate.
+// Only the outgoing magazine is allowed to fall. A partial load is retained
+// in the support hand, and the chamber stays closed.
+export function magazineMotion(gun: Gun, mag: T.Group, rounds: T.Mesh) {
+  const rifle = gun === 'rifle'
+  const discarded = mag.clone()
+  discarded.children[mag.children.indexOf(rounds)].visible = false
+  discarded.visible = false
+  mag.parent!.add(discarded)
+  const lips = rifle ? new T.Vector3(0, -159, -122) : new T.Vector3(0, -56, -30)
+  const guide = rifle ? 0.12 : -0.21
+  const travel = rifle ? 371 : 264
+  const straight = rifle ? 62 : 107
+  const smooth = T.MathUtils.smoothstep
+  return (r: number, empty: boolean) => {
+    const dropping = empty && r > 0 && r < 0.34
+    discarded.visible = dropping
+    mag.visible = !dropping
+    rounds.visible = !empty || r >= 0.34
+    if (dropping) {
+      for (let i = 0; i < mag.children.length; i++)
+        if (mag.children[i] !== rounds) discarded.children[i].visible = mag.children[i].visible
+      const t = Math.max(0, (r - 0.115) / 0.225)
+      const drop = (rifle ? 735 : 527) * t * t
+      const free = smooth(drop, straight, straight + 290)
+      discarded.rotation.set(-0.32 * free, 0.14 * free, 0.42 * free)
+      discarded.position.copy(lips).applyQuaternion(discarded.quaternion).negate().add(lips)
+      // The weapon is canted. Gravity pulls toward positive local X.
+      discarded.position.x += 0.53 * Math.max(0, drop - straight)
+      discarded.position.y -= drop
+      discarded.position.z -= guide * drop + free * 14
+    }
+
+    // Withdraw along the well's axis before rotating the magazine. Bring
+    // the replacement up on a different arc, index its lips, then drive home.
+    const out = empty ? smooth(r, 0.085, 0.304) : smooth(r, 0.19, 0.354)
+    const present = smooth(r, 0.356, 0.515)
+    const push = smooth(r, 0.506, 0.602)
+    const distance = travel * (out - present) + straight * (present - push)
+    const free = smooth(distance, straight, travel * 0.84)
+    const side = free * (smooth(r, 0.308, 0.403) * 2 - 1)
+    mag.rotation.set(-0.13 * free, 0.22 * side, 0.19 * side)
+    mag.position.copy(lips).applyQuaternion(mag.quaternion).negate().add(lips)
+    mag.position.x += free * (rifle ? -64 : -37) + side * (rifle ? -60 : -42)
+    mag.position.y -= distance
+    mag.position.z -= guide * distance + free * (rifle ? 48 : 21)
+  }
+}
+
+// View-model motion is measured from each shot, independent of render rate.
+// The action cycles ahead of the wrist and the muzzle settles last.
+export function firingMotion(gun: Gun) {
+  let age = 1,
+    direction = 1,
+    impulse = 0
+  const rifle = gun === 'rifle'
+  const motion = { cycle: 0, drive: 0, pitch: 0, bank: 0, trigger: 0 }
+  return (shot: boolean, dt: number, kick: number, muzzle: Barrel) => {
+    if (shot) {
+      age = 0
+      direction = -direction
+      impulse = muzzle === 'brake' ? 0.78 : 1
+    } else age = Math.min(1, age + dt)
+    const t = age * (rifle ? 1.2 : 1)
+    const recoil = impulse * Math.exp(-t * 20)
+    const lift = impulse * Math.exp(-t * 14) * Math.sin(t * 36)
+    motion.cycle = 1 - T.MathUtils.smoothstep(t, 0.014, 0.066)
+    motion.drive = recoil * Math.cos(42 * t)
+    motion.pitch = kick * (0.78 + 0.18 * kick) + recoil * 0.12 + lift * 0.91
+    motion.bank = direction * (0.006 * recoil + 0.021 * lift)
+    motion.trigger = 1 - T.MathUtils.smoothstep(t, 0.025, 0.102)
+    return motion
   }
 }

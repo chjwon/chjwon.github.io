@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { createWreck } from './wreck'
 import { createWreckage } from './drone'
 import { clamp, districts, type Chapter, type Point, type Event, type Mission } from './mission'
 
@@ -116,7 +117,7 @@ type Fragment = {
   stuck: boolean
 }
 
-export function createImpacts(scene: T.Scene, chapter: Chapter = 1) {
+export function createImpacts(scene: T.Scene, chapter: Chapter = 1, stationProbe?: T.Texture | null) {
   const crates = districts[chapter].cover
   const field = turbulence()
   const smoke = plume(field, false),
@@ -162,6 +163,19 @@ export function createImpacts(scene: T.Scene, chapter: Chapter = 1) {
   function puff(kind: Puff['kind'], at: Point, v: T.Vector3, ttl: number, size: number, delay = 0) {
     puffs.push({ kind, p: vec(at), v, ttl, size, age: -delay, roll: rand() * twoPi })
   }
+  const wreck =
+    stationProbe === undefined
+      ? undefined
+      : createWreck(scene, stationProbe, (at, hot, size) => {
+          puff('smoke', at, new T.Vector3(0.16, 0.57, 0), hot ? 0.72 : 0.42, size)
+          if (hot) puff('ember', at, new T.Vector3(0, 0.28, 0), 0.19, size * 0.42)
+        })
+  function groundShadow(at: Point, floor: number, size: number) {
+    if (soot.count >= soot.instanceMatrix.count) return
+    shadow.set(at.x, floor + 0.012, at.z)
+    transform.makeScale(size, 1, size).setPosition(shadow)
+    soot.setMatrixAt(soot.count++, transform)
+  }
   function fragment(at: Point, kind: number, size: number, speed: number) {
     const v = new T.Vector3().randomDirection().multiplyScalar(speed)
     v.y += between(1.2, 3.2)
@@ -181,12 +195,34 @@ export function createImpacts(scene: T.Scene, chapter: Chapter = 1) {
     })
   }
   function add(e: Event) {
+    if (e.type === 'mark' && e.surface) {
+      const glass = e.surface === 'glass',
+        wet = e.surface === 'puddle',
+        metal = e.surface === 'metal'
+      const normal = vec(e.normal)
+      if (glass || metal) puff('glow', e.at, normal.clone(), 0.12, glass ? 1.61 : 0.56)
+      for (let j = 0; j < (glass ? 10 : metal ? 3 : 7); j++) {
+        const v = new T.Vector3().randomDirection().multiplyScalar(between(0.31, 1.31))
+        v.addScaledVector(normal, 0.72 - Math.min(0, v.dot(normal)))
+        puff(
+          glass || metal ? 'smoke' : 'dust',
+          e.at,
+          v,
+          between(0.26, wet ? 0.47 : 0.83),
+          between(0.12, wet ? 0.29 : 0.46),
+          j * 0.007,
+        )
+      }
+      if (puffs.length > 390) puffs.splice(0, puffs.length - 390)
+      return
+    }
     if (e.type !== 'burst') return
     const { at, size } = e
     const big = size > 1,
       drone = big && size < 2,
-      armor = size === 0.42
+      armor = !!e.contact
     if (big) {
+      if (!drone) wreck?.shock(at)
       const height = drone ? at.y : 0.03
       if (at.x < 8.9 && at.x > -8.8) {
         if (scorch.length >= 24) scorch.shift()
@@ -197,8 +233,8 @@ export function createImpacts(scene: T.Scene, chapter: Chapter = 1) {
           life: 45,
         })
       }
-      if (drone) {
-        const factor = 'kind' in at && at.kind === 'heavy' ? 1.38 : 1
+      if (drone && !(e.breakup && wreck?.scatter(at, e.breakup))) {
+        const factor = e.breakup?.size ?? ('kind' in at && at.kind === 'heavy' ? 1.38 : 1)
         for (const part of [0, 0, 1, 2, 2, 2]) fragment(at, part, factor, between(1.5, 4.25))
       }
       puff('glow', at, new T.Vector3(), 0.29, size * 3.75)
@@ -226,7 +262,15 @@ export function createImpacts(scene: T.Scene, chapter: Chapter = 1) {
         )
       }
     } else {
-      puff('glow', at, new T.Vector3(), 0.105, armor ? 0.91 : 0.56)
+      const jet = e.contact ? vec(e.contact.normal) : new T.Vector3()
+      puff('glow', at, jet, 0.105, e.contact?.critical ? 1.39 : armor ? 0.91 : 0.56)
+      if (e.contact) {
+        for (let i = 0; i < 4; i++) {
+          const v = jet.clone().multiplyScalar(between(0.44, 2.5))
+          v.y += between(0.08, 0.81)
+          puff('smoke', at, v, between(0.34, 0.68), between(0.21, 0.48), i * 0.027)
+        }
+      }
       for (let i = 0; i < 3; i++) {
         const v = new T.Vector3().randomDirection().multiplyScalar(between(0.22, 1.13))
         v.y += 0.42
@@ -312,6 +356,18 @@ export function createImpacts(scene: T.Scene, chapter: Chapter = 1) {
         .setPosition(mark.p)
       soot.setMatrixAt(soot.count++, transform)
     }
+    if (wreck) {
+      for (const e of m.enemies) {
+        if (e.hp > e.maxHp * 0.37 && !e.stun) continue
+        if (rand() > dt * (e.stun ? 25 : 8)) continue
+        const offset = (e.impactSide ?? 0) < 0 ? -0.36 : 0.36
+        const vent = { x: e.x + offset * Math.cos(e.yaw), y: e.y + 0.019, z: e.z - offset * Math.sin(e.yaw) }
+        puff('smoke', vent, new T.Vector3(0.18, 0.73, 0), 0.61, 0.37)
+        if (e.stun || rand() < 0.32)
+          puff('ember', vent, new T.Vector3().randomDirection().multiplyScalar(2.4), 0.25, 0.14)
+      }
+      wreck.update(m, dt, groundShadow)
+    }
     for (let i = fragments.length - 1; i >= 0; i--) {
       const f = fragments[i],
         mesh = debris[f.kind]
@@ -388,6 +444,7 @@ export function createImpacts(scene: T.Scene, chapter: Chapter = 1) {
     }
   }
   function clear() {
+    wreck?.clear()
     puffs.length = fragments.length = scorch.length = 0
     for (const mesh of meshes) {
       mesh.count = 0
@@ -395,5 +452,5 @@ export function createImpacts(scene: T.Scene, chapter: Chapter = 1) {
     }
   }
   clear()
-  return { add, update, clear }
+  return { add, update, clear, ready: wreck?.ready }
 }

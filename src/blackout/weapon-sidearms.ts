@@ -1,6 +1,14 @@
 import * as T from 'three'
 import type { GunParts } from './mission'
-import { accessories, coating, createReflex, reflexHeight } from './weapon-parts'
+import {
+  firingMotion,
+  magazineMotion,
+  gunShell,
+  accessories,
+  coating,
+  createReflex,
+  reflexHeight,
+} from './weapon-parts'
 import type { WeaponState } from './weapon'
 import { batch, texture } from './weapon-mesh'
 import { createKnifeMotion } from './weapon-knife'
@@ -110,7 +118,7 @@ function forearm(root: T.Group, hand: T.Group, fabric: T.Material, left: boolean
   }
 }
 
-function rightHand(p: Parts, pistol: boolean) {
+function rightHand(p: Parts, pistol: boolean, index: Parts, thumb: Parts) {
   const { box, bulb } = p
   bulb(leather, 21, 0, 9, 23, 46, 39, -0.16)
   bulb(rubber, 9, -4, 28, 32, 42, 23, -0.2, -0.15)
@@ -123,9 +131,9 @@ function rightHand(p: Parts, pistol: boolean) {
     const knuckle = i === 0 && pistol
     bulb(nubuck, 29, y, z - 7, 14, 12, 24, -0.1)
     if (knuckle) {
-      bulb(leather, 25, y + 4, z - 23, 10, 10, 24, 0.15, 0.2)
-      bulb(rubber, 10, y + 6, z - 41, 18, 10, 10, 0, -0.1)
-      bulb(nubuck, 0, y + 6, z - 41, 11, 10, 11)
+      index.bulb(leather, 25, y + 4, z - 23, 10, 10, 24, 0.15, 0.2)
+      index.bulb(rubber, 10, y + 6, z - 41, 18, 10, 10, 0, -0.1)
+      index.bulb(nubuck, 0, y + 6, z - 41, 11, 10, 11)
       continue
     }
     bulb(nubuck, 19, y - 1, z - 23, 18, 11, 14)
@@ -141,11 +149,11 @@ function rightHand(p: Parts, pistol: boolean) {
     box(0x464338, 42, y, z - 9, 4, 10, 13, 1, 0.07, -0.19)
   }
   // Wrapped thumb sits below the slide or across the curled index finger.
-  bulb(nubuck, -10, 12, 27, 19, 25, 22, 0.28, 0.55)
-  bulb(leather, -19, 24, 14, 14, 15, 26, -0.39, 0.39)
-  bulb(0x32312d, -22, 26, -8, 12, 13, 20, pistol ? 0 : -0.08, 0.12)
-  bulb(nubuck, -24, 26, -22, 11, 11, 15, 0.12, 0.1)
-  for (let i = 0; i < 4; i++) bulb(rubber, -25, 26, 4 * i - 6, 11, 10, 2, -0.18, 0.14)
+  thumb.bulb(nubuck, -10, 12, 27, 19, 25, 22, 0.28, 0.55)
+  thumb.bulb(leather, -19, 24, 14, 14, 15, 26, -0.39, 0.39)
+  thumb.bulb(0x32312d, -22, 26, -8, 12, 13, 20, pistol ? 0 : -0.08, 0.12)
+  thumb.bulb(nubuck, -24, 26, -22, 11, 11, 15, 0.12, 0.1)
+  for (let i = 0; i < 4; i++) thumb.bulb(rubber, -25, 26, 4 * i - 6, 11, 10, 2, -0.18, 0.14)
   // Reinforced trapezoid at the base of the thumb, with a double stitch.
   box(0x252420, -19, 10, 39, 23, 26, 7, 3, -0.21, -0.39, -0.23)
   box(0x51483a, -20, 11, 42, 20, 22, 6, 2, -0.21, -0.39, -0.23)
@@ -153,7 +161,7 @@ function rightHand(p: Parts, pistol: boolean) {
   for (let k = 0; k < 4; k++) box(0x877964, -26 + k, 4 + k * 4, 45 - k * 0.35, 1, 2.3, 2, 0, -0.2, -0.4, -0.23)
 }
 
-function leftHand(p: Parts, clasp: boolean) {
+function leftHand(p: Parts, clasp: boolean, fingers: Parts[]) {
   const { box, bulb } = p
   bulb(leather, -31, 0, 0, 24, 43, 40, 0.2, -0.4)
   bulb(nubuck, -43, -1, 18, 20, 35, 33, 0.12, -0.45)
@@ -168,9 +176,9 @@ function leftHand(p: Parts, clasp: boolean) {
     bulb(leather, -29, y, z - 30, 13, 11, 17, 0.04, -0.56)
     bulb(rubber, -26, y, z - 36, 12, 11, 10)
     if (clasp) {
-      bulb(nubuck, -8, y, z - 43, 22, 11, 13)
-      bulb(leather, 15, y, z - 41, 18, 10, 13, 0, -0.37)
-      bulb(0x363128, 28, y, z - 26, 12, 10, 17, 0.12, -0.44)
+      fingers[i].bulb(nubuck, -8, y, z - 43, 22, 11, 13)
+      fingers[i].bulb(leather, 15, y, z - 41, 18, 10, 13, 0, -0.37)
+      fingers[i].bulb(0x363128, 28, y, z - 26, 12, 10, 17, 0.12, -0.44)
     } else {
       const bend = i * 0.26
       bulb(nubuck, -21 + 4 * i, y + 2, z - 51, 11, 11, 19, 0.13, -0.18 - bend)
@@ -204,16 +212,40 @@ function grip(root: T.Group, fabric: T.Material, pistol: boolean) {
   const left = new T.Group(),
     right = new T.Group(),
     p = batch()
-  rightHand(p, pistol)
+  const index = pistol ? batch() : p
+  const thumb = pistol ? batch() : p
+  const fingers = pistol ? [batch(), batch(), batch(), batch()] : []
+  rightHand(p, pistol, index, thumb)
   p.build(right, fabric)
-  leftHand(p, pistol)
+  leftHand(p, pistol, fingers)
   p.build(left, fabric)
+  // Pivot the mobile phalanges at the glove seams. The knife keeps
+  // its separate grip geometry and rigid hand poses.
+  function hinge(parts: Parts, parent: T.Group, x: number, y: number, z: number) {
+    const m = parts.build(parent, fabric)
+    m.geometry.translate(-x, -y, -z)
+    m.position.set(x, y, z)
+    return m
+  }
+  const flex = fingers.map((f, i) => hinge(f, left, -26, 28 - 20 * i, -36 + 3 * i))
+  const trigger = pistol ? hinge(index, right, 28, 30, -23) : undefined
+  const release = pistol ? hinge(thumb, right, -14, 20, 19) : undefined
   root.add(left, right)
   const updateLeft = forearm(root, left, fabric, true, pistol)
   const updateRight = forearm(root, right, fabric, false, pistol)
   return {
     left,
     right,
+    articulate(open: number, press: number, squeeze: number, slide: number, handling: number) {
+      if (!trigger || !release) return
+      trigger.rotation.y = 0.22 * squeeze - 0.32 * handling
+      release.rotation.x = 0.22 * slide - 0.15 * press
+      release.rotation.y = -0.094 * press + 0.08 * slide
+      for (let i = 0; i < flex.length; i++) {
+        flex[i].rotation.y = (0.685 - 0.079 * i) * open - 0.04 * squeeze
+        flex[i].rotation.z = (1.65 - i) * 0.066 * open
+      }
+    },
     update() {
       updateLeft()
       updateRight()
@@ -377,35 +409,45 @@ export function pistolModel(root: T.Group, metal: T.Material, preview?: GunParts
   const frame = p.build(root, metal)
   pistolSlide(p)
   const upper = p.build(slide, metal)
+  const { ready, respray } = gunShell(root, 'pistol', [
+    ['Pistol_Frame', root, frame],
+    ['Pistol_Slide', slide, upper],
+  ])
   stencil(slide, false)
   for (const s of [-1, 1]) p.cylinder(0x8fffea, s * 7.5, -1.6, -9.2, 1.6, 1, 'z', 14)
   p.cylinder(0xff5721, 0, 0, -189, 2.2, 1, 'z', 14)
   const phosphor = new T.MeshBasicMaterial({ vertexColors: true })
   p.build(slide, phosphor)
-  p.box(brushed, 0, -103, -21, 28, 94, 38, 4, -0.21)
+  p.box(graphite, 0, -103, -21, 28, 94, 38, 4, -0.21)
   p.box(dark, 0, -150, -10, 39, 15, 57, 3, -0.21)
   p.box(bronze, 0, -156, -9, 38, 3, 56, 1, -0.21)
-  p.cylinder(0xd49336, 0, -56, -30, 5, 28)
-  for (let i = 0; i < 7; i++) p.cylinder(dark, 14, -81 - i * 9, -27 + i * 2, 2, 2, 'x', 8)
+  for (let i = 0; i < 7; i++) {
+    const y = -81 - i * 9
+    for (const side of [-1, 1]) p.cylinder(dark, 14 * side, y, -27 + i * 2, 2, 2, 'x', 8)
+    p.cylinder(dark, 0, y, -1.7 - (y + 103) * 0.213, 2, 2, 'z', 8)
+  }
   const mag = new T.Group()
   root.add(mag)
   p.build(mag, metal)
+  p.cylinder(0xd49336, 0, -56, -30, 5, 28)
+  const rounds = p.build(mag, metal)
 
   const mount = accessories('pistol', root, mag, metal, preview)
   const paint = coating(frame, upper)
   const reflex = createReflex(slide, metal, 'pistol', preview)
   function equip(parts: GunParts, aim = 0) {
     paint(parts.finish)
+    respray(parts.finish)
     mount(parts)
     reflex(parts, aim)
   }
-  return { slide, mag, equip }
+  return { slide, mag, rounds, equip, ready }
 }
 
 export function createPistol(scene: T.Scene, metal: T.Material, fabric: T.Material) {
   const root = new T.Group()
   scene.add(root)
-  const { slide, mag, equip } = pistolModel(root, metal)
+  const { slide, mag, rounds, equip, ready } = pistolModel(root, metal)
   const p = batch()
   p.cylinder(0xdbac61, 0, 0, 0, 5, 19)
   p.cylinder(0xffc770, 0, 0, 9, 5.5, 3)
@@ -414,6 +456,11 @@ export function createPistol(scene: T.Scene, metal: T.Material, fabric: T.Materi
   const hands = grip(root, fabric, true)
   hands.right.position.set(0, -93, -23)
   hands.right.rotation.x = -0.21
+  const exchange = magazineMotion('pistol', mag, rounds)
+  const firing = firingMotion('pistol')
+  const gripPoint = new T.Vector3()
+  const gripTurn = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -0.21)
+  const align = new T.Quaternion()
   let eject = 1
   function update(s: WeaponState, walk: number, raise: number, settle: number, fired: boolean) {
     equip(s.parts, s.aim)
@@ -422,44 +469,76 @@ export function createPistol(scene: T.Scene, metal: T.Material, fabric: T.Materi
       hip = 1 - a,
       narrow = Math.min(1, s.aspect / 1.35)
     const phase = (start: number, end: number) => smooth(s.reload, start, end)
-    const lift = phase(0, 0.21) - phase(0.73, 1),
-      seat = Math.sin(pi * phase(0.56, 0.68))
-    const swap = phase(0.09, 0.35) - phase(0.4, 0.63)
-    const reach = phase(0.01, 0.14) - phase(0.68, 0.88)
-    const rack = phase(0.69, 0.75) - phase(0.75, 0.815)
+    const lift = phase(0, 0.194) - phase(0.751, 0.988)
+    const seat = phase(0.555, 0.602) - phase(0.602, 0.665)
+    const press = phase(0.062, 0.115) - phase(0.115, 0.195)
+    const grab = phase(0.012, s.empty ? 0.278 : 0.182)
+    const release = phase(0.732, 0.919)
+    const rock = phase(0.17, 0.363) - phase(0.39, 0.56)
+    const reach = grab - release
+    const motion = firing(fired, raise > 0.9 ? 1 : s.dt, s.kick, s.parts.muzzle)
+    const unlock = s.empty ? phase(0.663, 0.717) - phase(0.717, 0.789) : 0
+    const slam = s.empty ? phase(0.714, 0.757) - phase(0.757, 0.838) : 0
+    const arc = Math.sin(pi * grab) + Math.sin(pi * release)
     const wave = s.move * hip,
       roll = Math.sin(walk) * wave,
       run = s.sprint * hip
     const throwArc = Math.sin(pi * s.grenade)
-    const pulse = s.kick * (1 + 0.28 * s.kick)
+    const pulse = motion.pitch
     root.position.set(
-      (118 * hip - 22 * raise + 7 * roll - 11 * s.swayX * hip - 38 * lift) * narrow,
+      (118 * hip - 22 * raise + 7 * roll - 11 * s.swayX * hip - 24 * lift) * narrow +
+        lift * (1 - narrow) * 94 -
+        6 * seat,
       (-68 - 34 * (1 - narrow) + 2.5 * Math.sin(s.time * 1.8) - 7 * s.swayY + 4 * s.crouch) * hip -
         5 * Math.cos(walk * 2) * wave +
         9 * pulse -
         (dot ? a * reflexHeight.pistol + 6 * hip : 0) -
         210 * raise +
         9 * settle +
-        87 * lift -
+        96 * lift -
         29 * run -
         144 * throwArc +
-        7 * seat,
-      -274 + (dot ? 83 : 48) * a + 30 * pulse + 12 * run - 38 * lift - 29 * raise,
+        12 * seat -
+        5 * slam -
+        8 * rock,
+      -274 +
+        (dot ? 83 : 48) * a +
+        22 * pulse +
+        13 * motion.drive +
+        12 * run -
+        (38 + 104 * (1 - narrow)) * lift -
+        29 * raise,
     )
     root.rotation.set(
-      hip * (0.106 - 0.05 * s.swayY) + 0.156 * pulse - 0.12 * run + 0.22 * lift - 0.56 * raise - 0.25 * throwArc,
-      (0.24 * hip - 0.045 * s.swayX * hip) * narrow + 0.28 * run + 0.54 * lift + 0.21 * raise,
-      0.038 * hip + 0.043 * pulse + 0.024 * roll - 0.38 * run - 0.92 * lift - 0.46 * raise,
+      hip * (0.106 - 0.05 * s.swayY) +
+        0.153 * pulse +
+        0.03 * seat -
+        0.024 * slam -
+        0.12 * run +
+        0.22 * lift -
+        0.56 * raise -
+        0.25 * throwArc,
+      (0.24 * hip - 0.045 * s.swayX * hip) * narrow + 0.28 * run + 0.54 * lift + 0.21 * raise + 0.06 * rock,
+      0.038 * hip + 0.039 * pulse + motion.bank + 0.025 * seat + 0.024 * roll - 0.38 * run - 0.92 * lift - 0.46 * raise,
       'YXZ',
     )
-    slide.position.z = Math.max(33 * s.kick, 33 * rack, s.empty && (!s.reload || s.reload < 0.75) ? 29 : 0)
-    mag.position.set(-6 * swap, -215 * swap, 41 * swap)
-    hands.left.position.set(
-      -15 + 15 * reach - 6 * swap - 102 * throwArc,
-      -103 - 44 * reach - 215 * swap - 125 * throwArc,
-      -23 + 24 * reach + 41 * swap,
-    )
-    hands.left.rotation.set(-0.14 + 0.28 * reach, 0.15 + 0.33 * reach, -0.1 + 0.21 * swap)
+    // Last-shot hold-open persists until the thumb releases the stop.
+    // A tactical swap leaves the slide forward throughout.
+    slide.position.z = Math.max(33 * motion.cycle, s.empty ? 30 * (1 - phase(0.717, 0.754)) : 0)
+    exchange(s.reload, s.empty)
+    const extension = s.parts.magazine === 'extended' ? 30 : 0
+    const heel = phase(0.531, 0.602)
+    gripPoint
+      .set(-4, -154 - 22 * heel - extension, -11 + 4.5 * heel + 0.21 * extension)
+      .applyQuaternion(mag.quaternion)
+      .add(mag.position)
+    hands.left.position.set(-15, -103, -23).lerp(gripPoint, reach)
+    hands.left.position.x -= 42 * Math.sin(pi * grab) + 19 * Math.sin(pi * release) + 102 * throwArc
+    hands.left.position.y -= 32 * arc + 125 * throwArc
+    align.copy(mag.quaternion).multiply(gripTurn)
+    hands.left.rotation.set(-0.14, 0.15, -0.1)
+    hands.left.quaternion.slerp(align, reach)
+    hands.articulate(arc + 0.87 * throwArc, press, motion.trigger, unlock, lift)
     hands.update()
     if (raise > 0.9) eject = 1
     if (fired) eject = 0
@@ -470,7 +549,7 @@ export function createPistol(scene: T.Scene, metal: T.Material, fabric: T.Materi
       casing.rotation.set(11 * eject, 15 * eject, 4 * eject)
     }
   }
-  return { root, update }
+  return { root, update, ready }
 }
 
 function handle(p: Parts) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { crates, relays, radio, supplies } from './mission'
+import { tubeShader } from './station-fixtures'
+import { crates, relays, radio, supplies, stationTubes } from './mission'
 import { stationBanks } from './station-irradiance'
 
 // One clock for the fixtures, their haze, reflected light and the floor.
@@ -14,6 +15,8 @@ export function powerUniforms(fog: THREE.Color) {
   for (let z = -36; z <= 36; z += 12) for (const x of [-4.5, 4.5]) solids.push([x, z, 1.03, 5.6, 1.03])
   return {
     ...stationBanks(solids),
+    tubePower: { value: new Float32Array(stationTubes.length).fill(1) },
+    damagedTubes: { value: false },
     carriage: { value: -115 },
     arcs: { value: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1 },
     circuit: { value: new THREE.Vector4(1, -1, -1, 0) },
@@ -23,12 +26,24 @@ export function powerUniforms(fog: THREE.Color) {
 }
 export type PowerUniforms = ReturnType<typeof powerUniforms>
 
-export const powerShader = `
+export const powerShader =
+  tubeShader +
+  `
   uniform vec4 circuit;
   uniform float carriage;
   uniform float arcs;
   // The exposed conductors at the low point of each tray momentarily
   // ionise the air. The same clock drives the emitter, walls and floor.
+  // Intro fault in the live tube above the first patrol. A single
+  // discharge, then cooling copper, timed to the second shot at 4.4 s.
+  float fuseAge(){return (circuit.x-.326)*(4.4/.53);}
+  float fault(vec3 p){
+    float t=fuseAge();
+    if(t<0. || t>.59)return 0.;
+    vec3 d=p-vec3(-2.7,4.37,17.);
+    float arc=smoothstep(0.,.042,t)*exp(-t*8.);
+    return arcs*arc*max(0.,7./(1.+dot(d,d)*.64)-.064);
+  }
   float arcAge(float z){
     return mod(circuit.w+(29.-z)*.276,6.8);
   }
@@ -42,7 +57,7 @@ export const powerShader = `
   uniform sampler2D stationNormal,stationBackup;
   vec3 stationField(vec2 p,vec2 state){
     vec2 uv=p/vec2(18.,86.)+.5;
-    return texture2D(stationNormal,uv).rgb*state.x+texture2D(stationBackup,uv).rgb*state.y;
+    return texture2D(stationNormal,uv).rgb*state.x*tubePool(p)+texture2D(stationBackup,uv).rgb*state.y;
   }
   // Cold light entering between the canopy and the passing train. Use
   // the same oblique projection for the air, surfaces and glazed tiles.
@@ -110,6 +125,7 @@ export function emergencyLamps(uniforms: PowerUniforms) {
   }
   for (let z = -32; z <= 40; z += 12) quad(8.68, 4.31, z - 0.95, 4)
   for (const z of [-32, -12, 6, 29]) quad(-5.47, 3.48, z, 5)
+  quad(-2.7, 4.37, 17, 6)
   const g = new THREE.BufferGeometry()
   g.setIndex(index)
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
@@ -138,14 +154,14 @@ export function emergencyLamps(uniforms: PowerUniforms) {
         float visibility=smoothstep(1.,3.1,d)*exp(-d*d*.0008);
         bool strip=kind>2.5;
         beam=kind==0.||strip?1.:0.;
-        float gain=strip?grid.x*.092:grid.y*(.26+.051*sin(circuit.w*1.43+p.z));
+        float gain=strip?grid.x*.092*tubeAt(p.xz):grid.y*(.26+.051*sin(circuit.w*1.43+p.z));
         vec3 color=strip?(position.x>6.?vec3(1.,.68,.29):vec3(.68,.83,.87)):vec3(1.,.119,.029);
         tint=color*gain*visibility;
         pos3=p;
         if(kind>4.5){
           beam=0.;
           xy.y=uv.y*2.-1.;
-          tint=vec3(.68,1.45,1.99)*arcGlow(p)*grid.y*visibility;
+          tint=vec3(.68,1.45,1.99)*(kind>5.5?fault(p):arcGlow(p)*grid.y)*visibility;
           vec4 pos=viewMatrix*vec4(p,1.);
           pos.xyz*=1.-clamp(.07/max(.01,-pos.z),0.,.09);
           pos.xy+=xy*.91;
@@ -207,13 +223,14 @@ export function emergencyLamps(uniforms: PowerUniforms) {
 export function cableSparks(uniforms: PowerUniforms, rng: () => number) {
   const points: number[] = [],
     velocity: number[] = []
-  for (const z of [-32, -12, 6, 29]) {
-    for (let i = 0; i < 46; i++) {
+  for (const z of [-32, -12, 6, 29, 17]) {
+    const fault = z === 17
+    for (let i = 0; i < (fault ? 156 : 46); i++) {
       const a = Math.PI * 2 * rng(),
         r = 0.27 + rng() * 2.35
       const speed = [Math.cos(a) * r, rng() * 2.1 - 0.77, Math.sin(a) * r, rng() * 0.31]
       for (let j = 0; j < 2; j++) {
-        points.push(-5.47, 3.48, z)
+        points.push(fault ? -2.7 : -5.47, fault ? 4.37 : 3.48, z)
         velocity.push(...speed)
       }
     }
@@ -231,11 +248,14 @@ export function cableSparks(uniforms: PowerUniforms, rng: () => number) {
       attribute vec4 velocity;
       varying vec3 hue;
       void main(){
-        float t=arcAge(position.z)-velocity.w;
-        float h=clamp(t-float(gl_VertexID%2)*.021,0.,1.);
+        bool fault=position.z==17.;
+        float t=(fault?fuseAge():arcAge(position.z))-velocity.w;
+        float h=clamp(t-float(gl_VertexID%2)*.027,0.,1.28);
         vec3 p=position+velocity.xyz*h;
+        if(fault)p.y-=2.08*h;
         p.y-=h*h*4.9;
-        float fade=powerAt(position.xz).y*arcs*step(.001,t)*(1.-smoothstep(.34,.94,t))*step(.02,p.y);
+        if(fault && p.y<.015)p.y=.015-min(p.y,0.)*.24*exp(p.y*.68);
+        float fade=(fault?1.:powerAt(position.xz).y)*arcs*step(.001,t)*(1.-smoothstep(.55,1.16,t))*step(.014,p.y);
         hue=mix(vec3(.81,1.55,2.8),vec3(1.9,.54,.084),smoothstep(.12,.48,h))*fade;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
@@ -247,4 +267,54 @@ export function cableSparks(uniforms: PowerUniforms, rng: () => number) {
       }`,
   })
   return new THREE.LineSegments(g, m)
+}
+
+// Only suspended droplets inside a shaft, near a headlamp or directly in
+// the muzzle flash are bright enough to resolve. Use world positions so
+// the floor reflector and sight camera see the same particles.
+export function suspendedMist(grid: PowerUniforms, rng: () => number) {
+  const positions = new Float32Array(2700 * 3)
+  for (let i = 0; i < positions.length; i += 3) {
+    positions[i] = rng() * 17 - 8.5
+    positions[i + 1] = rng() * 4.25
+    positions[i + 2] = rng() * 84 - 42
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  const m = new THREE.ShaderMaterial({
+    uniforms: grid,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      ${powerShader}
+      varying vec3 light;
+      void main(){
+        float t=circuit.w;
+        vec3 p=position;
+        float seed=p.x+p.z*1.81;
+        p.y=mod(p.y-t*.14+.08*sin(t*1.4+seed),4.25);
+        p.x+=.26*sin(seed+t*.78);
+        p.z+=.35*cos(p.x+t*.4);
+        vec2 state=powerAt(p.xz);
+        float d=length(p-cameraPosition);
+        float fade=(1.-smoothstep(6.,18.,d))*smoothstep(.28,1.24,d);
+        float glint=.63+.34*sin(seed+t*1.88);
+        vec3 color=vec3(.29,.64,1.)*sideLight(p)*(.12+state.y+.67*state.x);
+        color+=vec3(.64,.81,.91)*.18*state.x*tubePool(p.xz);
+        color+=vec3(1.,.46,.18)*(flare(p)+headlamp(p)+.12*state.y);
+        color+=vec3(.43,.69,.99)*fault(p);
+        light=color*glint*fade;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+        gl_PointSize=clamp(10./max(.7,d),1.5,6.);
+      }`,
+    fragmentShader: `
+      varying vec3 light;
+      void main(){
+        vec2 q=gl_PointCoord*2.-1.;
+        float h=max(0.,1.-dot(q,q));
+        gl_FragColor=vec4(light,h*h*.69);
+      }`,
+  })
+  return new THREE.Points(g, m)
 }

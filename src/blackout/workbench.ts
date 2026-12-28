@@ -2,28 +2,7 @@ import * as T from 'three'
 import type { Gun, GunParts } from './mission'
 import { createDisplayWeapon } from './weapon'
 
-function release(root: T.Object3D) {
-  const materials = new Set<T.Material>()
-  const maps = new Set<T.Texture>()
-  root.traverse((object) => {
-    if (
-      !(
-        object instanceof T.Mesh ||
-        object instanceof T.Sprite ||
-        object instanceof T.Line ||
-        object instanceof T.Points
-      )
-    )
-      return
-    object.geometry.dispose()
-    for (const m of Array.isArray(object.material) ? object.material : [object.material]) materials.add(m)
-  })
-  materials.forEach((mat) => {
-    for (const entry of Object.values(mat)) if (entry instanceof T.Texture) maps.add(entry)
-    mat.dispose()
-  })
-  maps.forEach((map) => map.dispose())
-}
+import { releaseModel as release, weaponProbe } from './asset'
 
 const sockets = ['optic', 'muzzle', 'magazine'] as const
 // A separately mounted inspection camera keeps the live mission and its controls
@@ -32,6 +11,7 @@ export function createWorkbench(canvas: HTMLCanvasElement) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
   renderer.setClearColor(0, 0)
   const scene = new T.Scene()
+  scene.environment = weaponProbe()
   const camera = new T.PerspectiveCamera(28, 1, 8, 9000)
   const rig = new T.Group()
   scene.add(rig, new T.HemisphereLight(0xe0f3ff, 0x7f7279, 1.5))
@@ -96,7 +76,9 @@ export function createWorkbench(canvas: HTMLCanvasElement) {
     draw()
   }
   function change(gun: Gun, parts: GunParts) {
-    const next = createDisplayWeapon(gun, parts)
+    const next = createDisplayWeapon(gun, parts, () => {
+      if (model === next) draw()
+    })
     if (model) {
       rig.remove(model)
       release(model)
@@ -184,6 +166,8 @@ export function createWorkbench(canvas: HTMLCanvasElement) {
       observer.disconnect()
       ac.abort()
       if (model) release(model)
+      model = undefined
+      scene.environment?.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
     },

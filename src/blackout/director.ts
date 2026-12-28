@@ -8,8 +8,8 @@ type Shot = [number, number, number, number, number, number, number, number]
 const shots: Record<Chapter, Shot[]> = {
   1: [
     [7.8, 1.22, 23, 8.1, 2.6, -6, 2.7, 56],
-    [-2.5, 1.5, 23.6, -1, 2.2, 19, 1.05, 49],
-    [-6.75, 1.36, -33.9, -7.55, 1.02, -35, 0.22, 45],
+    [-2.5, 1.33, 24.25, -1, 2.25, 19, 2.03, 58],
+    [-6.81, 1.26, -33.95, -7.55, 1.008, -35, 0.117, 36],
     [7.1, 1.25, -21, 10, 2, -41, 1.8, 49],
     [0, 1.75, 28, 0, 2, -9, 2.1, 53],
     [-4.9, 1.34, 16.2, -6.8, 1.3, 13, 0.85, 48],
@@ -45,6 +45,34 @@ export function direct(camera: PerspectiveCamera, chapter: Chapter, t: number, r
   camera.position.set(x, y, z - push * f)
   camera.lookAt(tx, ty, tz)
   camera.fov = lens - MathUtils.smoothstep(f, 0, 1) * 3
+  if (chapter === 1 && beat >= 1 && beat < 2) {
+    // Track the last live tube. The drone turns to face the camera as
+    // the emergency bank comes back and the lens pushes in on its optic.
+    const lock = MathUtils.smoothstep(f, 0.23, 0.89)
+    const elapsed = (f - 0.237) * 4.4
+    const jolt = elapsed < 0 ? 0 : Math.sin(elapsed * 49) * Math.exp(-elapsed * 6)
+    camera.position.x += 0.68 * lock
+    camera.position.y += 0.28 * lock + 0.042 * jolt
+    // Cut to a short telephoto shot as the aperture opens. Bring the
+    // gimbal to the centre without driving the wings off a narrow screen.
+    const close = reduceMotion ? 0 : MathUtils.smoothstep(f, 0.59, 0.96)
+    camera.position.z -= close * 1.13
+    camera.position.y += close * 0.36
+    camera.position.x += close * 0.31
+    camera.lookAt(-2.37 + 1.37 * lock, 2.66 - 0.41 * lock, 17.55 + 1.45 * lock)
+    camera.rotateZ(0.016 * jolt)
+    camera.fov = Math.max(
+      lens - 13 * lock - 7 * close,
+      Math.min(84, MathUtils.radToDeg(2 * Math.atan(1.04 / (camera.aspect * (camera.position.z - 19))))),
+    )
+  }
+  if (chapter === 1 && beat >= 2 && beat < 3) {
+    const glide = MathUtils.smoothstep(f, 0, 1)
+    camera.position.x -= 0.35 * glide
+    camera.position.y -= 0.1 * glide
+    camera.lookAt(tx, ty, tz)
+    camera.fov = Math.max(36 - 4 * glide, Math.min(68, 22 / camera.aspect))
+  }
   if (chapter === 3 && beat >= 1 && beat < 2) {
     // Keep all three hostages in the scanner shot on a portrait phone.
     camera.fov = Math.max(camera.fov, MathUtils.radToDeg(2 * Math.atan(1.65 / (camera.position.z * camera.aspect))))

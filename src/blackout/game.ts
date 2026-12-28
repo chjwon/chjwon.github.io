@@ -163,7 +163,9 @@ export function createGame(
       intro = skip ? 1 : Math.min(1, intro + dt / introSeconds(m.chapter))
       if (!skip) {
         const beat = openings[m.chapter].length
-        if (m.chapter === 1 && prev * beat < 1.065 && intro * beat >= 1.065) audio.play('blackout', 0, 0)
+        if (m.chapter === 1 && prev * beat < 1.065 && intro * beat >= 1.065) audio.play('blackout', -0.31, 0)
+        if (m.chapter === 1 && prev * beat < 1.237 && intro * beat >= 1.237) audio.play('fuse', -0.2, 4)
+        if (m.chapter === 1 && prev * beat < 1.39 && intro * beat >= 1.39) audio.play('startup', 0.23, 3)
         if (m.chapter === 1 && prev * beat < 1.6 && intro * beat >= 1.6) audio.play('emergency', 0, 0)
         if (prev * beat < 2.025 && intro * beat >= 2.025) audio.play('radio', 0, 0)
         if (prev < 0.925 && intro >= 0.925) audio.play('ready', 0, 0)
@@ -190,7 +192,15 @@ export function createGame(
       canvas.toggleAttribute('data-intro', m.transforming)
       resetInput()
     }
+    audio.flight(m)
     if (previousWeapon !== m.weapon) onWeapon?.(m.weapon)
+    // Preserve a one-frame light pulse even if a long frame contains the
+    // entire flash envelope. Keep simulation timing independent of rendering.
+    const decay = m.flash
+    if (m.events.some((e) => e.type === 'tracer' && !e.hostile)) m.flash = Math.max(0.83 * m.stats.flash, decay)
+    world.render(m, dt, swayX, swayY)
+    m.flash = decay
+    // Physical debris can also produce contact sounds during this frame.
     for (const e of m.events)
       if (e.type === 'sound') {
         const p = e.at
@@ -198,12 +208,6 @@ export function createGame(
         const suppressed = (e.name === 'rifle' || e.name === 'pistol') && m.parts.muzzle === 'suppressor'
         audio.play(e.name, Math.sin(angle), p ? distance(m.player, p) : 0, suppressed)
       }
-    // Preserve a one-frame light pulse even if a long frame contains the
-    // entire flash envelope. Keep simulation timing independent of rendering.
-    const decay = m.flash
-    if (m.events.some((e) => e.type === 'tracer' && !e.hostile)) m.flash = Math.max(0.83 * m.stats.flash, decay)
-    world.render(m, dt, swayX, swayY)
-    m.flash = decay
     hud.render(m, world.camera, settings.ko, touch, !locked && !touch)
     m.events.length = 0
     swayX *= Math.exp(-dt * 10)

@@ -1,22 +1,25 @@
 import * as T from 'three'
 import { sunDirection } from './bridge-sun'
+import type { PowerUniforms } from './station-lighting'
 import { incidentLight } from './illumination'
-import type { Mission } from './mission'
+import { radio, type Mission } from './mission'
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 
 // Keep the world in linear light. A small second frustum gives the scope
 // its own resolution without softening the peripheral view or the reticle.
-export function createOptics(renderer: T.WebGLRenderer) {
+export function createOptics(renderer: T.WebGLRenderer, grid?: PowerUniforms) {
   const hdr = renderer.extensions.has('EXT_color_buffer_float')
   const target = new T.WebGLRenderTarget(1, 1)
   const depth = new T.DepthTexture(1, 1, T.UnsignedIntType)
-  const lighting = incidentLight(depth)
+  const lighting = incidentLight(depth, grid)
   const sunlight = new T.Vector3()
   // WebGL 2 does not guarantee multisampling for half-float attachments.
   const gl = renderer.getContext() as WebGL2RenderingContext
   const counts: Int32Array = gl.getInternalformatParameter(gl.RENDERBUFFER, hdr ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES)
   const msaa = counts?.some((n) => n >= 2) ? 2 : 0
   const lens = new T.WebGLRenderTarget(1, 1)
+  const foreground = new T.WebGLRenderTarget(1, 1, { samples: msaa, type: hdr ? T.HalfFloatType : T.UnsignedByteType })
+  const clearColor = new T.Color()
   const bright = new T.WebGLRenderTarget(1, 1, { depthBuffer: false })
   const bloom = bright.clone()
   const veil = bright.clone()
@@ -68,6 +71,12 @@ export function createOptics(renderer: T.WebGLRenderer) {
   })
   const u = {
     base: { value: target.texture },
+    focus: { value: new T.Vector4() },
+    spray: { value: 0 },
+    worldZ: { value: depth as T.Texture | null },
+    foreground: { value: foreground.texture },
+    composite: { value: false },
+    platform: { value: !!grid },
     zoom: { value: lens.texture },
     glow: { value: bloom.texture },
     axis: { value: new T.Vector2() },
@@ -89,16 +98,61 @@ export function createOptics(renderer: T.WebGLRenderer) {
     depthWrite: false,
     fragmentShader: `
       varying vec2 v;
-      uniform sampler2D base,zoom,glow,spill,halo;
+      uniform sampler2D base,zoom,glow,spill,halo,foreground;
       uniform vec2 axis;
       uniform float aim,t,pulse,dark,radius,exposure;
-      uniform bool lite,hdr;
+      uniform bool lite,hdr,composite,platform;
+      uniform vec4 focus;
+      uniform sampler2D worldZ;
+      uniform float spray;
+      // Reject background samples crossing a sharp silhouette.
+      float depthAt(vec2 uv){
+        return focus.x/(1.-texture2D(worldZ,uv).x*focus.y);
+      }
+      vec3 cinema(vec3 sharp){
+        float front=focus.z+min(.46,.13*focus.z);
+        float coc=focus.w*smoothstep(front,front+min(3.7,focus.z*focus.z*.46),depthAt(v));
+        if(coc<.02)return sharp;
+        vec3 sum=sharp;
+        float weights=1.;
+        vec2 dir=vec2(.0036,.0014);
+        for(int i=0;i<12;i++){
+          vec2 uv=v+dir*(coc*sqrt((float(i)+.5)/12.))/axis;
+          float mask=smoothstep(front,front+.31,depthAt(uv));
+          vec3 sampleColor=texture2D(base,uv).rgb;
+          float w=mask*(1.+min(1.,dot(sampleColor,vec3(.26))));
+          sum+=sampleColor*w;weights+=w;
+          dir=mat2(-.7374,.6755,-.6755,-.7374)*dir;
+        }
+        return sum/weights;
+      }
+      // Wind-blown drops catch the platform edge. They refract the light
+      // behind them and slide off the periphery, leaving the centre clear.
+      vec3 rainGlass(vec3 c,vec2 p){
+        vec2 g=p*vec2(10.,7.);
+        vec2 id=floor(g);
+        vec3 seed=fract(vec3(id.xyx)*vec3(.1031,.1030,.0973));
+        seed+=dot(seed,seed.yzx+33.33);
+        vec3 n=fract((seed.xxy+seed.yxx)*seed.zyx);
+        float age=fract(t*(.17+.19*n.y)+n.z);
+        vec2 d=fract(g)-vec2(.22+.56*n.x,.67-.51*age*age+.1*n.y);
+        d.y*=1.32-.39*age;
+        d*=1./(.043+.09*n.z);
+        float r=length(d);
+        if(r>1.19 || n.y<.43)return c;
+        float strength=spray*smoothstep(0.,.12,age)*(1.-smoothstep(.62,1.,age))*(1.-smoothstep(.7,1.19,r));
+        vec2 bend=.024*d*(1.45-.6*r)/axis;
+        vec3 refractColor=texture2D(base,v-bend).rgb;
+        float gleam=exp(-length(d-vec2(-.34,.55))*6.);
+        return mix(c,refractColor*.82+vec3(.32,.48,.53)*gleam,strength*.61);
+      }
       void main(){
         vec2 q=v-.5;
         vec2 p=q*axis;
         float r=length(p);
         vec3 c=texture2D(base,v).rgb;
         if(!lite){
+          if(focus.w>.0)c=cinema(c);
           vec4 bounce=texture2D(spill,v);
           c=c*bounce.a+bounce.rgb*(c+.062);
           c+=.26*texture2D(glow,v).rgb+.20*texture2D(halo,v).rgb;
@@ -113,6 +167,19 @@ export function createOptics(renderer: T.WebGLRenderer) {
             z=z*vec3(1.05,1.17,1.14)*(1.-.42*smoothstep(.76,1.,k));
             c=mix(c,z,a*(1.-smoothstep(.99,1.08,k)));
           }
+        }
+        // Integrate the millimetre rig in linear space, after the scope and
+        // occlusion passes. Its premultiplied alpha also carries additive smoke.
+        if(composite){
+          vec4 f=texture2D(foreground,v);
+          c=c*(1.-f.a)+f.rgb;
+        }
+        if(platform){
+          if(spray>.01&&r>.32)c=rainGlass(c,p);
+          float luma=dot(c,vec3(.2126,.7152,.0722));
+          float key=smoothstep(.022,.38,luma);
+          c*=mix(vec3(.87,1.02,1.11),vec3(1.09,1.035,.94),key);
+          c=mix(c,vec3(luma),.066);
         }
         // Keep the deep shadow detail cool. Roll off HDR highlights before
         // display conversion so hot signs and sunset retain their colour.
@@ -136,6 +203,7 @@ export function createOptics(renderer: T.WebGLRenderer) {
   const quad = new FullScreenQuad(grade)
   function resize(w: number, h: number, low: boolean) {
     u.lite.value = low
+    u.worldZ.value = low ? null : depth
     u.axis.value.set(w / h, 1)
     const fov = 55 + 18 * Math.max(0, 1 - w / h)
     u.radius.value = 35 / (2 * (138 + 0.64 * 122) * Math.tan(T.MathUtils.degToRad(fov / 2)))
@@ -156,6 +224,7 @@ export function createOptics(renderer: T.WebGLRenderer) {
       }
     }
     target.setSize(w, h)
+    foreground.setSize(low ? 1 : w, low ? 1 : h)
     const side = low ? 1 : T.MathUtils.clamp(Math.ceil(h * 0.43), 320, 640)
     lens.setSize(side, side)
     bright.setSize(low ? 1 : Math.ceil(w / 4), low ? 1 : Math.ceil(h / 4))
@@ -173,6 +242,8 @@ export function createOptics(renderer: T.WebGLRenderer) {
     dark: number,
     m?: Mission,
     blast?: T.PointLight,
+    rig?: { scene: T.Scene; camera: T.Camera },
+    radioShot = false,
   ) {
     renderer.setRenderTarget(target)
     renderer.clear()
@@ -223,6 +294,28 @@ export function createOptics(renderer: T.WebGLRenderer) {
       renderer.setRenderTarget(halo)
       quad.render(renderer)
     }
+    u.composite.value = !!rig && !u.lite.value
+    if (rig && u.composite.value) {
+      renderer.getClearColor(clearColor)
+      const alpha = renderer.getClearAlpha()
+      renderer.setRenderTarget(foreground)
+      renderer.setClearColor(0, 0)
+      renderer.clear()
+      renderer.render(rig.scene, rig.camera)
+      renderer.setClearColor(clearColor, alpha)
+    }
+    if (grid) {
+      const stage = grid.circuit.value.x
+      const lock = !u.lite.value && stage < 0.73 ? T.MathUtils.smoothstep(stage, 0.52, 0.7) : 0
+      const drone = m?.enemies[0]
+      const target = radioShot ? radio : drone
+      const distance = target ? camera.position.distanceTo(target) : 3
+      u.focus.value.set(camera.near, 1 - camera.near / camera.far, distance, radioShot ? 1.65 : lock)
+      u.spray.value =
+        !u.lite.value && grid.arcs.value
+          ? T.MathUtils.smoothstep(camera.position.x, 6.7, 8.42) * (1 - (m?.aim ?? 0))
+          : 0
+    }
     u.aim.value = aim
     u.pulse.value = flash
     u.t.value = time
@@ -232,14 +325,20 @@ export function createOptics(renderer: T.WebGLRenderer) {
     renderer.setRenderTarget(null)
     renderer.clear()
     quad.render(renderer)
+    if (rig && u.lite.value) {
+      renderer.clearDepth()
+      renderer.render(rig.scene, rig.camera)
+    }
   }
   return {
+    sceneColor: target.texture,
     resize,
     draw,
     dispose() {
       for (const item of [
         quad,
         target,
+        foreground,
         lens,
         bright,
         bloom,

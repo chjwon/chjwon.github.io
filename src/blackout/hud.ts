@@ -172,13 +172,15 @@ export function createHud(canvas: HTMLCanvasElement) {
         ? touch
           ? lang('Approach A and tap ◈', 'A에 접근해 ◈ 누르기')
           : lang('Move up to A and press E', 'A에 접근해 E 누르기')
-        : !m.shots
-          ? touch
-            ? lang('Drag to aim, tap to fire', '오른쪽 드래그로 조준 후 사격')
-            : lang('Aim with your mouse  ·  Click to fire', '마우스로 조준  ·  좌클릭 사격')
-          : touch
-            ? lang('Dodge the laser by strafing', '조준선이 보이면 옆으로 이동')
-            : lang('A / D  ·  Dodge the laser', 'A / D  ·  좌우로 레이저 회피')
+        : m.enemies.some((e) => e.target && e.charge > 0.02)
+          ? lang('Shoot the lens to break lock', '렌즈를 쏴서 조준 차단')
+          : !m.shots
+            ? touch
+              ? lang('Drag to aim, tap to fire', '오른쪽 드래그로 조준 후 사격')
+              : lang('Aim with your mouse  ·  Click to fire', '마우스로 조준  ·  좌클릭 사격')
+            : touch
+              ? lang('Dodge the laser by strafing', '조준선이 보이면 옆으로 이동')
+              : lang('A / D  ·  Dodge the laser', 'A / D  ·  좌우로 레이저 회피')
       text(instruction, margin + 13, margin + 58, 13, mint)
     }
     if (chapter === 1 && m.power === 2) {
@@ -741,12 +743,22 @@ export function createHud(canvas: HTMLCanvasElement) {
       }
       if (m.hit > 0) {
         ctx.globalAlpha = clamp(m.hit * 3)
-        line(6, 6, 12, 12, m.critical ? gold : white, 2.4)
+        const recoil = 4 * m.hit ** 3
+        const inner = 5 + recoil
+        const outer = inner + (m.lethal ? 10 : 6)
+        const color = m.lethal ? '#ff6b45' : m.critical ? gold : white
+        line(inner, inner, outer, outer, color, m.lethal ? 3 : 2.3)
+        if (m.critical) line(outer + 3, outer + 3, outer + 5, outer + 5, gold, 2)
       }
     }
     ctx.globalAlpha = 1 - m.aim
     rect(-1, -1, 2, 2, white)
     ctx.restore()
+    if (m.interrupted > 0) {
+      ctx.globalAlpha = clamp(2 * m.interrupted)
+      text(lang('LOCK BROKEN', '조준 차단'), x, y + 39, 13, mint, 'center', 'mono')
+      ctx.globalAlpha = 1
+    }
     if (m.pointsTime > 0) {
       ctx.globalAlpha = clamp(m.pointsTime * 3)
       const reward = m.range && !m.points ? lang('HIT', '명중') : '+' + m.points
@@ -790,6 +802,13 @@ export function createHud(canvas: HTMLCanvasElement) {
     else if (!knife && m.ammo <= m.capacity * 0.27 && !touch && m.reserve)
       prompt = lang('[ R ]   Reload', '[ R ]   재장전')
     if (prompt) {
+      if (near && actions[near]) {
+        // Keep the action readable against lit signs and equipment labels.
+        ctx.font = 'bold 15px Arial, sans-serif'
+        const half = Math.ceil(ctx.measureText(prompt).width * 0.5) + 13
+        rect(x - half, y + 53, half * 2, 30, '#071116e8')
+        rect(x - half, y + 53, 2, 30, gold)
+      }
       text(prompt, x, y + 68, 15, gold, 'center')
       if (m.reload) {
         rect(x - 45, y + 83, 90, 3, '#ffffff52')

@@ -1,10 +1,23 @@
 import * as THREE from 'three'
+import { model, weaponProbe } from './asset'
+import { createGloves } from './gloves'
 import { batch, texture } from './weapon-mesh'
 import type { Gun, GunParts } from './mission'
-import { coating, accessories, createReflex, muzzleLength, reflexHeight } from './weapon-parts'
+import {
+  firingMotion,
+  magazineMotion,
+  gunShell,
+  coating,
+  accessories,
+  createReflex,
+  muzzleLength,
+  reflexHeight,
+} from './weapon-parts'
 import { createPistol, createKnife, pistolModel } from './weapon-sidearms'
 
 export type WeaponState = {
+  shot: boolean
+  yaw: number
   parts: GunParts
   weapon: 'rifle' | 'pistol' | 'knife'
   slash: number
@@ -459,10 +472,6 @@ function magazine(parts: ReturnType<typeof batch>) {
   const { box } = parts
   box(oxide, 0, -231, -131, 39, 135, 77, 5, 0.12)
   box(black, 0, -159, -122, 37, 18, 69, 3, 0.12)
-  for (const x of [-7, 7]) {
-    parts.cylinder(0xca9a48, x, -151, -115, 6, 43)
-    parts.cylinder(0x9d5634, x, -151, -142, 5, 12, 'z', 14, 0.9)
-  }
   box(black, 0, -298, -140, 45, 17, 84, 4, 0.12)
   for (const s of [-1, 1]) {
     for (let i = 0; i < 4; i++) box(gunmetal, s * 20, -237, -160 + i * 17, 4, 97, 8, 2, 0.12)
@@ -659,30 +668,45 @@ function rifleModel(rifle: THREE.Group, metal: THREE.Material, preview?: GunPart
   body.add(mag)
   const parts = batch()
   receiver(parts)
-  const paint = coating(parts.build(body, metal))
-  serialPlate(body)
+  const proxy = new THREE.Group()
+  body.add(proxy)
+  const paint = coating(parts.build(proxy, metal))
+  serialPlate(proxy)
   movingBolt(parts)
   const bolt = parts.build(body, metal)
+  let housing: THREE.Mesh | undefined
   if (preview?.optic !== 'reflex') {
     optic(parts)
-    parts.build(sight, metal)
+    housing = parts.build(sight, metal)
   }
+  // Both models use the existing rig's millimetres and moving parts. The
+  // procedural receiver stays usable while the external asset streams in.
+  const { ready, respray } = gunShell(rifle, 'ar08', [
+    ['AR08_Body', body, proxy],
+    ['AR08_Optic', sight, housing],
+  ])
   const reflex = createReflex(rifle, metal, 'rifle', preview)
   magazine(parts)
   parts.build(mag, metal)
+  for (const x of [-7, 7]) {
+    parts.cylinder(0xca9a48, x, -151, -115, 6, 43)
+    parts.cylinder(0x9d5634, x, -151, -142, 5, 12, 'z', 14, 0.9)
+  }
+  const rounds = parts.build(mag, metal)
   const mount = accessories('rifle', body, mag, metal, preview)
   function equip(parts: GunParts, aim = 0) {
     mount(parts)
     paint(parts.finish)
+    respray(parts.finish)
     sight.visible = parts.optic === 'standard'
     reflex(parts, aim)
   }
-  return { body, sight, mag, bolt, equip }
+  return { body, sight, mag, rounds, bolt, equip, ready }
 }
 
 // A workbench model contains the same meshes as the live gun, without the
 // viewmodel rig or unselected parts. Each call owns its materials and maps.
-export function createDisplayWeapon(gun: Gun, parts: GunParts): THREE.Group {
+export function createDisplayWeapon(gun: Gun, parts: GunParts, onLoad?: () => void): THREE.Group {
   const root = new THREE.Group()
   const metal = finish(false, { value: 1 }, { value: new THREE.Color(0.74, 0.94, 1.18) })
   const anchor = (name: string, y: number, z: number) => {
@@ -696,6 +720,7 @@ export function createDisplayWeapon(gun: Gun, parts: GunParts): THREE.Group {
   if (gun === 'rifle') {
     const rifle = rifleModel(root, metal, parts)
     rifle.equip(parts)
+    if (onLoad) void rifle.ready.then(onLoad)
     if (!dot) {
       markings(rifle.sight)
       lensGlass(rifle.sight).material.side = THREE.DoubleSide
@@ -706,6 +731,7 @@ export function createDisplayWeapon(gun: Gun, parts: GunParts): THREE.Group {
   } else {
     const pistol = pistolModel(root, metal, parts)
     pistol.equip(parts)
+    if (onLoad) void pistol.ready.then(onLoad)
     anchor('optic', dot ? reflexHeight.pistol : -1, dot ? -44 : -17)
     anchor('magazine', parts.magazine === 'extended' ? -170 : -147, -10)
     anchor('muzzle', -23, -(tip + 200) * 0.5)
@@ -713,8 +739,9 @@ export function createDisplayWeapon(gun: Gun, parts: GunParts): THREE.Group {
   return root
 }
 
-export function createWeapon() {
+export function createWeapon(sceneColor?: THREE.Texture) {
   const scene = new THREE.Scene()
+  scene.environment = weaponProbe()
   const camera = new THREE.PerspectiveCamera(55, 16 / 9, 6, 2000)
   const rifle = new THREE.Group()
   scene.add(rifle)
@@ -736,18 +763,51 @@ export function createWeapon() {
 
   const metal = finish(false, illumination, rim),
     parts = batch()
-  const { body, sight, mag, bolt, equip } = rifleModel(rifle, metal)
+  const { body, sight, mag, rounds, bolt, equip, ready: receiverReady } = rifleModel(rifle, metal)
+  const exchange = magazineMotion('rifle', mag, rounds)
+  const firing = firingMotion('rifle')
   supportArm(parts)
   const fabric = finish(true, illumination, rim)
   const arm = parts.build(body, fabric)
   const anchor = new THREE.Vector3(-55, -140, -290)
   const rotated = new THREE.Vector3()
   triggerHand(parts)
-  parts.build(body, fabric)
+  const trigger = parts.build(body, fabric)
+  let gloves: ReturnType<typeof createGloves> | undefined
+  const handsReady = model(rifle, 'hands', (root) => {
+    gloves = createGloves(root)
+    body.add(root)
+    arm.visible = trigger.visible = false
+  })
   const print = markings(sight)
   const smoke = smokePuffs(body)
   const surface = lensGlass(sight),
     reticle = crosshairs(sight)
+  // The curved exit pupil reflects a defocused, inverted image of the
+  // current platform. Fade that coating away as the eye lines up with
+  // the magnified camera. No extra world draw or environment capture.
+  const pupil = { value: new THREE.Vector3() }
+  if (sceneColor)
+    surface.material.onBeforeCompile = (shader) => {
+      shader.uniforms.sceneColor = { value: sceneColor }
+      shader.uniforms.pupil = pupil
+      shader.fragmentShader =
+        'uniform sampler2D sceneColor; uniform vec3 pupil;\n' +
+        shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+        vec2 q=vMapUv*2.-1.;
+        float r2=dot(q,q);
+        vec2 uv=clamp(vec2(.50,.61)-q*(.37-.085*r2)+pupil.xy, .01,.99);
+        vec2 k=vec2(.009,.016);
+        vec3 detail=texture2D(sceneColor,uv).rgb*2.;
+        detail+=texture2D(sceneColor,uv+k).rgb+texture2D(sceneColor,uv-k).rgb;
+        detail+=texture2D(sceneColor,uv+vec2(k.x,-k.y)).rgb+texture2D(sceneColor,uv+vec2(-k.x,k.y)).rgb;
+        float glare=pupil.z*(1.-smoothstep(.72,1.,r2));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.006,.013,.024)+.097*min(detail,vec3(3.))*vec3(.73,.92,1.),.8*glare);
+        diffuseColor.a=max(diffuseColor.a,.73*glare);`,
+        )
+    }
   const { flash, light } = muzzle(body)
   parts.cylinder(0xd09247, 0, 0, 0, 5, 40)
   parts.cylinder(0xffcf76, 0, 0, 20, 6, 3)
@@ -764,11 +824,12 @@ export function createWeapon() {
   pistol.root.add(haze)
   const smokePistol = smokePuffs(haze)
   let walk = 0,
-    eject = 1,
-    previousKick = 0
+    eject = 1
 
   function update(s: WeaponState) {
     const lum = s.light ?? 1
+    scene.environmentIntensity = lum * 0.78
+    scene.environmentRotation.y = s.yaw
     illumination.value = lum
     rim.value.copy(s.rim)
     key.color.copy(sky).multiply(s.tint)
@@ -793,8 +854,7 @@ export function createWeapon() {
     rifle.visible = s.weapon === 'rifle'
     pistol.root.visible = s.weapon === 'pistol'
     knife.root.visible = s.weapon === 'knife'
-    const fired = s.kick > previousKick + 0.02
-    previousKick = s.kick
+    const fired = s.shot
     if (pistol.root.visible) {
       const tip = muzzleLength.pistol[s.parts.muzzle]
       fire.flash.position.z = -tip - 26
@@ -822,9 +882,13 @@ export function createWeapon() {
     const hip = 1 - a
     const phase = (start: number, end: number) => THREE.MathUtils.smoothstep(s.reload, start, end)
     const lift = phase(0, 0.25) - phase(0.73, 1)
-    const seat = Math.sin(pi * phase(0.52, 0.64))
-    const rack = phase(0.69, 0.76) - phase(0.76, 0.8)
-    const pulse = s.kick * (1 + 0.32 * s.kick)
+    const seat = phase(0.565, 0.602) - phase(0.602, 0.643)
+    const lock = s.empty ? phase(0.718, 0.749) - phase(0.749, 0.812) : 0
+    const rock = phase(0.17, 0.363) - phase(0.39, 0.56)
+    const retained = s.empty ? 0 : phase(0.614, 0.687) - phase(0.687, 0.738)
+    const rack = s.empty ? phase(0.68, 0.718) - phase(0.718, 0.757) : 0
+    const shot = firing(fired, raise > 0.9 ? 1 : s.dt, s.kick, s.parts.muzzle)
+    const pulse = shot.pitch
     smoke(fired, s.time, lum, -tip - 49)
     const throwArc = Math.sin(pi * s.grenade)
     const stride = s.move * hip
@@ -835,7 +899,12 @@ export function createWeapon() {
     // Shift the eye relief to keep the reticle clear of the front rail in ADS.
     sight.scale.z = 1 - 0.36 * a
     body.rotation.x = dot ? 0 : -0.073 * a
-    const x = (-62 * raise + 130 * hip + 7 * drift - 12 * s.swayX * hip - 25 * lift + 28 * throwArc) * narrow
+    const x =
+      (-62 * raise + 130 * hip + 7 * drift - 12 * s.swayX * hip - 25 * lift + 28 * throwArc) * narrow +
+      126 * (1 - narrow) * lift +
+      4 * shot.drive -
+      6 * seat +
+      6 * lock
     const y =
       (-62 + (dot ? 9 : 0) - 52 * (1 - narrow) + 2 * breath - 8 * s.swayY + s.crouch * 4) * hip -
       6 * Math.cos(2 * walk) * stride -
@@ -843,7 +912,10 @@ export function createWeapon() {
       165 * throwArc +
       (8 * hip - 3.4 * a) * pulse +
       37 * lift +
-      11 * seat -
+      14 * seat -
+      5 * retained -
+      5 * lock -
+      7 * rock -
       18 * rack -
       245 * raise +
       9 * settle -
@@ -851,13 +923,22 @@ export function createWeapon() {
     rifle.position.set(
       x,
       y,
-      -351 + (dot ? 162 : 213) * a + 27 * hip * pulse + 34 * lower - 42 * lift - 58 * raise + 8 * settle,
+      -351 +
+        (dot ? 162 : 213) * a +
+        11 * shot.drive +
+        27 * hip * pulse +
+        34 * lower -
+        (42 + 225 * (1 - narrow)) * lift -
+        58 * raise +
+        8 * settle,
     )
     rifle.rotation.set(
       hip * (0.105 + breath * 0.003 - s.swayY * 0.04) +
         pulse * (0.044 + 0.026 * hip) -
         0.22 * lower +
-        0.155 * lift -
+        0.155 * lift +
+        0.027 * seat -
+        0.018 * lock -
         0.31 * throwArc -
         0.52 * raise,
       hip * (0.14 * narrow - 0.05 * s.swayX) + 0.42 * lower + 0.29 * lift + 0.27 * raise + hip * 0.013 * pulse,
@@ -866,29 +947,33 @@ export function createWeapon() {
         1.02 * lift +
         0.23 * throwArc -
         0.76 * raise +
-        0.022 * pulse,
+        0.022 * pulse +
+        shot.bank +
+        0.047 * rock +
+        0.034 * seat -
+        0.022 * lock,
       'YXZ',
     )
-    // Release, pull, seat the new magazine and reach forward to rack the bolt.
-    const reach = phase(0.035, 0.19) - phase(0.59, 0.69)
-    const rackGrip = phase(0.59, 0.69) - phase(0.795, 0.95)
-    const out = phase(0.19, 0.35)
-    const back = phase(0.4, 0.575)
-    const swap = out - back
-    const swing = Math.sin(pi * (out + back))
-    mag.position.set(-38 * swap + 36 * swing, -310 * swap + 2 * seat, -44 * swap + 19 * swing)
-    mag.rotation.x = -0.093 * swap
-    mag.rotation.z = 0.18 * swing
-    arm.rotation.z = 0.18 * swing + 0.62 * rackGrip + 0.35 * reach
-    arm.position.set(
-      11 * reach - 42 * swap + 50 * swing - 148 * throwArc - 47 * rackGrip,
-      -92 * reach - 310 * swap + 2 * seat - 67 * throwArc + 9 * rackGrip,
-      165 * reach - 44 * swap + 19 * swing + 203 * rackGrip + 47 * rack,
-    )
-    // Keep the palm seated as the forearm rotates around it.
-    rotated.copy(anchor).applyQuaternion(arm.quaternion)
-    arm.position.add(anchor).sub(rotated)
-    bolt.position.z = 47 * rack + 34 * s.kick * s.kick
+    exchange(s.reload, s.empty)
+    // The charging handle locks rearward after the last round. Release
+    // only after seating the replacement. A chambered round stays put.
+    const heldOpen = s.empty ? (1 - phase(0.718, 0.757)) * 0.86 + 0.14 * rack : 0
+    bolt.position.z = Math.max(47 * heldOpen, 40 * shot.cycle)
+    if (gloves) gloves.update(s, mag, bolt, shot.trigger)
+    else {
+      const reach = phase(0.035, 0.19) - phase(0.59, 0.69)
+      const rackGrip = phase(0.59, 0.69) - phase(0.795, 0.95)
+      arm.rotation.z = mag.rotation.z + 0.62 * rackGrip + 0.35 * reach
+      arm.position.set(
+        11 * reach + mag.position.x - 148 * throwArc - 47 * rackGrip,
+        -92 * reach + mag.position.y - 67 * throwArc + 9 * rackGrip,
+        165 * reach + mag.position.z + 203 * rackGrip + bolt.position.z * rackGrip,
+      )
+      // Keep the palm seated as the forearm rotates around it.
+      rotated.copy(anchor).applyQuaternion(arm.quaternion)
+      arm.position.add(anchor).sub(rotated)
+    }
+    pupil.value.set(0.09 * s.swayX + 0.035 * drift + 0.12 * lift, -0.04 * breath + 0.09 * s.kick - 0.21 * lift, hip)
     surface.material.opacity = 1 - 0.38 * a
     reticle.visible = a > 0.35
     reticle.material.opacity = THREE.MathUtils.smoothstep(a, 0.35, 0.95)
@@ -909,5 +994,5 @@ export function createWeapon() {
       flash.material.rotation = Math.random() * 2 * pi
     }
   }
-  return { scene, camera, update }
+  return { scene, camera, update, ready: Promise.all([receiverReady, handsReady, pistol.ready]) }
 }

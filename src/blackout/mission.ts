@@ -271,6 +271,13 @@ const obstacles = [
 ]
 const bounds = [box(-9.4, 0, 1, 12, 90), box(0, -43.5, 20, 8, 1), box(0, 43.5, 20, 8, 1)]
 const solids = [...obstacles, ...bounds]
+// Order is shared with the station light grid. Only bullets hit the
+// suspended fixtures. They cannot obstruct an enemy's view of the player.
+export const stationTubes = Array.from({ length: 14 * 4 }, (_, i) =>
+  point([-6.8, -2.7, 2.7, 6.8][i % 4], 4.42, Math.floor(i / 4) * 6 - 39),
+)
+const fixtures = stationTubes.map(({ x, z }) => ({ ...box(x, z, 0.47, 4.69, 4.51), y1: 4.384 }))
+export const platformObstacles = obstacles
 const trainBox = box(11.1, 0, 3.25, 3.9, 96)
 const rangeWalls = [
   box(-10.5, -10, 1, 5, 26),
@@ -365,9 +372,29 @@ export type Enemy = Point & {
   charge: number
   flash: number
   damage: number
+  impactSide?: number
+  lensHit?: { x: number; y: number }
+  flight?: { x: number; z: number }
   yaw: number
   radius: number
 }
+// The patrol gimbal faces local +Z. Keep the optic's weak point at the
+// glass even when a crouching player is directly underneath the craft.
+export const patrolLensDepth = 0.391
+export const heavyScale = 1.38
+export function patrolPitch(e: Enemy, viewer: Point) {
+  const target = e.target ?? viewer
+  return clamp(Math.atan2(e.y - target.y, Math.hypot(target.x - e.x, target.z - e.z)), -0.33, 0.41)
+}
+
+function opticCenter(e: Enemy, viewer: Point, station: boolean) {
+  const patrol = station && !e.role
+  const pitch = patrol ? patrolPitch(e, viewer) : 0
+  const depth = patrol ? patrolLensDepth * (e.kind === 'heavy' ? heavyScale : 1) : e.radius * 0.71
+  const forward = Math.cos(pitch)
+  return offset(e, point(Math.sin(e.yaw) * forward, -Math.sin(pitch), Math.cos(e.yaw) * forward), depth)
+}
+
 // Shared by the physics, the bridge rig and the close-up camera.
 export const bootsPickup = point(4, 0.85, 25)
 export const gateZ = 12.1
@@ -397,6 +424,11 @@ export const waveLead = 0.85
 type Missile = { track: boolean; side: number; from: Point; at: Point; progress: number; radius: number }
 
 export type Sound =
+  | 'tube'
+  | 'clatter'
+  | 'ceramic'
+  | 'ricochet'
+  | 'splash'
   | 'ignition'
   | 'unfold'
   | 'rupture'
@@ -404,6 +436,9 @@ export type Sound =
   | 'knock'
   | 'boost'
   | 'blackout'
+  | 'startup'
+  | 'short'
+  | 'fuse'
   | 'emergency'
   | 'ready'
   | 'rifle'
@@ -434,11 +469,19 @@ export type Sound =
   | 'supply'
   | 'won'
   | 'lost'
+export type StrikeSurface = 'tile' | 'metal' | 'puddle' | 'glass'
+export type Breakup = { yaw: number; size: number; impulse: Point; flight: Point; critical: boolean }
 export type Event =
   | { type: 'sound'; name: Sound; at?: Point }
   | { type: 'tracer'; from: Point; to: Point; hostile: boolean }
-  | { type: 'mark'; at: Point; normal: Point }
-  | { type: 'burst'; at: Point; size: number }
+  | { type: 'mark'; at: Point; normal: Point; surface?: StrikeSurface; tube?: number }
+  | {
+      type: 'burst'
+      at: Point
+      size: number
+      contact?: { normal: Point; critical: boolean; lethal: boolean }
+      breakup?: Breakup
+    }
 export type Notice =
   | 'mall'
   | 'fuse'
@@ -470,6 +513,7 @@ export const challenge = {
   veteran: { damage: 1.45, delay: 0.83, health: 1.2 },
 }
 export class Mission {
+  readonly brokenLights = new Set<number>()
   readonly area: District
   readonly range?: { impacts: RangeImpact[] }
   private playerCover: Box[] = obstacles
@@ -602,6 +646,8 @@ export class Mission {
   flash = 0
   hit = 0
   critical = false
+  lethal = false
+  interrupted = 0
   points = 0
   pointsTime = 0
   frags = 0
@@ -1452,7 +1498,7 @@ export class Mission {
       }
     }
   }
-  private hurt(enemy: Enemy, amount: number, critical: boolean) {
+  private hurt(enemy: Enemy, amount: number, critical: boolean, origin = this.player) {
     if (enemy === this.boss && !this.coreExposed) {
       this.sound('click')
       if (this.noticeTime < 0.2) this.say('bridge', 2)
@@ -1469,13 +1515,25 @@ export class Mission {
     enemy.damage = 1
     this.hit = 1
     this.critical = critical
+    this.lethal = enemy.hp <= 0
     if (enemy.hp <= 0) {
+      this.interrupted = 0
       this.frags++
       this.points = (enemy.kind === 'heavy' ? 250 : 100) + (critical ? 50 : 0)
       this.pointsTime = 1
       this.score += this.points
       this.sound('kill', enemy)
-      this.events.push({ type: 'burst', at: enemy, size: 1.3 })
+      if (this.chapter === 1 && !this.range) {
+        const direction = offset(enemy, origin, -1)
+        const impulse = offset(
+          point(0, 0, 0),
+          direction,
+          (origin === this.player ? 2.6 : 5.4) / Math.max(0.1, distance(enemy, origin)),
+        )
+        const flight = point(enemy.flight?.x ?? 0, 0, enemy.flight?.z ?? 0)
+        const breakup = { yaw: enemy.yaw, size: enemy.kind === 'heavy' ? heavyScale : 1, impulse, flight, critical }
+        this.events.push({ type: 'burst', at: point(enemy.x, enemy.y, enemy.z), size: 1.3, breakup })
+      } else this.events.push({ type: 'burst', at: enemy, size: 1.3 })
       if (enemy === this.boss) {
         this.cancelBarrage(0)
         this.dropOrdnance()
@@ -1533,6 +1591,17 @@ export class Mission {
       stats.spread
     const d = bearing(this.yaw + (Math.random() - 0.5) * spread, this.pitch + (Math.random() - 0.5) * spread)
     let t = this.trace(p, d)
+    const station = this.chapter === 1 && !this.range
+    let fixture = -1
+    if (station && d.y > 0) {
+      for (let i = 0; i < fixtures.length; i++) {
+        const hit = hitBox(p, d, fixtures[i])
+        if (hit < t) {
+          fixture = i
+          t = hit
+        }
+      }
+    }
     let victim: Enemy | undefined
     for (const e of this.targets) {
       const hit = sphereHit(p, d, e, e.radius)
@@ -1547,15 +1616,70 @@ export class Mission {
     if (target) this.rangeHit(at, target.points)
     if (victim) {
       this.hits++
-      const optic = offset(victim, point(Math.sin(victim.yaw), 0, Math.cos(victim.yaw)), victim.radius * 0.71)
+      const optic = opticCenter(victim, p, this.chapter === 1)
       const critical = sphereHit(p, d, optic, victim === this.boss ? 0.85 : victim.radius * 0.38) < Infinity
+      const previous = victim.hp
       this.hurt(victim, sidearm ? (critical ? 145 : 63) : critical ? 95 : 38, critical)
+      // Record the entry normal while the target and the shot still share
+      // this simulation tick. A shield deflection must not confirm damage.
+      if (victim.hp < previous) {
+        const delta = offset(at, victim, -1)
+        const normal = offset(point(0, 0, 0), delta, 1 / Math.max(0.001, distance(at, victim)))
+        victim.impactSide = normal.x * Math.cos(victim.yaw) - normal.z * Math.sin(victim.yaw)
+        if (station && critical && !victim.role && !victim.lensHit) {
+          // Project the bullet onto the glass, in the same local axes as
+          // the YXZ camera joint. This stays with the sensor when it moves.
+          const front = offset(optic, victim, -1)
+          const reach = distance(optic, victim)
+          const dot = (a: Point, b: Point) => a.x * b.x + a.y * b.y + a.z * b.z
+          const slope = dot(front, d)
+          const u = Math.abs(slope) > 0.0001 ? dot(front, offset(optic, p, -1)) / slope : t
+          const mark = offset(offset(p, d, u), optic, -1)
+          const side = point(Math.cos(victim.yaw), 0, -Math.sin(victim.yaw))
+          const pitch = patrolPitch(victim, p)
+          const vertical = point(
+            Math.sin(victim.yaw) * Math.sin(pitch),
+            Math.cos(pitch),
+            Math.cos(victim.yaw) * Math.sin(pitch),
+          )
+          const x = dot(mark, side),
+            y = dot(mark, vertical)
+          const scale = 1 / Math.max((0.172 * reach) / patrolLensDepth, Math.hypot(x, y) / 0.78)
+          victim.lensHit = { x: x * scale, y: y * scale }
+        }
+        // A charged lens can be shorted before the weapon discharges.
+        // A hit on the shell, or destroying the target, has no stun bonus.
+        if (this.chapter === 1 && victim.target && critical && victim.hp > 0 && victim.charge > 0) {
+          victim.target = null
+          victim.charge = 0
+          victim.cooldown = 0.65
+          victim.stun = 0.88
+          victim.flight = undefined
+          this.interrupted = 0.84
+          this.sound('short', at)
+        }
+        this.events.push({ type: 'burst', at, size: 0.42, contact: { normal, critical, lethal: this.lethal } })
+      } else this.events.push({ type: 'burst', at, size: 0.22 })
     }
     if (!victim && t < maxRange) {
-      const normal = target ? point(0, 0, 1) : faceNormal(at, this.walls, this.area)
-      if (normal) this.events.push({ type: 'mark', at, normal })
+      const normal = target ? point(0, 0, 1) : fixture >= 0 ? point(0, -1, 0) : faceNormal(at, this.walls, this.area)
+      if (station && normal) {
+        const fresh = fixture >= 0 && !this.brokenLights.has(fixture)
+        if (fresh) this.brokenLights.add(fixture)
+        const floor = at.y < 0.001
+        const ceramic =
+          floor ||
+          columns.some(
+            (b) => at.x >= b.x1 - 0.001 && at.x <= b.x2 + 0.001 && at.z >= b.z1 - 0.001 && at.z <= b.z2 + 0.001,
+          )
+        const surface = fresh ? 'glass' : floor && at.x > 6.25 ? 'puddle' : ceramic ? 'tile' : 'metal'
+        this.events.push({ type: 'mark', at, normal, surface, tube: fixture >= 0 ? fixture : undefined })
+        this.sound(fresh ? 'tube' : surface === 'puddle' ? 'splash' : ceramic ? 'ceramic' : 'ricochet', at)
+      } else {
+        if (normal) this.events.push({ type: 'mark', at, normal })
+        this.events.push({ type: 'burst', at, size: 0.22 })
+      }
     }
-    if (t < maxRange) this.events.push({ type: 'burst', at, size: victim ? 0.42 : 0.22 })
     const barrel = offset(p, d, sidearm ? 0.52 : 0.75)
     const right = (sidearm ? 0.085 : 0.033) * (1 - this.aim)
     const down = (sidearm ? 0.087 : 0.081) * (1 - 0.38 * this.aim)
@@ -1630,6 +1754,7 @@ export class Mission {
     this.kick *= Math.exp(-dt * 13)
     this.flash = Math.max(0, this.flash - 20 * dt * this.stats.flash)
     this.hit = Math.max(0, this.hit - dt * 5)
+    this.interrupted = Math.max(0, this.interrupted - dt)
     const trigger = i.press || (i.fire && !this.held)
     this.held = i.fire
     const blade = this.weapon === 'knife'
@@ -1710,7 +1835,7 @@ export class Mission {
         this.sound('blast', b.p)
         for (const e of [...this.targets]) {
           const dist = distance(e, b.p)
-          if (dist < 8) this.hurt(e, Math.max(80, 430 - dist * 46), false)
+          if (dist < 8) this.hurt(e, Math.max(80, 430 - dist * 46), false, b.p)
         }
         this.bombs.splice(this.bombs.indexOf(b), 1)
       }
@@ -1728,6 +1853,12 @@ export class Mission {
       e.damage = Math.max(0, e.damage - dt * 7)
       e.flash = Math.max(0, e.flash - dt * 12)
       const t = this.time + e.id * 4
+      if (this.chapter === 1 && e.stun > 0) {
+        e.stun = Math.max(0, e.stun - dt)
+        // The rotors coast during sensor reset. Keep the drone above cover.
+        e.y = ease(e.y, e.stun > 0.28 ? 2.03 : 2.42, 7, dt)
+        continue
+      }
       if (this.chapter === 2) {
         const beam = bearing(this.yaw, this.pitch)
         const dot = ((e.x - p.x) * beam.x + (e.y - p.y) * beam.y + (e.z - p.z) * beam.z) / dist
@@ -1756,15 +1887,20 @@ export class Mission {
           const hold = interceptor ? 5 : perched ? 17 : heavy ? 9 : 10
           const s = clamp((dist - hold) / 5, -0.75, 1) * speed
           const strafe = interceptor ? Math.sin(t * 3.35) * 4.7 : Math.sin(t * 1.25) * speed * (perched ? 0.12 : 0.5)
-          slide(
-            e,
-            (Math.sin(yaw) * s + Math.cos(yaw) * strafe) * dt,
-            (Math.cos(yaw) * s - Math.sin(yaw) * strafe) * dt,
-            e.radius,
-            0,
-            this.airCover,
-            this.area,
-          )
+          let vx = Math.sin(yaw) * s + Math.cos(yaw) * strafe
+          let vz = Math.cos(yaw) * s - Math.sin(yaw) * strafe
+          if (this.chapter === 1) {
+            // Bank into the turn, then bleed lateral speed before locking
+            // the beam. The heavy airframe takes longer to change course.
+            const flight = (e.flight ??= { x: 0, z: 0 })
+            const brake =
+              e.cooldown > 0 && e.cooldown < 0.44 && dist < 26 && this.canSee(e, p)
+                ? 0.17 + 0.83 * (e.cooldown / 0.44)
+                : 1
+            vx = flight.x = ease(flight.x, vx * brake, heavy ? 4 : 7.8, dt)
+            vz = flight.z = ease(flight.z, vz * brake, heavy ? 4 : 7.8, dt)
+          }
+          slide(e, vx * dt, vz * dt, e.radius, 0, this.airCover, this.area)
         }
         const altitude = sniper
           ? 2.98 + 0.16 * Math.sin(t)
@@ -1797,6 +1933,7 @@ export class Mission {
           e.attacksHostages = false
           e.attacksBus = false
           e.target = { ...p }
+          e.flight = undefined
           e.charge = 0.001
           if (dist < 14 || sniper) this.sound('warn', e)
         }

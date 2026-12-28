@@ -10,6 +10,7 @@ const { outputText } = ts.transpileModule(source, {
 })
 const {
   Mission,
+  stationTubes,
   controls,
   distance,
   point,
@@ -1337,4 +1338,293 @@ test('fallen beams become solid on impact and only landing on the highest one op
   assert(!m.coreExposed && m.height === 0)
   m.hurt(boss, 500, true)
   assert.equal(boss.hp, hp - 100)
+})
+
+test('a round carries a frozen surface normal and distinguishes a lens strike from a hull strike', () => {
+  for (const offset of [0, -0.35, 0.35]) {
+    const m = new Mission()
+    const e = m.enemies[0]
+    Object.assign(e, { x: offset, y: m.player.y, z: 26, yaw: 0 })
+    m.tick({ ...controls(), fire: true }, dt)
+    const impacts = m.events.filter((event) => event.type === 'burst' && event.contact)
+    assert.equal(impacts.length, 1)
+    const { normal, critical, lethal } = impacts[0].contact
+    assert.equal(critical, offset === 0)
+    assert.equal(lethal, false)
+    assert.ok(Math.abs(Math.hypot(normal.x, normal.y, normal.z) - 1) < 1e-6)
+    assert.ok(normal.z > 0)
+    if (offset) assert.equal(Math.sign(e.impactSide), -Math.sign(offset))
+    const recorded = { ...normal }
+    e.x += 4
+    assert.deepEqual(normal, recorded)
+  }
+})
+
+test('a fatal shot yields a single hull impact and a separate destruction burst', () => {
+  const m = new Mission()
+  const e = m.enemies[0]
+  Object.assign(e, { x: 0, y: m.player.y, z: 26, hp: 1, yaw: 0 })
+  m.tick({ ...controls(), fire: true }, dt)
+  const bursts = m.events.filter((e) => e.type === 'burst')
+  assert.deepEqual([m.frags, m.shots, m.hits, m.lethal], [1, 1, 1, true])
+  assert.equal(bursts.filter((b) => b.contact?.lethal).length, 1)
+  assert.equal(bursts.filter((b) => b.size > 1).length, 1)
+})
+
+test('the Warden shield deflects bullets without a damage confirmation', () => {
+  const m = new Mission('standard', 5)
+  const hp = m.boss.hp
+  Object.assign(m.boss, { x: 0, y: m.player.y, z: m.player.z - 5 })
+  m.tick({ ...controls(), fire: true }, dt)
+  assert.equal(countSound(m, 'click'), 1)
+  assert.equal(m.boss.hp, hp)
+  assert.equal(
+    m.events.some((e) => e.type === 'burst' && e.contact),
+    false,
+  )
+  assert.equal(m.hit, 0)
+})
+
+// Validate the browser assets independently of a running Blender installation.
+// Socket names are the attachment points used by the live rig and the armory.
+test('the packaged Blender assets decode with the game loader and retain their moving parts', async () => {
+  const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js')
+  await MeshoptDecoder.ready
+  for (const [file, nodes] of Object.entries({
+    ar08: ['AR08_Body', 'AR08_Optic'],
+    pistol: ['Pistol_Frame', 'Pistol_Slide'],
+    hands: [
+      'Support',
+      'SleeveL',
+      'SleeveR',
+      'ThumbL',
+      'ThumbTipL',
+      'IndexR',
+      'IndexRTip',
+      ...[0, 1, 2, 3].flatMap((i) => ['FingerL' + i, 'FingerL' + i + 'Tip']),
+    ],
+    satchel: ['Lost property'],
+    wreckage: ['Motor', 'Lens', 'Plate', 'Core'],
+    patrol: [
+      'Patrol_Hull',
+      'Patrol_Armor',
+      'Patrol_Left',
+      'Patrol_Right',
+      'Patrol_Gimbal',
+      'Patrol_Lights',
+      'Rotor_Left',
+      'Rotor_Right',
+    ],
+    bench: ['HaejinBench', 'EveningEdition'],
+    radio: ['RadioBody', 'RadioScreen', 'RadioLED'],
+    relay: ['RelayCabinet', 'RelayHandle'],
+    turnout: ['TurnoutBody', 'TurnoutLever', 'TurnoutLamp'],
+    metro: ['DoorBay', 'ShutLeaf', 'SlidingLeaf', 'Vestibule'],
+  })) {
+    const glb = await readFile(new URL('../public/games/seoul-blackout/models/' + file + '.glb', import.meta.url))
+    assert.equal(glb.toString('ascii', 0, 4), 'glTF')
+    assert.equal(glb.readUInt32LE(8), glb.length)
+    const end = 20 + glb.readUInt32LE(12)
+    const data = JSON.parse(glb.toString('utf8', 20, end))
+    const binary = glb.subarray(end + 8)
+    for (const node of nodes)
+      assert.ok(
+        data.nodes.some((n) => n.name === node),
+        file + ' lacks ' + node,
+      )
+    if (file === 'hands') assert.equal(data.skins[0].joints.length, 24)
+    if (file === 'ar08' || file === 'pistol') assert.ok(data.materials.some((m) => m.name === 'AR08_Coating'))
+    for (const view of data.bufferViews) {
+      const compression = view.extensions?.EXT_meshopt_compression
+      if (!compression) continue
+      const { count, byteStride, byteOffset = 0, byteLength, mode, filter } = compression
+      assert.equal(count * byteStride, view.byteLength)
+      const src = binary.subarray(byteOffset, byteOffset + byteLength)
+      assert.equal(src.length, byteLength)
+      MeshoptDecoder.decodeGltfBuffer(new Uint8Array(view.byteLength), count, byteStride, src, mode, filter)
+    }
+  }
+})
+
+function lockedPatrol(x = 0) {
+  const m = new Mission('standard', 1)
+  const drone = m.enemies[0]
+  m.enemies = [drone]
+  Object.assign(drone, { x, y: m.player.y, z: 26, hp: 240, yaw: 0, charge: 0.66, target: { ...m.player } })
+  m.tick({ ...controls(), fire: true }, dt)
+  return { m, drone }
+}
+
+test('hitting a live patrol lens cancels exactly one lock and permits a later reacquisition', () => {
+  const { m, drone } = lockedPatrol()
+  assert.ok(m.critical && m.interrupted > 0)
+  assert.equal(countSound(m, 'short'), 1)
+  assert.equal(drone.target, null)
+  assert.ok(drone.stun > 0 && !drone.charge)
+  advance(m, 0.66)
+  assert.equal(m.hp, 100)
+  assert.equal(countSound(m, 'laser'), 0)
+  advance(m, 1.04)
+  assert.equal(drone.stun, 0)
+  assert.equal(m.interrupted, 0)
+  assert.ok(drone.target && drone.charge > 0)
+  assert.equal(countSound(m, 'short'), 1)
+})
+
+test('a shot hitting the shell does not cancel an incoming patrol shot', () => {
+  const { m, drone } = lockedPatrol(0.35)
+  assert.equal(m.critical, false)
+  assert.equal(countSound(m, 'short'), 0)
+  assert.equal(drone.stun, 0)
+  advance(m, 0.55)
+  assert.equal(countSound(m, 'laser'), 1)
+  assert.ok(m.hp < 100)
+})
+
+test('the weak point follows the tilted glass above a crouching player', () => {
+  for (const heavy of [false, true]) {
+    for (const [height, critical] of [
+      [-0.12, true],
+      [0.27, false],
+    ]) {
+      const m = new Mission('standard', 1)
+      m.crouch = 1
+      m.player = point(0, 1, 33)
+      const drone = m.enemies[0]
+      m.enemies = [drone]
+      Object.assign(drone, {
+        x: 0,
+        y: 2.8,
+        z: 28.5,
+        hp: 300,
+        yaw: 0,
+        charge: 0.66,
+        target: { ...m.player },
+        kind: heavy ? 'heavy' : 'scout',
+        radius: heavy ? 0.76 : 0.54,
+      })
+      // Aim just inside the bottom of the glass, then at the top casing.
+      const pitch = Math.atan2(1.8, 4.5)
+      const reach = 0.391 * (heavy ? 1.38 : 1)
+      m.pitch = Math.atan2(1.8 + height * (heavy ? 1.38 : 1) - Math.sin(pitch) * reach, 4.5 - Math.cos(pitch) * reach)
+      m.tick({ ...controls(), crouch: true, fire: true }, dt)
+      assert.equal(m.hits, 1)
+      assert.equal(m.critical, critical)
+      assert.equal(drone.stun > 0, critical)
+    }
+  }
+})
+
+test('a lethal lens shot destroys the drone without an extra shutdown sound', () => {
+  const m = new Mission()
+  const drone = m.enemies[0]
+  Object.assign(drone, { x: 0, y: m.player.y, z: 26, hp: 1, yaw: 0, charge: 0.88, target: { ...m.player } })
+  m.tick({ ...controls(), fire: true }, dt)
+  assert.deepEqual(
+    [m.lethal, m.critical, m.interrupted, countSound(m, 'short'), countSound(m, 'kill')],
+    [true, true, 0, 0, 1],
+  )
+})
+
+function fireAt(m, target) {
+  const p = m.player
+  m.yaw = Math.atan2(target.x - p.x, p.z - target.z)
+  m.pitch = Math.atan2(target.y - p.y, Math.hypot(target.x - p.x, target.z - p.z))
+  m.tick({ ...controls(), fire: true }, dt)
+  return m.events.find((e) => e.type === 'mark')
+}
+
+test('only the first shot breaks a lamp, even across power restoration, and a retry starts intact', () => {
+  assert.equal(stationTubes.length, 56)
+  const m = new Mission()
+  m.enemies = []
+  const lamp = stationTubes[46]
+  assert.deepEqual(lamp, point(2.7, 4.42, 27))
+  const mark = fireAt(m, lamp)
+  assert.equal(mark.surface, 'glass')
+  assert.deepEqual([...m.brokenLights], [46])
+  assert.equal(countSound(m, 'tube'), 1)
+  assert.equal(m.hits, 0)
+  assert.deepEqual(m.events.find((e) => e.type === 'tracer').to, mark.at)
+  m.power = 2
+  advance(m, 0.21)
+  m.events = []
+  const second = fireAt(m, lamp)
+  assert.equal(second.surface, 'metal')
+  assert.equal(countSound(m, 'tube'), 0)
+  assert.equal(m.brokenLights.size, 1)
+  assert.equal(new Mission().brokenLights.size, 0)
+})
+
+test('the near drone and station columns shield an overhead fixture from shots', () => {
+  const m = new Mission()
+  const p = m.player,
+    lamp = stationTubes[46]
+  const e = m.enemies[0]
+  m.enemies = [e]
+  Object.assign(e, { x: (p.x + lamp.x) / 2, y: (p.y + lamp.y) / 2, z: (p.z + lamp.z) / 2 })
+  assert.equal(fireAt(m, lamp), undefined)
+  assert.equal(m.brokenLights.size, 0)
+  assert.equal(m.hits, 1)
+  const shielded = new Mission()
+  shielded.enemies = []
+  shielded.player = point(2.2, 1.64, 33)
+  assert.equal(fireAt(shielded, point(6.8, 4.42, 39)).surface, 'tile')
+  assert.equal(shielded.brokenLights.size, 0)
+})
+
+test('fragile lighting and platform surface types never leak into the indoor practice range', () => {
+  const m = new Mission('standard', 1, defaultLoadout(), 'rifle')
+  const mark = fireAt(m, point(2.7, 4.42, -3))
+  assert.equal(mark.surface, undefined)
+  assert.equal(m.brokenLights.size, 0)
+  assert.equal(mark.normal.y, -1)
+})
+
+test('platform impacts select tile, trackside water and metal responses without crediting kills', () => {
+  for (const [x, z, at, surface, sound] of [
+    [0, 33, point(0, 0, 31), 'tile', 'ceramic'],
+    [7.2, 31, point(7.2, 0, 29), 'puddle', 'splash'],
+    [3.4, 23, point(3.4, 1.2, 19.65), 'metal', 'ricochet'],
+  ]) {
+    const m = new Mission()
+    m.enemies = []
+    m.player = point(x, 1.64, z)
+    const mark = fireAt(m, at)
+    assert.equal(mark.surface, surface)
+    assert.equal(countSound(m, sound), 1)
+    assert.equal(m.hits + m.frags + m.score, 0)
+    assert.equal(m.events.filter((e) => e.type === 'mark').length, 1)
+  }
+})
+
+test('a cracked optic keeps its local mark until the drone goes down', () => {
+  const { m, drone } = lockedPatrol(0.081)
+  assert.ok(drone.lensHit.x < 0)
+  assert.ok(Math.hypot(drone.lensHit.x, drone.lensHit.y) < 1)
+  const mark = { ...drone.lensHit }
+  advance(m, 0.55)
+  assert.deepEqual(drone.lensHit, mark)
+  assert.equal(lockedPatrol(0.35).drone.lensHit, undefined)
+})
+
+test('a breakup captures momentum at impact and an explosion throws parts away from the blast', () => {
+  for (const explosive of [false, true]) {
+    const m = new Mission()
+    const drone = m.enemies[0]
+    m.enemies = [drone]
+    Object.assign(drone, { kind: 'heavy', hp: 1, x: 0, y: m.player.y, z: 26, flight: { x: -1.78, z: 0.49 }, yaw: 0.18 })
+    if (explosive) {
+      m.bombs.push({ p: point(-1, 0.3, 25), life: 0.001, v: point(0, 0, 0) })
+      m.tick(controls(), dt)
+    } else fireAt(m, drone)
+    const burst = m.events.find((e) => e.breakup)
+    assert.ok(burst.breakup.size > 1)
+    assert.ok(explosive ? burst.breakup.impulse.x > 0 && burst.breakup.impulse.y > 0 : burst.breakup.impulse.z < 0)
+    assert.equal(burst.breakup.flight.x, -1.78)
+    drone.flight.x = 100
+    drone.x = 12
+    assert.equal(burst.at.x, 0)
+    assert.equal(burst.breakup.flight.x, -1.78)
+  }
 })

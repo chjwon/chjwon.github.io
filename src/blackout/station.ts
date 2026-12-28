@@ -1,7 +1,18 @@
 import * as THREE from 'three'
+import { releaseModel } from './asset'
+import { createMetro } from './metro'
 import { Art, stationAtlas } from './station-art'
+import { createStationDetails } from './station-detail'
+import { damagedFixtures, tubeShader } from './station-fixtures'
 import { createFloor } from './station-floor'
-import { cableSparks, emergencyLamps, powerShader, powerUniforms, type PowerUniforms } from './station-lighting'
+import {
+  cableSparks,
+  suspendedMist,
+  emergencyLamps,
+  powerShader,
+  powerUniforms,
+  type PowerUniforms,
+} from './station-lighting'
 
 type Face = 'x' | '-x' | 'z' | '-z' | 'y' | '-y'
 type Point = [number, number, number]
@@ -112,6 +123,7 @@ class Glows {
           vec2 levels=powerAt(position.xz);
           float backup=position.x>13.? .43 : position.y>4.25 ? 0. : .29;
           float gain=moving?1.:levels.x+levels.y*backup;
+          if(!moving&&abs(position.y-4.34)<.001)gain*=tubeAt(position.xz);
           light=tint*gain*exp(-p.z*p.z*.0005);
           int k=gl_VertexID%4;
           uvGlow=vec2(k==0||k==3?-1.:1.,k<2?-1.:1.);
@@ -526,28 +538,39 @@ export function createStation(scene: THREE.Scene) {
   scene.add(sky, key, rim)
   const grid = powerUniforms(scene.fog.color)
   const haze = emergencyLamps(grid)
+  const fixtures = damagedFixtures(scene, grid)
   const tex = stationAtlas(rng)
+  const floor = createFloor(scene, rng, grid)
   const material = new THREE.MeshBasicMaterial({ map: tex, vertexColors: true })
   // Fixed light placement keeps the station architecture to a single
   // opaque draw. The train picks up the same moving light and shadow bands.
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, grid)
+    Object.assign(shader.uniforms, grid, { stationRelief: floor.relief })
     shader.vertexShader =
-      'varying vec3 stationPos,stationNormalWS;\n' +
+      tubeShader +
+      'varying vec3 stationPos,stationLocal,stationNormalWS;\n' +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nstationPos=(modelMatrix*vec4(position,1.)).xyz; stationNormalWS=mat3(modelMatrix)*normal;',
+        `#include <begin_vertex>
+        stationLocal=position;
+        stationPos=(modelMatrix*vec4(position,1.)).xyz;
+        stationNormalWS=mat3(modelMatrix)*normal;
+        // Collapse only the two lit glass diffusers. Retain housing,
+        // hangers and end plates for the suspended remains.
+        if(damagedTubes&&abs(position.y-4.42)<.04&&color.r>.4&&tubeAt(position.xz)<.5)
+          transformed=vec3(0.);`,
       )
     shader.fragmentShader =
       powerShader +
-      'varying vec3 stationPos,stationNormalWS;\n' +
+      'uniform sampler2D stationRelief;\n' +
+      'varying vec3 stationPos,stationLocal,stationNormalWS;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
       #include <color_fragment>
       vec3 p=stationPos;
       vec2 state=powerAt(p.xz);
-      float mains=state.x;
+      float mains=state.x*(.35+.65*tubePool(p.xz));
       float backup=state.y;
       float level=max(max(diffuseColor.r,diffuseColor.g),diffuseColor.b);
       float standard=1.-smoothstep(.24,.79,level);
@@ -562,7 +585,42 @@ export function createStation(scene: THREE.Scene) {
         vec3 tint=vec3(.77+alt-pool*.41)+cool*(cyan*.8+led*.7)+vec3(2.4,.41,.14)*alarm;
         tint*=.33+.67*smoothstep(.02,1.41,p.y);
         if(p.y<.04) tint=max(tint,vec3(.42));
-        vec3 mapColor=diffuseColor.rgb;
+        // Isolate surface types by atlas cell. Signs and displays retain
+        // their sharp ink, and relief travels with each moving carriage.
+        vec2 cell=floor(vMapUv*vec2(4.,8.));
+        float id=cell.x+4.*(7.-cell.y);
+        vec3 n=stationNormalWS;
+        vec3 axis=abs(n);
+        vec2 face=vec2(stationLocal.x*(1.-axis.x)+stationLocal.z*axis.x,
+                       stationLocal.y*(1.-axis.y)+stationLocal.z*axis.y);
+        float ceramic=float(id==${Art.Tiles}.);
+        float shutter=float(id==${Art.Shutter}.);
+        float iron=float(id==${Art.Steel}.||id==${Art.Bars}.);
+        float strip=float(id==${Art.Tactile}.);
+        float worn=(ceramic+iron+shutter+strip)*standard;
+        vec3 relief=texture2D(stationRelief,face*.73).rgb;
+        vec3 runoff=texture2D(stationRelief,face*vec2(.21,.031)).rgb;
+        float grime=smoothstep(.38,.68,1.-runoff.b+.25*(.5-relief.b));
+        float wetness=(grime*.54+.38*smoothstep(4.,9.,p.x))*worn;
+        float floorLine=exp(-abs(p.y-.34)*3.6)*smoothstep(6.,8.8,-p.x);
+        float drip=(.19+.32*floorLine+.14*ceramic)*grime;
+        float speckle=clamp(1.+(relief.b-.52)*.83,.47,1.39);
+        vec3 weather=mix(vec3(1.),vec3(.55,.477,.38),drip*1.35);
+        float stripPhase=fract(vMapUv.x*20.);
+        float contact=mix(1.,.72+.28*smoothstep(.01,.17,stripPhase),strip);
+        vec3 mapColor=diffuseColor.rgb*mix(vec3(1.),weather*speckle*contact,worn);
+        // Glazed tile rolls into dark grout. Lath ridges break the
+        // rolling shutters' long highlights into individual strips.
+        vec2 tile=fract(vMapUv*vec2(24.,48.))-.5;
+        vec2 bead=sign(tile)*smoothstep(.435,.5,abs(tile));
+        float groove=sin(vMapUv.y*1608.495);
+        vec2 bump=(relief.rg-.5)*(.059+.058*wetness);
+        bump+=ceramic*.084*bead;
+        bump.y+=shutter*groove*.21;
+        bump.x+=strip*sin(stripPhase*6.283)*.158;
+        vec3 tangent=vec3(1.-axis.x,0.,axis.x);
+        vec3 bitangent=vec3(0.,1.-axis.y,axis.y);
+        n=normalize(n+worn*(tangent*bump.x+bitangent*bump.y));
         vec3 lit=mapColor*mix(vec3(1.),tint,standard);
         float dz=mod(p.z+6.,12.)-6.;
         vec3 lamp=vec3(abs(p.x)-3.64,p.y-3.65,dz);
@@ -580,7 +638,6 @@ export function createStation(scene: THREE.Scene) {
         if(p.x>9.24) evac+=lit*.57;
         // Couple the floor wash to the structure. Steel and glazing pick
         // up the tube nearest to the reflected ray, with grazing Fresnel.
-        vec3 n=stationNormalWS;
         vec3 view=normalize(cameraPosition-p);
         vec3 ray=reflect(-view,n);
         float fresnel=pow(clamp(1.-dot(n,view),0.,1.),3.);
@@ -595,18 +652,26 @@ export function createStation(scene: THREE.Scene) {
         vec3 storefront=mix(vec3(.46,.53,.62),vec3(.84,.56,.29),1.-smoothstep(5.,6.,abs(mod(p.z+18.,36.)-18.)));
         diffuse+=store*storefront*(mapColor*.85+.013)*(mains+backup*.57);
         vec3 specLight=vec3(0.);
-        if(ray.y>.014){
+        if(abs(ray.y)>.014 && (4.41-p.y)*ray.y>0.){
           vec2 high=p.xz+ray.xz*(4.41-p.y)/ray.y;
           vec2 tube=vec2(abs(abs(high.x)-2.7),abs(abs(high.x)-6.8));
           float mask=exp(-min(tube.x,tube.y)*3.8)*smoothstep(.18,.85,abs(mod(high.y,6.)-3.));
-          specLight+=mask*mains*(high.x>5.?vec3(1.,.72,.48):vec3(.76,.86,.9));
+          specLight+=mask*tubeAt(high)*mains*(high.x>5.?vec3(1.,.72,.48):vec3(.76,.86,.9));
           vec2 battery=p.xz+ray.xz*(3.66-p.y)/ray.y;
           vec2 lensDelta=vec2(abs(battery.x)-3.64,mod(battery.y+6.,12.)-6.);
-          specLight+=backup*vec3(1.,.072,.022)*exp(-length(lensDelta)*1.74);
+          specLight+=backup*vec3(1.,.072,.022)*exp(-length(lensDelta)*1.74)*step(0.,(3.66-p.y)*ray.y);
         }
         float nearTrack=smoothstep(6.,9.,p.x);
         specLight+=(vec3(.12,.19,.24)*edge*(.58+.42*cos(p.z*1.047))+warm*.34+field*.27)*(mains+backup);
-        diffuse+=specLight*(.03+.33*fresnel)*(.14+.86*standard);
+        // Cool strips rake across the glazed wall. Recesses where the
+        // deck meets the support grid collect dirt and receive less bounce.
+        float nearSoffit=smoothstep(4.88,5.78,p.y);
+        float gridEdge=abs(mod(p.z+1.5,3.)-1.5);
+        float cavity=nearSoffit*exp(-gridEdge*3.3);
+        diffuse*=1.-worn*(.48*cavity+.32*floorLine);
+        float sheen=1.+worn*(.28+wetness+.54*ceramic-.46*strip);
+        diffuse+=specLight*(.03+.33*fresnel)*(.14+.86*standard)*sheen;
+        diffuse+=(field+trackLight+warm*backup)*worn*wetness*.08*fresnel;
         diffuse+=vec3(1.,.77,.52)*headlamp(p)*(mapColor+.14);
         if(p.x>9.24) {
           float carriageRail=.5+.5*cos(p.z*1.047);
@@ -616,14 +681,14 @@ export function createStation(scene: THREE.Scene) {
         bool lens=all(lessThan(abs(lamp),vec3(.149,.095,.197)));
         if(lens)diffuse=vec3(1.75,.22,.075)*backup*(1.+.35*step(p.y,3.60))+vec3(.093,.023,.014)*mains;
         if(abs(p.y-4.42)<.04&&level>.4)diffuse=mapColor*(1.63*mains+.018*backup);
-        diffuse+=vec3(.28,.64,1.)*arcGlow(p)*backup*(mapColor*4.+.082);
+        diffuse+=vec3(.28,.64,1.)*(arcGlow(p)*backup+fault(p))*(mapColor*4.+.082);
         diffuseColor.rgb=diffuse+flare(p)*vec3(1.,.45,.17)*(.29+mapColor);
       }else {
         diffuseColor.rgb*=(.72+.25*cos(p.y*1.56+p.x*.09))*(.056+.944*mains+backup*.58);
       }`,
       )
   }
-  const floor = createFloor(scene, rng, grid)
+  createStationDetails(scene, grid)
   const b = new Batch(),
     glow = new Glows(),
     incoming = new Batch()
@@ -638,6 +703,8 @@ export function createStation(scene: THREE.Scene) {
   const boards = incoming.mesh(material)
   boards.visible = false
   const sparks = cableSparks(grid, rng)
+  const mist = suspendedMist(grid, rng)
+  scene.add(mist)
   scene.add(station, lights, boards, haze, sparks)
 
   const coach = new THREE.Group()
@@ -647,6 +714,7 @@ export function createStation(scene: THREE.Scene) {
   const lamps = headlights.mesh(grid, true),
     shell = body.mesh(material)
   coach.add(shell, lamps, left, right)
+  const trainReady = createMetro(coach, left, right, grid)
   coach.position.z = -115
   scene.add(coach)
   let open = 0,
@@ -660,7 +728,22 @@ export function createStation(scene: THREE.Scene) {
   const fog = scene.fog.color,
     bg = scene.background
   return {
-    setReflections: floor.setReflections,
+    ready: Promise.all([floor.ready, trainReady]),
+    splash: floor.splash,
+    clearWaves: floor.clearWaves,
+    grid,
+    setReflections(enabled: boolean) {
+      floor.setReflections(enabled)
+      mist.visible = enabled && grid.arcs.value > 0
+    },
+    // Sample the same bank and six-metre bay as powerAt in the surface shader.
+    illumination(x: number, z: number) {
+      const bay = Math.floor(z / 6) * 6 + 3
+      const { y: a, z: b } = grid.circuit.value
+      const ramp = (time: number, node: number) =>
+        THREE.MathUtils.smoothstep(time - Math.abs(bay - node) * 0.014, 0, 0.23)
+      return THREE.MathUtils.lerp(ramp(a, 13), ramp(b, -16), THREE.MathUtils.smoothstep(x, -1.85, 1.85))
+    },
     update(
       time: number,
       dt: number,
@@ -670,6 +753,7 @@ export function createStation(scene: THREE.Scene) {
       intro = 1,
       muzzle?: THREE.Vector3,
       flash = 0,
+      brokenLights?: ReadonlySet<number>,
     ) {
       if (previous < 0 || time < priorTime || power < previous) {
         previous = power
@@ -682,7 +766,8 @@ export function createStation(scene: THREE.Scene) {
       const a = power >= 1 ? time - aStart : -1,
         b = power >= 2 ? time - bStart : -1
       grid.circuit.value.set(intro, a, b, time)
-      sparks.visible = grid.arcs.value > 0 && intro > 0.52 && a < 1.01
+      fixtures.update(brokenLights)
+      sparks.visible = grid.arcs.value > 0 && intro > 0.326 && a < 1.01
       grid.muzzleLight.value.set(muzzle?.x ?? 0, muzzle?.y ?? 0, muzzle?.z ?? 0, muzzle ? flash : 0)
       const smooth = THREE.MathUtils.smoothstep
       const initial = 1 - smooth(intro, 0.2, 0.36)
@@ -707,17 +792,17 @@ export function createStation(scene: THREE.Scene) {
       right.position.z = -33 + spread
     },
     dispose() {
+      releaseModel(coach)
       scene.remove(sky, key, rim, station, lights, boards, coach, haze, sparks)
       sparks.geometry.dispose()
       sparks.material.dispose()
+      fixtures.dispose()
       floor.dispose()
       grid.stationNormal.value.dispose()
       grid.stationBackup.value.dispose()
-      tex.dispose()
-      material.dispose()
-      for (const mesh of [station, lights, lamps, shell, left, boards]) mesh.geometry.dispose()
+      // The platform and carriage share the atlas and its material.
+      for (const mesh of [station, lights, boards]) mesh.geometry.dispose()
       lights.material.dispose()
-      lamps.material.dispose()
       haze.material.dispose()
       haze.geometry.dispose()
     },

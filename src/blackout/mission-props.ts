@@ -1,9 +1,10 @@
 import * as T from 'three'
+import { model, stationFinish } from './asset'
 import { logbook, shelter, stationLift, turnout, type Chapter, type Mission } from './mission'
 
 // Physical controls stay legible in the emergency lighting, even with the
 // player's flashlight off. All materials are owned by the world scene.
-export function createMissionProps(scene: T.Scene, chapter: Chapter) {
+export function createMissionProps(scene: T.Scene, chapter: Chapter, probe: T.Texture | null) {
   const root = new T.Group()
   scene.add(root)
   const unit = new T.BoxGeometry()
@@ -75,13 +76,16 @@ export function createMissionProps(scene: T.Scene, chapter: Chapter) {
       return door
     })
     sign(root, '비상 대피소', 'WEST   /   SHELTER   04', 0, 2.76, 0.25, 2.34, 0.62, '#194838')
-    return (m: Mission, dt: number) => {
-      for (let i = 0; i < doors.length; i++) {
-        const side = i ? 1 : -1
-        const d = doors[i]
-        if (!m.rescued) d.position.x = side * 0.61
-        else d.position.x = T.MathUtils.damp(d.position.x, side * 1.65, 4.3, dt)
-      }
+    return {
+      ready: Promise.resolve(),
+      update(m: Mission, dt: number) {
+        for (let i = 0; i < doors.length; i++) {
+          const side = i ? 1 : -1
+          const d = doors[i]
+          if (!m.rescued) d.position.x = side * 0.61
+          else d.position.x = T.MathUtils.damp(d.position.x, side * 1.65, 4.3, dt)
+        }
+      },
     }
   }
   const [lx, lz, , , depth] = stationLift
@@ -97,16 +101,31 @@ export function createMissionProps(scene: T.Scene, chapter: Chapter) {
   box(base, 0, 0.72, 0.403, 0.92, 0.92, 0.02, 0x202b2d)
   box(base, 0, 0.14, 0, 1.14, 0.21, 0.86, 0x1b2427)
   for (let k = 0; k < 5; k++) box(base, 0, 0.38 + 0.054 * k, 0.425, 0.68, 0.027, 0.024, 0x11181b)
-  sign(base, '선로 전환기  C', 'DONGHO   /   POINTS  03', 0, 0.951, 0.421, 0.85, 0.285, '#774123')
-  sign(base, '선로 전환기  C', 'DONGHO   /   POINTS  03', 0, 0.951, -0.405, 0.85, 0.285, '#774123').rotation.y = Math.PI
+  sign(root, '선로 전환기  C', 'DONGHO   /   POINTS  03', 0, 0.951, 0.438, 0.85, 0.285, '#774123')
+  sign(root, '선로 전환기  C', 'DONGHO   /   POINTS  03', 0, 0.951, -0.438, 0.85, 0.285, '#774123').rotation.y = Math.PI
   const lever = new T.Group()
   lever.position.y = 1.31
-  root.add(lever)
+  base.add(lever)
   box(lever, 0, 0.18, 0, 0.055, 0.43, 0.07, 0x735445)
   box(lever, 0, 0.404, 0, 0.3, 0.084, 0.092, 0xca6a23)
-  box(root, 0, 1.31, 0, 0.19, 0.12, 0.55, 0x212a31)
-  const lamp = box(root, 0.37, 1.36, 0, 0.13, 0.13, 0.13, 0xff8628)
+  box(base, 0, 1.31, 0, 0.19, 0.12, 0.55, 0x212a31)
+  const lamp = box(base, 0.37, 1.36, 0, 0.13, 0.13, 0.13, 0xff8628)
   lamp.material = lamp.material.clone()
+  let arm: T.Object3D = lever
+  let beacon: T.MeshStandardMaterial | undefined
+  const ready = model(root, 'turnout', (unit) => {
+    const handle = unit.getObjectByName('TurnoutLever')
+    const cap = unit.getObjectByName('TurnoutLamp')
+    if (!unit.getObjectByName('TurnoutBody') || !handle || !cap) throw Error('Missing turnout parts')
+    stationFinish(unit, probe)
+    cap.traverse((o) => {
+      if (o instanceof T.Mesh && o.material instanceof T.MeshStandardMaterial) beacon = o.material
+    })
+    arm = handle
+    arm.rotation.z = lever.rotation.z
+    root.add(unit)
+    base.visible = false
+  })
   const kit = new T.Group()
   kit.position.set(logbook.x, 1.36, logbook.z)
   scene.add(kit)
@@ -117,9 +136,24 @@ export function createMissionProps(scene: T.Scene, chapter: Chapter) {
   box(kit, -0.46, 0.09, 0, 0.33, 0.18, 0.27, 0x929c8c)
   box(kit, -0.46, 0.091, 0.14, 0.096, 0.028, 0.01, 0xac3e28)
   box(kit, -0.46, 0.091, 0.14, 0.028, 0.096, 0.01, 0xac3e28)
-  return (m: Mission) => {
-    lever.rotation.z = m.routed ? 0.78 : -0.78
-    lamp.material.color.setHex(m.routed ? 0x76d297 : m.power === 2 ? 0xff9933 : 0x78402a)
-    kit.visible = !m.logRead
+  let switched = -1
+  return {
+    ready,
+    update(m: Mission) {
+      if (!m.routed) switched = -1
+      else if (switched < 0) switched = m.time
+      // The contact closes at the far end of the lever travel.
+      const t = m.routed ? m.time - switched : 0
+      const latch = T.MathUtils.smoothstep(t, 0, 0.28)
+      const rebound = Math.max(0, t - 0.28)
+      arm.rotation.z = -0.78 + 1.56 * latch - 0.067 * Math.sin(rebound * 38) * Math.exp(-rebound * 17)
+      lamp.material.color.setHex(latch > 0.96 ? 0x76d297 : m.power === 2 ? 0xff9933 : 0x78402a)
+      if (beacon) {
+        beacon.color.copy(lamp.material.color)
+        beacon.emissive.copy(lamp.material.color)
+        beacon.emissiveIntensity = m.power < 2 ? 0.08 : 1.7 + 1.8 * Math.exp(-rebound * 12) * latch
+      }
+      kit.visible = !m.logRead
+    },
   }
 }

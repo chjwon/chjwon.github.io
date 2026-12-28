@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { model, stationFinish } from './asset'
+import { detailRadio } from './station-detail'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { crates, stationLift, relays, districts, radio, type Chapter, type Mission } from './mission'
@@ -158,14 +160,59 @@ function bench(b: Hardware, x: number, z: number, w: number, h: number, d: numbe
       b.box(ax, 0.69, z + s * 0.29, 0.049, 0.056, 0.379, frame, 0.022)
     }
   }
-  if (z !== 26) return
-  // Someone left a school bag on the seat facing the player.
-  const cx = x + span
+}
+
+// Keep the same cover bounds at each platform position. The three benches
+// share geometry and materials, but the newspaper and coffee belong to the
+// first one only. The existing platform and muzzle lights shade the PBR mesh.
+const seats = [crates[0], crates[2], crates[8]]
+function passengerSeats(scene: THREE.Scene, material: THREE.MeshBasicMaterial, contact: THREE.MeshBasicMaterial) {
+  const fallback = new Hardware(material)
+  for (const [x, z, w, h, d] of seats) bench(fallback, x, z, w, h, d)
+  const proxy = fallback.mesh()
+  scene.add(proxy)
+  return model(proxy, 'bench', (root) => {
+    const shell = root.getObjectByName('HaejinBench')
+    if (!shell) throw new Error('Missing passenger bench')
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material.map) o.material.map.anisotropy = 4
+    })
+    seats.forEach(([x, z, w, h, d], i) => {
+      const assembly = i ? shell.clone() : root
+      assembly.position.set(x, 0, z)
+      assembly.scale.set(w / 2.9, h / 1.28, d / 1.2)
+      scene.add(assembly)
+    })
+    // Follow the slight rise of the vinyl under the newspaper and drink.
+    const paper = new THREE.PlaneGeometry(0.49, 0.37)
+      .rotateZ(-0.19)
+      .rotateX(-Math.PI / 2 - 0.037)
+      .translate(-0.057, 0.513, 0.381)
+    const cup = new THREE.PlaneGeometry(0.119, 0.12).rotateX(-Math.PI / 2 - 0.037).translate(0.179, 0.516, 0.372)
+    root.add(new THREE.Mesh(mergeGeometries([paper, cup]), contact))
+    proxy.visible = false
+  })
+}
+
+// Keep the small proxy until the canvas bag is available. The anchor and
+// cushion follow the bench width and seat spacing, including in reflections.
+function schoolBag(scene: THREE.Scene, b: Hardware, footprints: THREE.BufferGeometry[]) {
+  const [x, z, w] = crates[0]
+  const cx = x + (w - 0.07) / Math.round(w / 0.57)
+  footprints.push(new THREE.PlaneGeometry(0.59, 0.45).rotateX(-Math.PI / 2 - 0.037).translate(cx, 0.512, z + 0.316))
   b.box(cx, 0.73, z + 0.31, 0.35, 0.46, 0.227, 0x97411f, 0.083)
   b.box(cx, 0.668, z + 0.448, 0.304, 0.244, 0.115, 0xb85727, 0.046)
   b.box(cx, 0.707, z + 0.504, 0.263, 0.018, 0.005, 0xffcf79)
   b.box(cx, 0.985, z + 0.283, 0.154, 0.028, 0.047, black, 0.01)
   for (const s of [-1, 1]) b.box(cx + s * 0.07, 0.95, z + 0.283, 0.022, 0.08, 0.046, black)
+  const proxy = b.mesh()
+  scene.add(proxy)
+  return model(proxy, 'satchel', (root) => {
+    root.position.set(cx, 0.507, z + 0.293)
+    root.rotation.y = -0.091
+    scene.add(root)
+    proxy.visible = false
+  })
 }
 
 function lift(b: Hardware) {
@@ -270,7 +317,7 @@ function freight(b: Hardware, x: number, z: number, w: number, h: number, d: num
   }
 }
 
-function cabinet(b: Hardware, led: Hardware, x: number, z: number, index: number) {
+function cabinet(b: Hardware, signs: Hardware, led: Hardware, x: number, z: number, index: number) {
   b.box(x, 0.925, z, 1.06, 1.85, 0.76, 0x354751, 0.054)
   b.box(x, 0.12, z, 1.12, 0.24, 0.81, black, 0.02)
   b.box(x, 1.76, z, 1.14, 0.14, 0.82, steel, 0.016)
@@ -282,10 +329,10 @@ function cabinet(b: Hardware, led: Hardware, x: number, z: number, index: number
     led.box(x + s * 0.555, 1.19, z, 0.02, 0.89, 0.057, white)
     led.box(x, 1.772, z + s * 0.412, 0.96, 0.06, 0.02, white)
     b.box(x, 0.6, z + s * 0.372, 0.85, 0.63, 0.04, 0x748381)
-    b.box(x + 0.19, 0.635, z + s * 0.396, 0.338, 0.173, 0.016, white, 0, Surface.HighVoltage)
+    signs.box(x + 0.19, 0.635, z + s * 0.409, 0.338, 0.173, 0.008, white, 0, Surface.HighVoltage)
     b.box(x - 0.19, 0.62, z + s * 0.394, 0.25, 0.42, 0.03, black)
     b.box(x - 0.19, 0.57, z + s * 0.411, 0.189, 0.079, 0.041, 0xe98536, 0.015)
-    b.box(x, 0.184, z + s * 0.403, 0.793, 0.075, 0.012, white, 0, Surface.Stripe)
+    signs.box(x, 0.184, z + s * 0.41, 0.793, 0.075, 0.012, white, 0, Surface.Stripe)
   }
 }
 
@@ -318,7 +365,55 @@ function receiver(b: Hardware) {
   b.box(x + 0.079, 1.093, z, 0.027, 0.023, 0.139, 0xffae37)
 }
 
-export function createProps(scene: THREE.Scene, chapter: Chapter = 1) {
+function fieldRadio(scene: THREE.Scene, body: Hardware, contact: THREE.MeshBasicMaterial, probe: THREE.Texture | null) {
+  receiver(body)
+  const proxy = body.mesh()
+  detailRadio(proxy)
+  const pickup = new THREE.Group()
+  pickup.add(proxy)
+  scene.add(pickup)
+  let screen: THREE.MeshStandardMaterial | undefined
+  let indicator: THREE.MeshStandardMaterial | undefined
+  const ready = model(pickup, 'radio', (root) => {
+    const display = root.getObjectByName('RadioScreen')
+    const led = root.getObjectByName('RadioLED')
+    if (!root.getObjectByName('RadioBody') || !display || !led) throw Error('Missing radio parts')
+    stationFinish(root, probe)
+    display.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
+        screen = o.material
+        screen.emissiveMap = screen.map
+        screen.emissive.setRGB(0.69, 1, 1)
+      }
+    })
+    led.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial) {
+        indicator = o.material
+        indicator.emissive.setRGB(1, 0.17, 0.015)
+      }
+    })
+    const base = new THREE.PlaneGeometry(0.46, 0.33).rotateX(-Math.PI / 2)
+    root.add(new THREE.Mesh(base.translate(0, 0.004, 0), contact))
+    root.position.set(radio.x, 0.795, radio.z)
+    root.rotation.y = 0.14
+    pickup.add(root)
+    proxy.visible = false
+  })
+  return {
+    ready,
+    update(m: Mission, transmission: number) {
+      pickup.visible = !m.recovered
+      // Open the squelch in sync with the medic's radio cue, then leave
+      // the set in standby until the player recovers it.
+      const receive =
+        THREE.MathUtils.smoothstep(transmission, 0.025, 0.073) * (1 - THREE.MathUtils.smoothstep(transmission, 0.9, 1))
+      if (screen) screen.emissiveIntensity = 0.26 + receive * 0.86
+      if (indicator) indicator.emissiveIntensity = 0.24 + 4.5 * receive + 1.7 * Math.exp(-7 * (m.time % 2.5))
+    },
+  }
+}
+
+export function createProps(scene: THREE.Scene, chapter: Chapter = 1, probe: THREE.Texture | null = null) {
   const { supplies } = districts[chapter]
   const material = new THREE.MeshBasicMaterial({ map: propAtlas(), vertexColors: true })
   const muzzlePos = { value: new THREE.Vector3() }
@@ -357,23 +452,41 @@ export function createProps(scene: THREE.Scene, chapter: Chapter = 1) {
   }
   if (chapter !== 1) return { update: pickups }
   const footprints: THREE.BufferGeometry[] = []
+  const bagReady = schoolBag(scene, body, footprints)
   function shadow(x: number, z: number, w: number, d: number) {
     footprints.push(new THREE.PlaneGeometry(w * 1.61, d * 1.68).rotateX(-Math.PI / 2).translate(x, 0.009, z))
   }
   const paints = [0x586265, 0x58685c, 0x677582, 0x83674a]
   crates.forEach((item, i) => {
     const [x, z, w, h, d] = item
+    shadow(x, z, w, d)
+    if (seats.includes(item)) return
     if (item === stationLift) lift(body)
-    else if (i === 0 || i === 2 || i === 8) bench(body, x, z, w, h, d)
     else if (i === 1 || i === 5 || i === 10 || i === 12) lockers(body, x, z, w, h, d)
     else freight(body, x, z, w, h, d, paints[i % paints.length])
-    shadow(x, z, w, d)
   })
+  const cabinets = new Hardware(material)
   const switches = relays.map(({ x, z }, i) => {
     const led = new Hardware(material.clone())
-    cabinet(body, led, x, z, i)
+    cabinet(cabinets, body, led, x, z, i)
     shadow(x, z, 1.14, 0.82)
     return led.mesh()
+  })
+  const proxy = cabinets.mesh()
+  scene.add(proxy)
+  const levers: { handle: THREE.Object3D; base: number }[] = []
+  const relayReady = model(proxy, 'relay', (root) => {
+    if (!root.getObjectByName('RelayCabinet') || !root.getObjectByName('RelayHandle'))
+      throw Error('Missing relay parts')
+    stationFinish(root, probe)
+    relays.forEach(({ x, z }, i) => {
+      const unit = i ? root.clone() : root
+      unit.position.set(x, 0, z)
+      const handle = unit.getObjectByName('RelayHandle')!
+      levers.push({ handle, base: handle.position.y })
+      scene.add(unit)
+    })
+    proxy.visible = false
   })
   freight(body, radio.x, radio.z, 1, 0.795, 0.7, 0x7b6547)
   shadow(radio.x, radio.z, 1, 0.7)
@@ -391,23 +504,30 @@ export function createProps(scene: THREE.Scene, chapter: Chapter = 1) {
     depthWrite: false,
   })
   scene.add(new THREE.Mesh(mergeGeometries(footprints), contact))
-
-  receiver(body)
-  const lost = body.mesh()
-  scene.add(lost)
+  const handset = fieldRadio(scene, body, contact, probe)
+  const ready = Promise.all([bagReady, passengerSeats(scene, material, contact), handset.ready, relayReady])
+  const engaged = relays.map(() => -1)
   return {
-    update(m: Mission, light = 1, muzzle?: THREE.Vector3) {
+    ready,
+    update(m: Mission, light = 1, muzzle?: THREE.Vector3, transmission = -1) {
       if (muzzle) muzzlePos.value.copy(muzzle)
       flash.value = m.flash
       material.color.setRGB(light * 0.68, light * 0.67, light * 0.64)
       for (let i = 0; i < switches.length; i++) {
         const online = m.power > i
+        if (!online) engaged[i] = -1
+        else if (engaged[i] < 0) engaged[i] = m.time
+        const lever = levers[i]
+        if (lever) {
+          const slide = online ? THREE.MathUtils.smoothstep(m.time - engaged[i], 0, 0.17) : 0
+          lever.handle.position.y = lever.base + 0.12 * slide
+        }
         const color = switches[i].material.color
         color.setHex(online ? 0x59ffe0 : 0xffb14b)
         if (!online && m.power === i) color.multiplyScalar(1.2 + 0.27 * Math.sin(m.time * 4))
       }
       pickups(m)
-      lost.visible = !m.recovered
+      handset.update(m, transmission)
     },
   }
 }

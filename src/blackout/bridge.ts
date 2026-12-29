@@ -1,13 +1,19 @@
 import * as T from 'three'
-import { busAtBridge, type Mission } from './mission'
+import { model, stationFinish } from './asset'
+import { roadSections, busAtBridge, type Mission } from './mission'
 import { createCollapse } from './bridge-collapse'
 import { fallingWalkway } from './boot-scene'
+import { relayLamp, serviceRing } from './bridge-relay'
+import { createBarrage } from './bridge-barrage'
 import { createAttacks } from './bridge-attacks'
 import { Geometry, Lights } from './boulevard-mesh'
 import { streetAtlas } from './boulevard-art'
+import { arrival, northGate, brakeTime, northLane } from './crossing'
+import { triage } from './triage'
+import { rescueBus } from './boulevard-bus'
 import { rescue } from './boulevard-vehicles'
 import { Batch, artwork, canvas, lamps, finish, sequence } from './bridge-mesh'
-import { createDawn, makeWeather } from './bridge-sky'
+import { bridgeMist, createDawn, makeWeather } from './bridge-sky'
 import { road } from './bridge-road'
 import { sunAtlas, sunDirection, visibility, type SunUniforms } from './bridge-sun'
 import { createCarrier } from './bridge-boss'
@@ -113,7 +119,7 @@ function arch(b: Batch, lit: Batch, beacons: Batch) {
   }
 }
 
-function rails(b: Batch, lit: Batch) {
+function rails(b: Batch, lit: Batch, gate: Batch, blink: Batch) {
   for (const side of [-1, 1]) {
     const x = side * 10.17
     b.box(x, 0.247, 0, 0.34, 0.494, 290, 0x59626a)
@@ -146,13 +152,28 @@ function rails(b: Batch, lit: Batch) {
   for (const side of [-1, 1]) {
     const z = side * 51
     b.box(0, -0.26, side * 98, 20.8, 0.45, 93, 0x434247)
-    b.box(0, 0.52, z, 20.22, 1.04, 0.59, 0x6c747c)
-    b.box(0, 0.57, z, 20.25, 0.45, 0.61, deep)
+    // Keep the far span alive when the north approach opens for 07.
+    for (const s of [-1, 1]) {
+      b.box(s * 0.16, -0.029, side * 98, 0.13, 0.012, 92, ochre)
+      b.box(s * 9.06, -0.029, side * 98, 0.145, 0.012, 92, white)
+      for (let k = 0; k < 14; k++) {
+        const at = side * (54 + k * 6.6)
+        b.box(s * 4.62, -0.029, at, 0.186, 0.012, 3.51, white)
+        if (k % 2) continue
+        b.box(s * 10.14, 3.65, at, 0.141, 7.3, 0.126, pale)
+        b.beam([s * 10.14, 7.23, at], [s * 7.35, 7.62, at], 0.15, 0.15, pale)
+        lit.box(s * 7.47, 7.56, at, 1.24, 0.17, 0.47, white)
+      }
+    }
+    const barrier = side < 0 ? gate : b
+    barrier.box(0, 0.52, z, 20.22, 1.04, 0.59, 0x6c747c)
+    barrier.box(0, 0.57, z, 20.25, 0.45, 0.61, deep)
     for (let i = -12; i <= 12; i++) {
-      b.box(i * 0.81, 0.57, z, 0.31, 0.512, 0.626, ochre, 0.41)
+      barrier.box(i * 0.81, 0.57, z, 0.31, 0.512, 0.626, ochre, 0.41)
       if (i % 3 === 0) {
-        b.box(i * 0.81, 1.13, z, 0.29, 0.24, 0.32, seam)
-        lit.box(i * 0.81, 1.285, z, 0.19, 0.156, 0.223, red)
+        barrier.box(i * 0.81, 1.13, z, 0.29, 0.24, 0.32, seam)
+        const lens = side < 0 ? blink : lit
+        lens.box(i * 0.81, 1.285, z, 0.19, 0.156, 0.223, red)
       }
     }
   }
@@ -161,6 +182,7 @@ function rails(b: Batch, lit: Batch) {
 function barricades(b: Batch, lit: Batch, cover: number[][]) {
   const rand = sequence(3522)
   for (const [index, [x, z, w, h, d]] of cover.entries()) {
+    if (roadSections[5].includes(index)) continue
     if (index % 3 === 1) {
       b.box(x, h / 2, z, w, h, d, 0x333f42, 0, true)
       for (const side of [-1, 1]) {
@@ -336,7 +358,7 @@ function plates(scene: T.Scene, cover: number[][]) {
   const matrix = new T.Matrix4()
   let index = 0
   for (const [j, [x, z, , h, d]] of cover.entries()) {
-    if (j % 4 !== 0) continue
+    if (j % 4 !== 0 || roadSections[5].includes(j)) continue
     for (const s of [-1, 1]) {
       const crate = j % 3 === 1
       matrix.makeRotationY(s > 0 ? 0 : Math.PI)
@@ -349,7 +371,10 @@ function plates(scene: T.Scene, cover: number[][]) {
   scene.add(panels)
 }
 
-function objective(scene: T.Scene, b: Batch, x: number, z: number, index: number) {
+function objective(scene: T.Scene, frame: Batch, x: number, z: number, index: number) {
+  // An inner housing stays in the static shadow atlas with either shell.
+  frame.box(x, 0.884, z, 0.97, 1.768, 0.51, deep)
+  const b = new Batch()
   b.box(x, 0.17, z, 1.14, 0.34, 0.82, deep, 0, true)
   b.box(x, 1, z, 0.81, 1.58, 0.52, seam)
   const bars = new Batch()
@@ -361,38 +386,31 @@ function objective(scene: T.Scene, b: Batch, x: number, z: number, index: number
   }
   b.box(x, 1.709, z, 1.131, 0.258, 0.815, pale, 0, true)
   for (let j = 0; j < 6; j++) bars.box(x, 0.466 + j * 0.071, z, 0.617, 0.025, 0.61, 0xffffff)
+  for (const i of [-2, 0, 2]) bars.box(x, 0.977 + i * 0.08, z, 1.18, 0.016, 0.28, 0x8e98ac)
   bars.box(x, 1.83, z, 0.791, 0.056, 0.588, 0xffffff)
   const signal = bars.mesh(lamps())
-  const label = canvas(256, 256)
-  label.fillStyle = '#061221'
-  label.fillRect(0, 0, 256, 256)
-  label.fillStyle = '#d0dfdd'
-  label.font = 'bold 159px Arial'
-  label.textAlign = 'center'
-  label.fillText(index === 0 ? 'A' : 'B', 128, 161)
-  label.font = '700 36px sans-serif'
-  label.fillText('전력 차단', 128, 222)
-  const dial = new T.Mesh(new T.PlaneGeometry(0.638, 0.638), new T.MeshBasicMaterial({ map: artwork(label) }))
-  dial.position.set(x, 1.207, z + 0.309)
-  const rear = dial.clone()
-  rear.position.z = z - 0.309
-  rear.rotation.y = Math.PI
-  const floor = new T.Mesh(
-    new T.RingGeometry(1.14, 1.19, 58).rotateX(-Math.PI / 2),
-    new T.MeshBasicMaterial({ color: blue }),
-  )
+  const lamp = relayLamp(scene, x, z, index)
+  const floor = serviceRing()
   floor.position.set(x, 0.018, z)
-  scene.add(signal, dial, rear, floor)
-  return (m: Mission) => {
+  const cabinet = b.mesh(finish())
+  scene.add(cabinet, signal, floor)
+  function install(relay: T.Group) {
+    relay.position.set(x, 0, z)
+    lamp.install(relay)
+    scene.add(relay)
+    cabinet.visible = false
+  }
+  function update(m: Mission, reducedFlashes: boolean) {
     const on = m.pylonOnline(index)
     const emergency = m.rebootPylon === index
-    const tint = emergency ? 0xff5622 : blue
-    signal.material.color.setHex(tint).multiplyScalar(on ? 1.9 + 0.83 * Math.sin(m.time * (emergency ? 9 : 4)) : 0.019)
-    dial.material.color.setHex(emergency ? 0xff9955 : 0xffffff).multiplyScalar(on ? 1 : 0.077)
+    const tint = emergency ? 0xff7822 : blue
+    const intensity = reducedFlashes ? 1.12 : 1.9 + 0.83 * Math.sin(m.time * (emergency ? 3.8 : 4))
+    signal.material.color.setHex(tint).multiplyScalar(on ? intensity : 0.019)
+    lamp.update(m, on, emergency, reducedFlashes)
     floor.visible = on
     floor.material.color.setHex(tint)
-    floor.scale.setScalar(1 + 0.06 * Math.sin(4 * m.time))
   }
+  return { install, update }
 }
 
 function beacon(color: number, radius: number, height: number) {
@@ -438,40 +456,12 @@ function extraction(scene: T.Scene) {
   group.add(markings.mesh(lamps()))
   scene.add(group)
   return (m: Mission) => {
-    group.visible = !m.boss
+    group.visible = !m.boss && m.status !== 'won'
     marker.material.uniforms.time.value = m.time
   }
 }
 
-// A fixed rim marks the blast radius. The centre fills to that rim on the
-// same clock as the Warden's emitter, including the two secondary strikes.
-function createBarrage(scene: T.Scene) {
-  const ring = new T.RingGeometry(3.43, 3.6, 56).rotateX(-Math.PI / 2)
-  const fill = new T.CircleGeometry(3.43, 56).rotateX(-Math.PI / 2)
-  const rim = new T.MeshBasicMaterial({ color: 0xff3311, transparent: true, depthWrite: false })
-  const center = new T.MeshBasicMaterial({ color: 0xff481b, transparent: true, depthWrite: false })
-  const warning = Array.from({ length: 3 }, () => {
-    const marker = new T.Mesh(ring, rim)
-    const progress = new T.Mesh(fill, center)
-    marker.add(progress)
-    scene.add(marker)
-    return { marker, progress }
-  })
-  return (m: Mission) => {
-    const charge = m.boss?.charge ?? 0
-    center.opacity = 0.08 + 0.41 * charge
-    for (let i = 0; i < warning.length; i++) {
-      const { marker, progress } = warning[i]
-      const at = i === 0 ? m.boss?.target : m.flankingBlasts[i - 1]
-      marker.visible = !!at
-      if (!at) continue
-      marker.position.copy(at)
-      progress.scale.setScalar(charge)
-    }
-  }
-}
-
-export function createBridge(scene: T.Scene, cover: number[][]) {
+export function createBridge(scene: T.Scene, cover: number[][], probe: T.Texture | null) {
   scene.fog = new T.FogExp2(0xb28f84, 0.0091)
   const key = new T.DirectionalLight(0xffb66f, 2.55)
   key.position.copy(sunDirection)
@@ -480,28 +470,49 @@ export function createBridge(scene: T.Scene, cover: number[][]) {
   scene.add(key, fill, new T.HemisphereLight(0xcbe7ff, 0x5f5467, 1.05))
   const weather = makeWeather()
   const dawn = createDawn(scene, weather)
+  const mist = bridgeMist(scene, weather)
 
   const frame = new Batch(),
     lights = new Batch(),
     markers = new Batch()
   arch(frame, lights, markers)
-  rails(frame, lights)
+  const gate = new Batch(),
+    blink = new Batch()
+  rails(frame, lights, gate, blink)
+  const barrier = new T.Group()
+  barrier.add(gate.mesh(finish()), blink.mesh(lamps()))
+  scene.add(barrier)
   barricades(frame, lights, cover)
   freewaySigns(scene, frame)
   plates(scene, cover)
   const alpha = objective(scene, frame, -7, 15, 0)
   const bravo = objective(scene, frame, 7, -8, 1)
+  const relays = model(scene, 'bridge-relay', (asset) => {
+    if (!asset.getObjectByName('Bridge_Relay')) throw Error('Missing bridge relay')
+    stationFinish(asset, probe)
+    alpha.install(asset.clone())
+    bravo.install(asset)
+  })
   const exit = extraction(scene)
+  const aid = triage(scene, probe)
   const warning = markers.mesh(lamps())
   const truss = frame.geometry()
   const sun = sunAtlas(scene, truss)
   const span = new T.Mesh(truss, weatheredPaint(weather, sun.uniforms))
-  const deck = road(scene, cover, weather, sun.uniforms)
+  const deck = road(
+    scene,
+    cover.filter((_, i) => !roadSections[5].includes(i)),
+    weather,
+    sun.uniforms,
+  )
   scene.add(span, lights.mesh(lamps(1.35)), warning)
-  const collapse = createCollapse(scene, weather)
-  const walkway = fallingWalkway(scene, weather)
-  const attacks = createAttacks(scene)
-  const carrier = createCarrier(scene)
+  const effects = new T.Group()
+  const attackEffects = new T.Group()
+  scene.add(effects, attackEffects)
+  const walkway = fallingWalkway(effects, weather, probe)
+  const collapse = createCollapse(effects, weather, walkway.decks)
+  const attacks = createAttacks(attackEffects)
+  const carrier = createCarrier(scene, probe)
   // Same vehicle and passengers the player escorted here. Park it behind
   // the starting line, then frame it on the far bank after extraction.
   const hull = new Geometry(),
@@ -509,37 +520,53 @@ export function createBridge(scene: T.Scene, cover: number[][]) {
   rescue(hull, lights07)
   for (const s of [-1, 1]) for (const z of [-2.195, 2.186]) hull.wheel(s * 1.233, 0.452, z, s)
   const clock = { value: 0 }
-  let travel = 0
+
   const bus = new T.Group()
-  const paint = new T.MeshBasicMaterial({ map: streetAtlas(sequence(420)), vertexColors: true, side: T.DoubleSide })
+  const paint = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })
   bus.add(hull.mesh(paint), lights07.mesh(clock))
   bus.position.copy(busAtBridge)
   scene.add(bus)
-  const barrage = createBarrage(scene)
+  const coach = rescueBus(bus, probe)
+  const barrage = createBarrage(attackEffects)
   return {
+    sun: sun.uniforms,
+    bus,
+    effects,
+    attackEffects,
+    ready: Promise.all([carrier.ready, coach.ready, relays, dawn.ready, walkway.ready, collapse.ready, aid.ready, attacks.ready]),
     setReflections: deck.setReflections,
-    update(m: Mission, dt: number, camera: T.PerspectiveCamera) {
-      clock.value += dt
-      if (m.status === 'won') {
-        travel = Math.min(7.35, travel + dt * 1.8)
-        bus.position.set(1.6, 0, -39 - travel)
-      } else {
-        bus.position.copy(busAtBridge)
-        travel = 0
+    update(m: Mission, dt: number, camera: T.PerspectiveCamera, seconds = 0, reducedFlashes = false) {
+      // Only the fallback coach uses the 4096 × 2048 street atlas here.
+      // Give the opening model a chance to arrive first. On a slow or
+      // failed load, finish the proxy before its first frame, even when
+      // the coach is behind the player or visible only in a reflection.
+      if (!coach.detailed && !paint.map) {
+        paint.map = streetAtlas(sequence(420))
+        paint.needsUpdate = true
       }
-      attacks(m)
+      clock.value += dt
+      const crossing = m.status === 'won'
+      if (crossing) bus.position.set(northLane, 0, arrival(seconds))
+      else bus.position.copy(busAtBridge)
+      const brakes = crossing ? T.MathUtils.smoothstep(seconds, brakeTime, brakeTime + 0.21) : 1
+      coach.update(camera, clock.value, bus.position.z, 100, brakes, -1, reducedFlashes)
+      aid.update(camera, crossing ? seconds : 0, !m.boss)
+      attacks.update(m, reducedFlashes)
       collapse(m)
-      walkway(m)
+      walkway.update(m, reducedFlashes)
       dawn.update(m.time)
+      mist(clock.value)
       barrage(m)
-      deck.update(m)
-      alpha(m)
-      bravo(m)
+      deck.update(m, bus.position, reducedFlashes)
+      barrier.position.y = crossing ? northGate(seconds) : 0
+      alpha.update(m, reducedFlashes)
+      bravo.update(m, reducedFlashes)
       exit(m)
-      warning.material.color.setScalar(0.24 + 2.8 * Math.max(0, Math.sin(m.time * 3.1)) ** 7)
-      carrier(m, dt, camera)
+      warning.material.color.setScalar(reducedFlashes ? 0.66 : 0.24 + 2.8 * Math.max(0, Math.sin(m.time * 3.1)) ** 7)
+      carrier.update(m, dt, camera, reducedFlashes)
     },
     dispose() {
+      coach.dispose()
       sun.dispose()
       deck.dispose()
       dawn.dispose()

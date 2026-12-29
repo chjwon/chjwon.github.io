@@ -1,6 +1,9 @@
 import * as T from 'three'
-import { Batch, finish } from './bridge-mesh'
-import { clamp, waveClearance, waveLead, type Mission } from './mission'
+import { induction } from './bridge-induction'
+import { shockFront } from './bridge-shock'
+import { airframes } from './salvo'
+import { Batch } from './bridge-mesh'
+import { missileAt, waveClearance, waveLead, type Mission } from './mission'
 
 const salvoSize = 6
 const plumeLength = 64
@@ -21,7 +24,7 @@ function rocket() {
     b.box(0.21 * s, -0.435, 0, 0.205, 0.32, 0.024, 0x343a40, 0.36 * s)
     b.box(0, -0.432, 0.228 * s, 0.023, 0.284, 0.193, 0x343a40)
   }
-  return new T.InstancedMesh(b.geometry(), finish(), salvoSize)
+  return airframes(b.geometry(), salvoSize)
 }
 
 // A fixed outer boundary marks the exact damage radius. It turns from
@@ -70,11 +73,14 @@ function targeting() {
         float dashes=smoothstep(.05,.16,sin(18.*a))*(1.-smoothstep(.038,.038+aa,abs(r-.923)));
         float center=1.-smoothstep(.035,.035+aa,min(abs(local.x),abs(local.y)));
         float lock=center*smoothstep(.08,.11,r)*(1.-smoothstep(.22,.25,r));
-        float count=exp(-55.*abs(r-p))*live;
+        float count=exp(-58.*abs(r-p))*live;
+        // Four radial gates narrow toward the actual point of impact.
+        float approach=abs(r-(.86-.56*p));
+        float bracket=(1.-smoothstep(.025,.048+aa,approach))*smoothstep(.79,.84,cos(4.*a))*live;
         float warning=smoothstep(.62,.98,p);
         float halo=exp(-abs(r-.992)*10.)+exp(-5.*r);
-        float paint=ring+(.33+.55*warning)*dashes+lock+.21*halo;
-        paint+=(.025+.22*warning)*(1.-smoothstep(.93,1.,r));
+        float paint=ring+(.33+.55*warning)*dashes+lock+.18*halo+bracket*.54;
+        paint+=(.025+.155*warning)*(1.-smoothstep(.93,1.,r));
         vec3 hot=vec3(1.,.43,.042)*count*(.47+warning);
         gl_FragColor=vec4(tint*paint*(.62+.55*live+warning)+hot,1.);
       }`,
@@ -119,12 +125,15 @@ function exhaust() {
         float age=state.x;
         vec2 uv=local+state.yz;
         float n=noise(uv*3.)*.63+noise(uv*6.)*.26+noise(uv*12.)*.11;
-        float d=length(local)+.5*(.5-n);
+        float d=length(local)+.59*(.5-n);
         float alpha=(1.-smoothstep(.02,.98,d))*(1.-age);
-        float fire=exp(-17.*age)*clamp(1.-d,0.,1.);
-        vec3 soot=mix(vec3(.047,.047,.052),vec3(.58,.55,.5),n*n);
-        vec3 heat=vec3(7.,1.55,.057)*fire+vec3(3.,4.,2.8)*fire*fire;
-        gl_FragColor=vec4(soot+heat,alpha*(.41+.56*exp(-10.*age)));
+        float fire=exp(-15.*age)*clamp(1.-d,0.,1.);
+        float scatter=smoothstep(.08,.9,d)*(.52+.48*local.y);
+        vec3 soot=mix(vec3(.049,.054,.069),vec3(.54,.533,.53),n*n);
+        soot+=vec3(.76,.41,.161)*scatter;
+        float jet=exp(-age*6.)*smoothstep(.16,.56,1.-d);
+        vec3 heat=vec3(8.3,1.44,.065)*fire+vec3(3.,4.,2.8)*fire*fire+vec3(.94,.25,.042)*jet;
+        gl_FragColor=vec4(soot+heat,alpha*(.43+.52*exp(-10.*age)));
       }`,
   })
   const cloud = new T.InstancedMesh(new T.PlaneGeometry(), shader, salvoSize * plumeLength)
@@ -132,11 +141,17 @@ function exhaust() {
   return cloud
 }
 
-function missiles(scene: T.Scene) {
-  const rounds = rocket(),
+function missiles(scene: T.Object3D) {
+  const { rounds, ready } = rocket(),
     marks = targeting(),
     clouds = exhaust()
   const meshes = [rounds, marks, clouds]
+  const spray = shockFront(scene, salvoSize)
+  // A round is removed from the simulation on the impact tick. Keep the
+  // last fraction of its trail as the deck spray rises through it.
+  type Round = Mission['missiles'][number]
+  const tails = new Map<Round, number>()
+  let current: Mission | undefined
   for (const mesh of meshes) {
     mesh.frustumCulled = false
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -147,47 +162,95 @@ function missiles(scene: T.Scene) {
     up = new T.Vector3(0, 1, 0)
   const state = new T.Color(),
     matrix = new T.Matrix4(),
+    roll = new T.Quaternion(),
     angle = new T.Quaternion(),
     scale = new T.Vector3(1, 1, 1)
+  // These shader inputs must exist even before the first missile fires.
+  rounds.setColorAt(0, state)
+  marks.setColorAt(0, state)
+  clouds.setColorAt(0, state)
 
-  return (m: Mission) => {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  function update(m: Mission, reducedFlashes: boolean) {
+    const light = reducedFlashes ? 0.38 : 1
     for (const mesh of meshes) mesh.count = 0
-    for (const shot of m.missiles) {
-      const { from, at, progress, radius } = shot
+    spray.reset()
+    if (current !== m || !m.boss || m.transforming) tails.clear()
+    current = m
+    for (const shot of m.missiles) if (!tails.has(shot)) tails.set(shot, -1)
+    for (const [shot, release] of tails) {
+      let elapsed = 0
+      if (shot.progress >= 1 || shot.intercepted) {
+        if (release < 0) tails.set(shot, m.time)
+        else elapsed = m.time - release
+        if (elapsed > 0.96) {
+          tails.delete(shot)
+          continue
+        }
+        const { x, y, z } = shot.at
+        if (!shot.intercepted) spray.add(x, y, z, elapsed, 0, shot.radius)
+        if (shot.intercepted && elapsed < 0.82 && !reduced.matches) {
+          missileAt(shot, shot.progress, position, axis)
+          // Evaluate the same tangent as the burst mixer. After rupture
+          // the shell coasts under drag instead of following the guidance arc.
+          axis.multiplyScalar(1 / m.flightTime).clampLength(0, 28)
+          position.addScaledVector(axis, 0.47 * (1 - Math.exp(-2.25 * elapsed)) / 2.25)
+          axis.normalize()
+          position.y -= 6.8 * elapsed * elapsed
+          angle.setFromUnitVectors(up, axis).multiply(roll.setFromAxisAngle(up, shot.progress * shot.side * 5))
+          rounds.setColorAt(rounds.count, state.setRGB(elapsed, light, 0))
+          rounds.setMatrixAt(rounds.count++, matrix.compose(position, angle, scale))
+        }
+        if (elapsed > 0.72) continue
+      } else if (!m.missiles.includes(shot)) {
+        tails.delete(shot)
+        continue
+      }
+      const { from, at, radius } = shot
+      const progress = Math.min(1, shot.progress) + elapsed * 0.62
       // Tracking rockets have no fixed destination until they actually fire.
       if (progress < 0 && shot.track) continue
-      const slot = marks.count++
-      marks.setMatrixAt(slot, matrix.makeScale(radius, 1, radius).setPosition(at.x, at.y, at.z))
-      marks.setColorAt(slot, state.setRGB(progress, 0, 0))
+      if (progress < 1 && !shot.intercepted) {
+        const slot = marks.count++
+        marks.setMatrixAt(slot, matrix.makeScale(radius, 1, radius).setPosition(at.x, at.y, at.z))
+        marks.setColorAt(slot, state.setRGB(progress, 0, 0))
+      }
       if (progress < 0) continue
 
       // Sample the same arc for hull, tangent and trail. No history buffer:
       // pausing, changing quality or retrying cannot leave smoke in space.
-      const dx = at.x - from.x,
-        dy = at.y - from.y,
-        dz = at.z - from.z
-      const peak = clamp(4.6 + Math.abs(dz) * 0.19, 5.3, 11.7)
-      const sweep = shot.side * 1.8
       for (let j = plumeLength - 1; j >= 0; j--) {
         const u = j / plumeLength,
           age = u * (0.67 + 0.33 * u),
           t = progress - age * 0.445
-        if (t < 0) continue
-        const arc = 4 * t * (1 - t),
-          slope = 4 - 8 * t
-        position.set(from.x + dx * t + sweep * arc, from.y + dy * t + peak * arc, from.z + dz * t)
-        axis.set(dx + sweep * slope, dy + peak * slope, dz).normalize()
+        if (t < 0 || t >= 1 || (shot.intercepted && t >= shot.progress)) continue
+        missileAt(shot, t, position, axis)
+        axis.normalize()
         if (!j) {
           angle.setFromUnitVectors(up, axis)
+          if (!reduced.matches) angle.multiply(roll.setFromAxisAngle(up, t * shot.side * 5))
+          rounds.setColorAt(rounds.count, state.setRGB(-1, light, 0))
           rounds.setMatrixAt(rounds.count++, matrix.compose(position, angle, scale))
         }
         position.addScaledVector(axis, -0.66)
-        position.x += age * 0.43
-        position.y += age * 0.61
-        const span = 0.82 + 1.54 * age
+        // Drift rolls convected smoke away from the hot core. Arc samples
+        // remain continuous when the round disappears into the tarmac.
+        position.x += age * (0.52 + 0.32 * Math.sin(21 * t + from.x))
+        position.y += age * (0.72 + 0.33 * Math.sin(31 * t + at.z))
+        // A disintegrating motor stops feeding the hot jet. Clear the
+        // head of that plume from the sight before the next round arrives
+        // while leaving the colder, distant smoke free to drift.
+        let densityAge = age
+        if (shot.intercepted) {
+          const lag = (shot.progress - t) * m.flightTime
+          const cleared = 1 - T.MathUtils.smoothstep(lag, 0.04, 0.32)
+          densityAge += cleared * (0.22 + 0.76 * T.MathUtils.smoothstep(elapsed, 0, 0.19))
+          if (densityAge >= 1) continue
+        }
+        const span = 0.77 + 1.84 * age
         const index = clouds.count++
         clouds.setMatrixAt(index, matrix.makeScale(span, span, span).setPosition(position))
-        clouds.setColorAt(index, state.setRGB(age, from.x + t * 9, at.z * 0.47 + age))
+        clouds.setColorAt(index, state.setRGB(densityAge, from.x + t * 7 + age * 0.39, at.z * 0.47 + age))
       }
     }
     for (const mesh of meshes) {
@@ -197,18 +260,27 @@ function missiles(scene: T.Scene) {
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
     }
   }
+  return { ready, update }
 }
 
 // The crown, churning curtain and rail warnings all use the same height
 // as the boots clearance check. Only the soft corona extends above it.
-function wave(scene: T.Scene) {
+function wave(scene: T.Object3D) {
+  const contacts = induction(scene)
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const height = waveClearance + 0.4
-  const uniforms = { time: { value: 0 }, charge: { value: 0 }, front: { value: -49 }, crown: { value: waveClearance } }
+  const uniforms = {
+    time: { value: 0 }, charge: { value: 0 }, front: { value: -49 }, crown: { value: waveClearance },
+    intensity: { value: 1 }, command: { value: 0 }, rider: { value: new T.Vector2() },
+  }
   const vertexShader = `
     varying vec3 p;
+    varying float depth;
     void main(){
       p=position;
-      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      vec4 eye=modelViewMatrix*vec4(position,1.);
+      depth=-eye.z;
+      gl_Position=projectionMatrix*eye;
     }`
   function plane(g: T.BufferGeometry, body: string) {
     const material = new T.ShaderMaterial({
@@ -220,11 +292,28 @@ function wave(scene: T.Scene) {
       vertexShader,
       fragmentShader: `
         ${turbulence}
-        uniform float time,charge,front,crown;
+        uniform float time,charge,front,crown,intensity,command;
+        uniform vec2 rider;
         varying vec3 p;
-        const vec3 blue=vec3(.028,.36,1.);
-        const vec3 white=vec3(.87,1.,1.);
+        varying float depth;
+        const vec3 blue=vec3(.021,.29,1.);
+        const vec3 cyan=vec3(.018,.72,1.);
+        const vec3 ice=vec3(.85,1.,1.);
+
+        // The active stroke switches from lower to upper with the HUD.
+        // The upper stroke cannot light until the boots have left a surface.
+        vec3 lift(float x,float y){
+          float d=y+.54*abs(x)-.66;
+          vec2 pair=abs(vec2(d+.146,d-.146));
+          float w=clamp(fwidth(d),.003,.07);
+          vec2 line=(1.-smoothstep(vec2(.028),vec2(.052+w),pair))*(1.-smoothstep(.4,.48,abs(x)));
+          vec2 lit=mix(vec2(1.,.17),vec2(.27,1.),step(1.5,command));
+          float highlight=dot(line,lit);
+          vec2 halo=exp(-pair*12.)*(1.-smoothstep(.38,.66,abs(x)));
+          return (ice*highlight*1.22+cyan*dot(halo,lit)*.64)*step(.5,command);
+        }
         void main(){
+          float alpha=smoothstep(.35,1.75,depth)*charge*intensity;
           ${body}
         }`,
     })
@@ -233,77 +322,123 @@ function wave(scene: T.Scene) {
     scene.add(mesh)
     return mesh
   }
+
+  // Roll the ionised veil back into the wake. Its top edge stays exactly
+  // above the contact line even when seen from the side or a high step.
+  const veil = new T.PlaneGeometry(20, height, 1, 35).translate(0, height / 2, 0)
+  const sheet = veil.attributes.position
+  for (let i = 0; i < sheet.count; i++) {
+    const drop = T.MathUtils.clamp(1 - sheet.getY(i) / waveClearance, 0, 1)
+    sheet.setZ(i, -drop * (1.66 - drop))
+  }
   const arc = plane(
-    new T.PlaneGeometry(20, height).translate(0, height / 2, 0),
+    veil,
     `
-      float h=p.y/crown;
       float y=p.y-crown;
       float aa=clamp(fwidth(y),.004,.09);
-      vec2 q=vec2(p.x,time*3.);
-      float ripple=noise(q*2.)*.65+noise(q*8.)*.35;
-      float corona=exp(-abs(y)*9.)*(.6+ripple);
-      float arc=1.-smoothstep(.018,.018+aa,abs(y));
-      arc+=exp(-74.*abs(y+.28*ripple));
-
-      // Forking discharges bridge the gap between the live rim and the road.
-      vec2 flow=vec2(p.x*3.,h*2.-time*4.);
-      float current=noise(flow)+.25*noise(flow*3.7);
-      float branch=exp(-64.*abs(current-.61));
-      float sparks=smoothstep(.73,.96,noise(vec2(p.x*21.,h*4.-time*15.)));
-      float curtain=1.-smoothstep(.94,1.,h);
-      float plasma=curtain*(.19+.44*current+.68*branch+.44*sparks);
-      float foot=exp(-p.y*14.)*(.6+current);
-
-      // Paired upward strokes repeat the boots' second jump cue.
-      float x=abs(mod(p.x+1.85,3.7)-1.85);
-      float chevron=abs(abs(h+.44*x-.63-.04*sin(time*9.))-.13);
-      float boost=(1.-smoothstep(.026,.039+aa,chevron))*(1.-smoothstep(.4,.48,x));
-      vec3 color=blue*(corona+plasma+foot+arc)+white*(1.57*arc+.31*foot+.92*boost+.36*branch*curtain);
-      gl_FragColor=vec4(color,smoothstep(0.,.42,charge));
-  `,
+      vec2 uv=vec2(p.x,time*2.9);
+      float ripple=noise(uv*1.6)*.65+noise(uv*6.)*.35;
+      float spine=1.-smoothstep(.013,.014+aa,abs(y));
+      float glow=exp(-abs(y)*10.)*(.55+ripple);
+      float vein=.58*ripple+.25*noise(uv*14.)+.17*noise(uv*34.);
+      float thread=exp(-63.*abs(y+.39*abs(vein-.41)));
+      float filament=exp(-46.*abs(y+.46*vein));
+      float fade=1.-smoothstep(-.12,.0,y);
+      vec2 flow=vec2(p.x*2.85,p.y*1.8-time*3.2);
+      float density=noise(flow)+.32*noise(flow*3.25);
+      float snakes=exp(-65.*abs(density-.67));
+      float flare=exp(-abs(abs(p.x)-9.64)*2.)*(1.+density);
+      float sheet=fade*(.051+.21*density+.19*snakes+flare);
+      float base=exp(-p.y*7.)*(.49+density);
+      vec3 color=blue*(.91*glow+sheet+.62*thread+.56*filament+.43*base)
+        +cyan*(.28*snakes*fade+.38*thread+.32*filament+.26*glow+.3*base)
+        +ice*(spine*1.31+.59*thread+.3*filament+.14*base);
+      // Fixed lane centres keep the projected marks still when strafing.
+      float x=mod(p.x,4.62)-2.31;
+      float nearby=1.-smoothstep(2.8,6.8,abs(p.x-rider.x));
+      color+=lift(x,p.y)*nearby;
+      gl_FragColor=vec4(color,alpha*smoothstep(0.,.18,p.y));
+    `,
   )
   const wash = plane(
-    new T.PlaneGeometry(20, 5.6).rotateX(-Math.PI / 2).translate(0, 0.035, -1.28),
+    new T.PlaneGeometry(20, 8).rotateX(-Math.PI / 2).translate(0, 0.035, -2.3),
     `
-      float d=abs(p.z);
-      float grit=noise(p.xz*vec2(11.,4.)+time*5.);
-      float shock=exp(-d*3.)*1.18+exp(-abs(d-.85)*19.)*.55;
-      float wake=smoothstep(0.,3.8,-p.z)*(1.-smoothstep(2.2,4.,-p.z));
-      float ripple=pow(.5+.5*cos(17.*p.z+time*19.+grit),4.);
-      gl_FragColor=vec4(blue*(shock+.52*ripple*wake)*(.42+grit),charge);
-  `,
+      float z=p.z;
+      // Fix the reflective patches to the asphalt as the front moves.
+      vec2 road=vec2(p.x,z+front);
+      vec2 chop=mat2(.83,-.55,.55,.83)*road;
+      float grit=noise(chop*vec2(11.,16.));
+      float wet=noise(chop*vec2(2.1,3.7)-.55*grit);
+      float fingers=noise(road*vec2(3.7,1.2)-.89*wet);
+      float warp=(wet-.5)*.34+(fingers-.5)*.27;
+      float pressure=exp(-abs(z+.13*warp)*3.2)*.83+exp(-abs(z+.72+warp)*14.)*.48;
+      float splash=exp(-abs(z+.73+.46*fingers+.15*grit)*9.2)*grit;
+      float wake=smoothstep(.2,1.79,-z)*(1.-smoothstep(1.86,6.2,-z));
+      float phase=17.*(z+warp)+time*7.+2.*wet+grit*1.46;
+      float ripples=pow(.5+.5*cos(phase),4.);
+      float spray=smoothstep(.41,.94,fingers)*grit*wake;
+      vec3 color=blue*(.48+.62*wet)*(.86*pressure+.27*ripples*wake+.54*spray);
+      color+=cyan*((.16+.47*grit)*pressure+.15*spray+.51*splash);
+      color+=ice*(.62*splash+.41*exp(-abs(z+.08+warp)*25.));
+      gl_FragColor=vec4(color,alpha);
+    `,
   )
-  const rails = [-1, 1].map((s) =>
-    plane(
-      new T.PlaneGeometry(100, height).rotateY(Math.PI / 2).translate(s * 9.89, height / 2, 0),
-      `
-      float d=abs(p.z-front);
-      float runup=mod(time*28.-p.z,8.);
-      float stripe=exp(-abs(p.y-crown)*25.);
-      float spark=exp(-abs(p.y-crown*.42)*5.)*(.46+noise(vec2(time*12.,p.z*9.)));
-      float ahead=smoothstep(-.7,.3,p.z-front);
-      float warning=(stripe+.29*spark)*(.42+3.75*exp(-runup*1.4))*charge*ahead;
-      float impact=(spark+stripe)*exp(-d*.84);
-      gl_FragColor=vec4(blue*(warning+impact*3.4)+white*impact*.6,1.);
-  `,
-    ),
+  // Both guard rails share one draw. Their physical 1.5 m posts pick up
+  // successive charges even when a barrier hides the front itself.
+  const track = new T.BufferGeometry()
+  const rails: number[] = []
+  for (const x of [-9.89, 9.89])
+    for (const y of [0, height])
+      for (const z of [-50, 50]) rails.push(x, y, z)
+  track.setAttribute('position', new T.Float32BufferAttribute(rails, 3))
+  track.setIndex([0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7])
+  const rail = plane(
+    track,
+    `
+      float dz=p.z-front;
+      float ahead=smoothstep(-.68,.34,dz);
+      float hit=exp(-abs(dz)*.83);
+      float post=mod(p.z+.75,1.5)-.75;
+      float along=exp(-abs(p.y-crown)*24.);
+      float strip=exp(-abs(p.y-1.022)*18.);
+      float lamp=exp(-abs(post)*8.)*exp(-abs(p.y-.77)*3.7);
+      float run=exp(-1.24*abs(mod(dz+3.,6.)-3.));
+      float pickup=1.-smoothstep(2.,15.,dz);
+      vec3 color=blue*(.17*along+.19*strip+.21*lamp)*ahead;
+      color+=cyan*(.44*along+strip+lamp*2.27)*(.89*run+pickup*.32)*ahead;
+      color+=ice*(.52*along+lamp+strip)*hit+blue*(along+strip+lamp)*hit*2.37;
+
+      float offset=mod(p.z+3.75,7.5)-3.75;
+      float nearby=1.-smoothstep(14.,26.,abs(p.z-rider.y));
+      color+=lift(offset*.73,p.y*.87)*nearby*ahead*1.33;
+      gl_FragColor=vec4(color,alpha);
+    `,
   )
-  return (m: Mission) => {
+  return (m: Mission, reducedFlashes: boolean) => {
+    const calm = reduced.matches || reducedFlashes
+    contacts(m, calm)
     const waveZ = m.waveZ
-    arc.visible = wash.visible = waveZ !== null || m.waveCharge > 0
-    for (const rail of rails) rail.visible = arc.visible
+    arc.visible = wash.visible = rail.visible = waveZ !== null || m.waveCharge > 0
     if (!arc.visible) return
-    uniforms.time.value = m.time
+    uniforms.time.value = calm ? 0 : m.time
     uniforms.charge.value = waveZ !== null ? 1 : m.waveCharge
+    uniforms.intensity.value = reducedFlashes ? 0.5 : 1
     uniforms.front.value = arc.position.z = wash.position.z = (waveZ ?? -49) + waveLead
+    uniforms.rider.value.set(m.player.x, m.player.z)
+    // surgeETA accounts for travel speed and becomes infinite after
+    // contact and on the safe landings. An expended boost needs no prompt.
+    uniforms.command.value = m.surgeCommand
   }
 }
 
-export function createAttacks(scene: T.Scene) {
+export function createAttacks(scene: T.Object3D) {
   const volley = missiles(scene),
     pulse = wave(scene)
-  return (m: Mission) => {
-    volley(m)
-    pulse(m)
+  return {
+    ready: volley.ready,
+    update(m: Mission, reducedFlashes = false) {
+      volley.update(m, reducedFlashes)
+      pulse(m, reducedFlashes)
+    },
   }
 }

@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 const black = 0x101318,
   pi = Math.PI
@@ -15,9 +14,79 @@ export function texture(size: number, paint: (ctx: CanvasRenderingContext2D) => 
   return map
 }
 
+// All machined edges have the same subdivision. The unit shape gives us
+// the corner signs and unit normals. Expand along those normals for the
+// requested bevel, without tessellating hundreds of identical corners.
+const flat = new THREE.BoxGeometry()
+const rounded = new RoundedBoxGeometry(1, 1, 1, 1, 0.2)
+const cylinders = new Map<number, THREE.CylinderGeometry>()
+
+type Part = {
+  geometry: THREE.BufferGeometry
+  tint: number
+  x: number
+  y: number
+  z: number
+  rx: number
+  ry: number
+  rz: number
+  w: number
+  h: number
+  d: number
+  radius: number
+}
+
+// Emit directly into the final attributes. Each gun owns its data, so
+// recolouring or releasing a preview never changes the paused campaign.
+function merge(parts: Part[]) {
+  let count = 0
+  for (const { geometry } of parts) count += geometry.index?.count ?? geometry.attributes.position.count
+  const xyz = new THREE.BufferAttribute(new Float32Array(count * 3), 3)
+  const normal = new THREE.BufferAttribute(new Float32Array(count * 3), 3)
+  const color = new THREE.BufferAttribute(new Float32Array(count * 3), 3)
+  const uv = new THREE.BufferAttribute(new Float32Array(count * 2), 2)
+  const rotation = new THREE.Matrix4(), angles = new THREE.Euler()
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), paint = new THREE.Color()
+  let v = 0
+  for (const { geometry, tint, x, y, z, rx, ry, rz, w, h, d, radius } of parts) {
+    const { position: src, normal: directions } = geometry.attributes
+    const faces = geometry.index
+    const size = faces?.count ?? src.count
+    const wear = geometry === rounded && tint !== black
+    rotation.makeRotationFromEuler(angles.set(rx, ry, rz, 'ZYX')).setPosition(x, y, z)
+    paint.setHex(tint)
+    for (let i = 0; i < size; i++, v++) {
+      const k = faces ? faces.getX(i) : i
+      p.fromBufferAttribute(src, k)
+      n.fromBufferAttribute(directions, k)
+      if (geometry === rounded) {
+        p.set(Math.sign(p.x) * w, Math.sign(p.y) * h, Math.sign(p.z) * d).addScaledVector(n, radius)
+      } else {
+        p.x *= w
+        p.y *= h
+        p.z *= d
+      }
+      p.applyMatrix4(rotation)
+      n.transformDirection(rotation)
+      xyz.setXYZ(v, p.x, p.y, p.z)
+      normal.setXYZ(v, n.x, n.y, n.z)
+      const a = Math.abs(n.x), b = Math.abs(n.y), c = Math.abs(n.z)
+      uv.setXY(v, (a > b && a > c ? p.z : p.x) / 90, (b > c && b >= a ? p.z : p.y) / 90)
+      const shine = wear && Math.max(a, b, c) < 0.94 ? 0.05 * (0.3 + 0.7 * Math.random()) : 0
+      color.setXYZ(v, paint.r + shine, paint.g + shine, paint.b + shine)
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', xyz)
+  g.setAttribute('normal', normal)
+  g.setAttribute('color', color)
+  g.setAttribute('uv', uv)
+  return g
+}
+
 // Batch each moving part once. Viewmodel units are millimetres.
 export function batch() {
-  const parts: THREE.BufferGeometry[] = []
+  const parts: Part[] = []
   function piece(
     geometry: THREE.BufferGeometry,
     tint: number,
@@ -27,29 +96,12 @@ export function batch() {
     rx = 0,
     ry = 0,
     rz = 0,
+    w = 1,
+    h = 1,
+    d = 1,
+    radius = 0,
   ) {
-    const g = geometry.index ? geometry.toNonIndexed() : geometry
-    // Mask polished wear on the actual machined bevel, before placement.
-    const wear = geometry instanceof RoundedBoxGeometry && tint !== black
-    g.rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z)
-    const pos = g.getAttribute('position'),
-      n = g.getAttribute('normal'),
-      uv = g.getAttribute('uv')
-    const color = new THREE.Color(tint)
-    const rgb = new Float32Array(pos.count * 3)
-    for (let i = 0; i < pos.count; i++) {
-      const a = Math.abs(n.getX(i)),
-        b = Math.abs(n.getY(i)),
-        d = Math.abs(n.getZ(i))
-      uv.setXY(i, (a > b && a > d ? pos.getZ(i) : pos.getX(i)) / 90, (b > d && b >= a ? pos.getZ(i) : pos.getY(i)) / 90)
-      color.toArray(rgb, i * 3)
-      if (wear && Math.max(a, b, d) < 0.94) {
-        const shine = 0.05 * (0.3 + 0.7 * Math.random())
-        for (let channel = 0; channel < 3; channel++) rgb[i * 3 + channel] += shine
-      }
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(rgb, 3))
-    parts.push(g)
+    parts.push({ geometry, tint, x, y, z, rx, ry, rz, w, h, d, radius })
   }
   function box(
     tint: number,
@@ -64,16 +116,9 @@ export function batch() {
     ry = 0,
     rz = 0,
   ) {
-    piece(
-      bevel ? new RoundedBoxGeometry(width, height, depth, 1, bevel) : new THREE.BoxGeometry(width, height, depth),
-      tint,
-      x,
-      y,
-      z,
-      rx,
-      ry,
-      rz,
-    )
+    if (!bevel) return piece(flat, tint, x, y, z, rx, ry, rz, width, height, depth)
+    const r = Math.min(width / 2, height / 2, depth / 2, bevel)
+    piece(rounded, tint, x, y, z, rx, ry, rz, width / 2 - r, height / 2 - r, depth / 2 - r, r)
   }
   function cylinder(
     tint: number,
@@ -86,16 +131,16 @@ export function batch() {
     sides = 24,
     end = radius,
   ) {
-    piece(
-      new THREE.CylinderGeometry(radius, end, length, sides),
-      tint,
-      x,
-      y,
-      z,
-      axis === 'z' ? pi / 2 : 0,
-      0,
-      axis === 'x' ? pi / 2 : 0,
-    )
+    const rx = axis === 'z' ? pi / 2 : 0, rz = axis === 'x' ? pi / 2 : 0
+    // Tapered walls have a different normal at each slope.
+    if (radius !== end)
+      return piece(new THREE.CylinderGeometry(radius, end, length, sides), tint, x, y, z, rx, 0, rz)
+    let tube = cylinders.get(sides)
+    if (!tube) {
+      tube = new THREE.CylinderGeometry(1, 1, 1, sides)
+      cylinders.set(sides, tube)
+    }
+    piece(tube, tint, x, y, z, rx, 0, rz, radius, length, radius)
   }
   function bulb(
     tint: number,
@@ -123,7 +168,7 @@ export function batch() {
     piece(g, tint, width / 2, 0, 0, 0, -pi / 2)
   }
   function build(parent: THREE.Group, material: THREE.Material) {
-    const mesh = new THREE.Mesh(mergeGeometries(parts), material)
+    const mesh = new THREE.Mesh(merge(parts), material)
     parent.add(mesh)
     parts.length = 0
     return mesh

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { Gun, GunParts } from './mission'
+import { muzzleLength, type Gun, type GunParts } from './mission'
 import { model } from './asset'
 import { batch, texture } from './weapon-mesh'
 
@@ -200,11 +200,6 @@ function reticle(root: T.Group, pistol: boolean) {
   return dot
 }
 
-export const muzzleLength = {
-  rifle: { standard: 627, brake: 596, suppressor: 732 },
-  pistol: { standard: 212, brake: 253, suppressor: 349 },
-}
-
 function barrel(p: Parts, gun: Gun, choice: Barrel) {
   const { box, cylinder } = p
   const rifle = gun === 'rifle'
@@ -329,7 +324,7 @@ export function accessories(gun: Gun, body: T.Group, mag: T.Group, metal: T.Mate
 // Both magazines share meshes, including the player's fitted floor plate.
 // Only the outgoing magazine is allowed to fall. A partial load is retained
 // in the support hand, and the chamber stays closed.
-export function magazineMotion(gun: Gun, mag: T.Group, rounds: T.Mesh) {
+export function magazineMotion(gun: Gun, mag: T.Group, rounds: T.Object3D) {
   const rifle = gun === 'rifle'
   const discarded = mag.clone()
   discarded.children[mag.children.indexOf(rounds)].visible = false
@@ -337,19 +332,27 @@ export function magazineMotion(gun: Gun, mag: T.Group, rounds: T.Mesh) {
   mag.parent!.add(discarded)
   const lips = rifle ? new T.Vector3(0, -159, -122) : new T.Vector3(0, -56, -30)
   const guide = rifle ? 0.12 : -0.21
-  const travel = rifle ? 371 : 264
-  const straight = rifle ? 62 : 107
   const smooth = T.MathUtils.smoothstep
   return (r: number, empty: boolean) => {
-    const dropping = empty && r > 0 && r < 0.34
+    const dropping = empty && r > 0 && r < (rifle ? 0.36 : 0.34)
     discarded.visible = dropping
     mag.visible = !dropping
-    rounds.visible = !empty || r >= 0.34
+    rounds.visible = (!empty || r >= 0.34) && (!rifle || (r > 0.19 && r < 0.6))
     if (dropping) {
-      for (let i = 0; i < mag.children.length; i++)
-        if (mag.children[i] !== rounds) discarded.children[i].visible = mag.children[i].visible
+      // A late asset load may add the detailed shell and its floor plates
+      // while this copy is already airborne. Only clone the missing pieces.
+      for (let i = 0; i < mag.children.length; i++) {
+        const part = mag.children[i]
+        if (!discarded.children[i]) discarded.add(part.clone())
+        if (part === rounds) continue
+        const twin = discarded.children[i]
+        twin.visible = part.visible
+        if (rifle && part.visible && part instanceof T.Group && part !== rounds)
+          for (let j = 0; j < part.children.length; j++) twin.children[j].visible = part.children[j].visible
+      }
       const t = Math.max(0, (r - 0.115) / 0.225)
-      const drop = (rifle ? 735 : 527) * t * t
+      const drop = (rifle ? 770 : 527) * t * t
+      const straight = rifle ? 44 : 107
       const free = smooth(drop, straight, straight + 290)
       discarded.rotation.set(-0.32 * free, 0.14 * free, 0.42 * free)
       discarded.position.copy(lips).applyQuaternion(discarded.quaternion).negate().add(lips)
@@ -357,10 +360,36 @@ export function magazineMotion(gun: Gun, mag: T.Group, rounds: T.Mesh) {
       discarded.position.x += 0.53 * Math.max(0, drop - straight)
       discarded.position.y -= drop
       discarded.position.z -= guide * drop + free * 14
+      if (rifle) {
+        const loose = Math.max(0, drop - straight)
+        discarded.position.x += 0.27 * loose
+        discarded.position.y += 0.37 * loose
+        discarded.position.z += 0.23 * loose
+      }
     }
 
     // Withdraw along the well's axis before rotating the magazine. Bring
     // the replacement up on a different arc, index its lips, then drive home.
+    if (rifle) {
+      // Keep the partial magazine in hand until it clears the lower edge
+      // of the frame. The dry hand goes straight to the pouch instead.
+      const draw = empty ? smooth(r, 0.064, 0.284) : smooth(r, 0.184, 0.356)
+      const reach = smooth(r, 0.326, 0.475)
+      const index = smooth(r, 0.448, 0.533)
+      const drive = smooth(r, 0.523, 0.604)
+      const depth = 423 * draw - 291 * reach - 79 * index - 53 * drive
+      const away = smooth(depth, 47, 326)
+      const reveal = reach - index
+      const side = away * (2 * smooth(r, 0.307, 0.387) - 1)
+      mag.rotation.set(0.21 * away + 0.69 * reveal, 0.19 * side - 0.21 * reveal, 0.16 * side - 0.22 * reveal)
+      mag.position.copy(lips).applyQuaternion(mag.quaternion).negate().add(lips)
+      mag.position.x -= 85 * away + 62 * side + 54 * reveal
+      mag.position.y -= depth
+      mag.position.z -= depth * guide + 12 * away - 92 * reveal
+      return
+    }
+    const travel = 264,
+      straight = 107
     const out = empty ? smooth(r, 0.085, 0.304) : smooth(r, 0.19, 0.354)
     const present = smooth(r, 0.356, 0.515)
     const push = smooth(r, 0.506, 0.602)
@@ -369,9 +398,9 @@ export function magazineMotion(gun: Gun, mag: T.Group, rounds: T.Mesh) {
     const side = free * (smooth(r, 0.308, 0.403) * 2 - 1)
     mag.rotation.set(-0.13 * free, 0.22 * side, 0.19 * side)
     mag.position.copy(lips).applyQuaternion(mag.quaternion).negate().add(lips)
-    mag.position.x += free * (rifle ? -64 : -37) + side * (rifle ? -60 : -42)
+    mag.position.x += free * -37 + side * -42
     mag.position.y -= distance
-    mag.position.z -= guide * distance + free * (rifle ? 48 : 21)
+    mag.position.z -= guide * distance + free * 21
   }
 }
 
@@ -383,20 +412,36 @@ export function firingMotion(gun: Gun) {
     impulse = 0
   const rifle = gun === 'rifle'
   const motion = { cycle: 0, drive: 0, pitch: 0, bank: 0, trigger: 0 }
-  return (shot: boolean, dt: number, kick: number, muzzle: Barrel) => {
+  function update(shot: boolean, dt: number, kick: number, muzzle: Barrel) {
     if (shot) {
       age = 0
       direction = -direction
       impulse = muzzle === 'brake' ? 0.78 : 1
     } else age = Math.min(1, age + dt)
-    const t = age * (rifle ? 1.2 : 1)
+    const t = age * (rifle ? 1.16 : 1)
     const recoil = impulse * Math.exp(-t * 20)
     const lift = impulse * Math.exp(-t * 14) * Math.sin(t * 36)
-    motion.cycle = 1 - T.MathUtils.smoothstep(t, 0.014, 0.066)
-    motion.drive = recoil * Math.cos(42 * t)
-    motion.pitch = kick * (0.78 + 0.18 * kick) + recoil * 0.12 + lift * 0.91
-    motion.bank = direction * (0.006 * recoil + 0.021 * lift)
     motion.trigger = 1 - T.MathUtils.smoothstep(t, 0.025, 0.102)
+    if (rifle) {
+      // Rearward snap, unlock, then the smaller forward contact as the
+      // carrier closes. The shoulder continues settling after the action.
+      const close = Math.exp(-((t - 0.068) ** 2) / 0.00022) * impulse
+      const echo = Math.sin(49 * t) * Math.exp(-19 * t) * impulse
+      motion.drive = recoil * Math.cos(36 * t) - 0.24 * close
+      motion.pitch = 0.81 * kick + 0.22 * recoil + 0.79 * lift - 0.09 * close
+      motion.bank = direction * (0.014 * recoil + 0.019 * echo - 0.006 * close)
+      motion.cycle = 1 - T.MathUtils.smootherstep(t, 0.012, 0.07)
+    } else {
+      motion.cycle = 1 - T.MathUtils.smoothstep(t, 0.014, 0.066)
+      motion.drive = recoil * Math.cos(42 * t)
+      motion.pitch = kick * (0.78 + 0.18 * kick) + recoil * 0.12 + lift * 0.91
+      motion.bank = direction * (0.006 * recoil + 0.021 * lift)
+    }
     return motion
   }
+  function clear() {
+    age = direction = 1
+    impulse = 0
+  }
+  return { update, clear }
 }

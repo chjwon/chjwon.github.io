@@ -112,6 +112,7 @@ export function createSurfaceDamage(scene: T.Scene, probe: T.Texture | null) {
     }),
     240,
   )
+  shards.setColorAt(0, new T.Color())
   const chips: Chip[] = []
   const t = new T.Object3D(),
     spin = new T.Quaternion(),
@@ -131,7 +132,7 @@ export function createSurfaceDamage(scene: T.Scene, probe: T.Texture | null) {
     const glass = surface === 'glass',
       wet = surface === 'puddle',
       metal = surface === 'metal'
-    if (tube === undefined) {
+    if (tube === undefined && !hit.transient && !wet) {
       const index = metal ? 1 : 0
       const mesh = decals[index]
       t.position.copy(at).addScaledVector(normal, 0.005)
@@ -223,5 +224,5 @@ export function createSurfaceDamage(scene: T.Scene, probe: T.Texture | null) {
     for (const mesh of batches) mesh.count = 0
     chips.length = cursor[0] = cursor[1] = 0
   }
-  return { add, update, clear }
+  return { add, update, clear, batches }
 }

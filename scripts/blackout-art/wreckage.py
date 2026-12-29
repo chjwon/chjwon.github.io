@@ -1,4 +1,4 @@
-"""Fractured Haetae 07 | four independently instanced debris shapes.
+"""Haetae, Kite and Heron | nine instanced debris shapes.
 
     blender -b --factory-startup --python-exit-code 1 -P scripts/blackout-art/wreckage.py
 
@@ -224,6 +224,23 @@ def lens():
         a = tau*i/16
         if i not in (1, 2):
             tick(oxide if i % 4 else tin, point(194, a, 80), TOP, 11, 5, a)
+    # Exposed bayonet connector and torn ribbon cable, visible as the
+    # camera cartridge tumbles. Either side can now land face down.
+    stud(slate, (0, -78, 0), TOP, 141, 8, 24, 2)
+    stud(black, (0, -84, 0), TOP, 121, 6, 24)
+    panel(board, (0, -89, 0), TOP, 178, 159, 9, 21)
+    for i in range(7):
+        panel(slate_blue, (-27+i*14, -97, 6), TOP, 7, 118, 17, 2)
+    for x in (-69, 69):
+        panel(iron, (x, -96, 1), TOP, 28, 96, 16, 6)
+        for z in (-34, -12, 10, 32):
+            panel(strand, (x, -104, z), TOP, 14, 10, 2)
+    for i in range(8):
+        angle = i*tau/8
+        stud(titanium, point(157, angle, -78), TOP, 9, 7, 6)
+        panel(seal if i % 3 else tin, point(132, angle, -83), TOP, 17, 61, 8, 2, 0, angle)
+    wire(seal, [(-51, -93, -57), (-38, -104, -83), (33, -109, -109),
+                (104, -96, -99)], (133, -112, -63), 8)
     complete("Lens", (152, -103, 79))
 
 
@@ -321,27 +338,168 @@ def core():
     complete("Core", (128, 61, 99))
 
 
+def kite_skid():
+    """The yellow fork shears off at the drive strut, leaving torn tape and a skid shoe."""
+    safety = finish, 0xff8424
+    graphite = finish, 0x232f3e
+    # Angled strike shoe flattened against the road, right handed in the display.
+    plate(graphite, origin, TOP, [(-261, 63), (-214, 88), (-72, 83), (219, 14),
+                                  (252, -62), (115, -69), (-211, -15), (-225, 23)], 88, 6)
+    plate(safety, (0, 39, 0), TOP, [(-219, 84), (-59, 94), (210, 17),
+                                  (173, -45), (99, -53), (-169, 3), (-189, 24),
+                                  (-208, 26), (-190, 52), (-232, 54)], 53, 8)
+    f = rotated(TOP, -.249)
+    for i in range(3):
+        tick(black, (21+i*39, 66, -25+i*10), f, 22, 103, .19)
+    for i in range(4):
+        panel(iron, (-141+i*24, 66, -52+i*4), f, 15, 42, 3, 2)
+    # A laminated carbide skid. Fracture lines break the silhouette at its end.
+    plate(iron, (0, 33, 0), TOP, [(153, -53), (195, 43), (225, 38), (283, -31),
+                                 (270, -52), (302, -101), (216, -99)], 71, 4)
+    plate(chrome, (0, 70, 0), TOP, [(207, 14), (224, 23), (277, -32), (261, -45),
+                                   (287, -94), (251, -61)], 11, 3)
+    stud(black, (196, 72, -8), TOP, 18, 9, 10)
+    stud(titanium, (196, 77, -8), TOP, 13, 8, 6)
+    for z in (-33, -65):
+        panel(ash, (-222, 11, z), TOP, 65, 29, 52, 7, 4)
+        tick(iron, (-238, 38, z), TOP, 25, 11)
+    wire(orange, [(-142, 21, -8), (-177, 33, -29), (-238, 44, -53),
+                  (-252, 51, -15)], (-295, 64, -3), 11)
+    panel(safety, (-39, -44, -14), f, 341, 65, 14, 11, 4)
+    for i in range(5):
+        panel(graphite, (-107+i*37, -51, -33+i*9), f, 23, 37, 8, 5)
+    stud(titanium, (-165, -50, -48), TOP, 17, 12, 8)
+    stud(tin, (96, -52, 15), TOP, 11, 9, 6)
+    complete("Kite_Skid", (-209, -48, 117))
+
+
+def heron_aerial():
+    """Ceramic sniper pylon with bent antenna, segmented blue array and a split feed rail."""
+    blue = finish, 0x446992
+    ice = finish, 0xd3e2e6
+    cyan = finish, 0x81c0e0
+    navy = finish, 0x1f3047
+    plate(navy, origin, TOP, [(-85, -179), (-71, 143), (-59, 180), (24, 215),
+                              (71, 187), (81, -93), (53, -143), (21, -120),
+                              (15, -156), (-11, -124), (-24, -175)], 109, 7)
+    plate(ice, (0, 47, 0), TOP, [(-69, -91), (-74, 139), (-34, 194), (37, 208),
+                                  (57, 161), (64, -82), (14, -93), (31, -71),
+                                  (-11, -85), (-38, -56), (-37, -98)], 56, 6)
+    panel(blue, (-8, 74, -23), TOP, 86, 296, 29, 26, 6)
+    panel(blackout, (-8, 87, -23), TOP, 44, 257, 22, 13, 4)
+    for i in range(6):
+        panel(cyan if i > 2 else glass, (-8, 98, 77-i*40), TOP, 28, 29, 6, 2)
+    for i in range(3):
+        panel(blue, (71, 13, -49-i*43), TOP, 73, 23, 147, 4, 3)
+    for x in (-34, 31):
+        stud(slate, (x, 74, -167), TOP, 10, 8, 8)
+        stud(tin, (x, 78, -167), TOP, 7, 5, 6)
+    conduit(titanium, [(1, 3, -177), (3, 4, -212), (11, 1, -244),
+                       (67, -6, -289)], 12, 8)
+    stud(blue, (10, 1, -242), TOP, 16, 31, 8)
+    wire(black, [(-45, 0, 132), (-47, 53, 82), (-12, 52, 111),
+                 (9, 56, 160)], (-38, 58, 201), 9)
+    wire(cyan, [(37, 24, 93), (52, 26, 126), (11, 33, 168),
+                (19, 41, 201)], (54, 61, 225), 7)
+    panel(blue, (-12, -53, -24), TOP, 103, 296, 19, 18, 6)
+    for i in range(7):
+        panel(slate, (-12, -59, 54-i*19), TOP, 86, 12, 23, 4)
+    panel(ice, (-12, -66, -126), TOP, 66, 46, 11, 8, 3)
+    stud(black, (-12, -73, -126), TOP, 13, 7, 8)
+    complete("Heron_Aerial", (-24, 128, 109))
+
+
+def haetae_guard():
+    """Skived cheek armour. A torn black carrier exposes the raw titanium backing plate."""
+    plate(iron, origin, TOP, [(-86, -182), (-112, 114), (-65, 195), (41, 189),
+                              (77, 146), (93, -157), (34, -117), (7, -178),
+                              (-8, -155), (-47, -211)], 64, 8)
+    plate(slate_blue, (0, 31, 0), TOP, [(-98, 103), (-76, 193), (-22, 217),
+                                        (58, 161), (87, -91), (46, -156),
+                                        (7, -122), (-44, -96), (-80, -124)], 58, 13)
+    panel(black, (0, 61, -9), TOP, 89, 263, 19, 23, 6, -.13)
+    for i in range(5):
+        panel((finish, 0xffad23) if i % 2 == 0 else orange, (-13+6*i, 73, 73-39*i),
+              TOP, 58, 21, 10, 3, 2, .26)
+    for x, z in [(-41, -154), (38, 105)]:
+        stud(black, (x, 59, z), TOP, 14, 10, 10)
+        stud(titanium, (x, 67, z), TOP, 10, 10, 6)
+    for i in range(5):
+        panel(titanium, (-81+i*29, 33, 135+i%2*14), TOP, 17, 73+i*3, 13, 2, 2, -.2+i*.08)
+    wire(black, [(9, 26, 116), (-24, 54, 140), (7, 52, 179),
+                 (41, 48, 192)], (62, 59, 175), 6)
+    panel(slate_blue, (0, -33, -9), TOP, 123, 236, 23, 25, 6)
+    for i in range(4):
+        panel(oxide, (-2, -44, -53+i*28), TOP, 81, 13, 17, 4, 2)
+    for z in (-84, 76):
+        panel(orange, (-4, -46, z), TOP, 82, 24, 17, 6, 2)
+    complete("Haetae_Guard", (-5, 138, 131))
+
+
+
+def split_edge(name, rim, center, crown, edge, back):
+    """One torn sliver, with a chipped bright bevel and a different underside."""
+    part = art.part
+    top = part.vertex(Vector(center))
+    bottom = part.vertex(Vector((center[0], -2, center[2])))
+    outer, inner, base = [], [], []
+    for x, y, z in rim:
+        outer.append(part.vertex(Vector((x, y, z))))
+        inner.append(part.vertex(Vector((.87*x, y+2, .87*z))))
+        base.append(part.vertex(Vector((.91*x, y-4, .91*z))))
+    for i in range(len(rim)):
+        j = (i + 1) % len(rim)
+        part.face((top, inner[i], inner[j]), crown[i % len(crown)])
+        part.face((inner[i], outer[i], outer[j], inner[j]), edge[i % len(edge)])
+        part.face((outer[i], base[i], base[j], outer[j]), edge[(i+1) % len(edge)])
+        part.face((bottom, base[j], base[i]), back[i % len(back)])
+    complete(name, (-23, 11, 18))
+
+
+def spall():
+    # The enamel flakes away from a folded titanium lip. Keep the torn
+    # corner asymmetric so the tumbling silhouette changes at each bounce.
+    split_edge("Spall", [
+        (-42, 5, 0), (-29, 2, 7), (-22, -1, 15), (-13, -3, 12),
+        (11, -4, 14), (39, 4, 3), (21, 3, 1), (27, 1, -8),
+        (12, 2, -13), (-16, 5, -14), (-22, 3, -8),
+    ], (-3, 5, -3), (ash, titanium, iron, tin, slate),
+        (copper, tin, chrome, strand), (shale, soil, iron))
+
+
+def optical_shard():
+    # A curved triangle of laminated sight glass with two broken corners.
+    split_edge("OpticalShard", [
+        (-49, 0, -5), (-27, 2, 1), (23, 3, 17), (34, 1, 11),
+        (42, -1, -2), (27, 0, -11), (29, 1, -15), (7, 2, -10),
+    ], (11, 7, 2), (sapphire, glint, glass, shale),
+        (glint, chrome, sapphire), (glass, glint, shale))
+
+
 def build():
-    for draw in (motor, lens, plate_shard, core):
+    for draw in (motor, lens, plate_shard, core, kite_skid, heron_aerial, haetae_guard, spall, optical_shard):
         begin()
         draw()
     export_model(DEST)
 
 
 def studio(destination):
-    """Spread the four pieces on a neutral floor after the runtime export."""
+    """Spread the damaged components on a neutral floor after the runtime export."""
     scene = bpy.context.scene
     scene.world = bpy.data.worlds.new("Inspection")
     scene.world.color = (.11, .14, .18)
     scene.render.engine = "CYCLES"
     scene.cycles.samples = 12
     scene.cycles.use_denoising = True
-    scene.render.resolution_x = 1152
+    scene.render.resolution_x = 1440
     scene.render.resolution_y = 960
     scene.render.resolution_percentage = 100
     for name, x, y, angle in [
-        ("Lens", -.276, .200, .23), ("Core", .284, .164, -.16),
-        ("Motor", .24, -.291, -.36), ("Plate", -.257, -.246, .25),
+        ("Lens", -.376, .236, .23), ("Core", .194, .182, -.16),
+        ("Motor", .154, -.291, -.36), ("Plate", -.421, -.202, .25),
+        ("Kite_Skid", -.451, -.532, .09), ("Heron_Aerial", .684, .21, -.15),
+        ("Haetae_Guard", .663, -.365, -.18),
+        ("Spall", .376, -.568, .43), ("OpticalShard", .488, -.552, -.15),
     ]:
         obj = bpy.data.objects[name]
         obj.location = (x, y, obj.dimensions.z*.5)
@@ -381,7 +539,7 @@ def studio(destination):
         aim(area, position)
     camera = bpy.data.cameras.new("Haetae | Fragments")
     camera.type = "ORTHO"
-    camera.ortho_scale = 1.24
+    camera.ortho_scale = 1.94
     scene.camera = aim(camera, (.13, -1.28, 2.22))
     for area in bpy.context.screen.areas:
         if area.type == 'VIEW_3D':

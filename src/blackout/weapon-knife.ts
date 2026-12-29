@@ -1,5 +1,53 @@
 import * as T from 'three'
+import { model } from './asset'
 import type { WeaponState } from './weapon'
+
+// One rigid palm on the tool, one open hand that curls in as it withdraws.
+// Keep the fallback and its animated sleeves until every attachment exists.
+export function equipKnife(root: T.Group, tool: T.Group, left: T.Group, right: T.Group) {
+  let fingers: T.Object3D | undefined
+  const grinds: T.MeshStandardMaterial[] = []
+  const ready = model(root, 'knife', (asset) => {
+    const node = (name: string) => {
+      const part = asset.getObjectByName('Knife_' + name)
+      if (!part) throw Error('Missing K-03 part ' + name)
+      return part
+    }
+    const blade = node('Tool'),
+      grasp = node('Right'),
+      palm = node('Left'),
+      flex = node('Flex')
+    asset.traverse((part) => {
+      if (!(part instanceof T.Mesh) || !(part.material instanceof T.MeshStandardMaterial)) return
+      const m = part.material
+      if (m.name === 'K03_Grind' || m.name === 'K03_Edge') {
+        // Override the shared scene intensity only on the exposed steel.
+        if (root.parent instanceof T.Scene) m.envMap = root.parent.environment
+        grinds.push(m)
+      }
+      if (m.map) m.map.anisotropy = 4
+    })
+    for (const hand of [left, right]) {
+      for (const piece of hand.children) if (piece instanceof T.Mesh) piece.visible = false
+    }
+    for (const piece of tool.children) piece.visible = false
+    tool.add(blade)
+    left.add(palm, flex)
+    right.add(grasp)
+    fingers = flex
+  })
+  function update(s: WeaponState, impact: number) {
+    if (!fingers) return false
+    const close = smoothstep(s.slash, 0, 0.23) - smoothstep(s.slash, 0.55, 0.94)
+    fingers.rotation.y = -0.26 * close - 0.14 * s.sprint - 0.037 * Math.sin(2 * s.time)
+    for (const steel of grinds) {
+      steel.envMapRotation.y = s.yaw
+      steel.envMapIntensity = (s.light ?? 1) * (0.78 + 1.7 * impact)
+    }
+    return true
+  }
+  return { ready, update }
+}
 
 // The knife and fist share a transform. +Y runs from the pommel to the tip.
 // Phase, grip centre (mm), pitch, wrist twist, roll (radians), off-hand tuck.
@@ -107,6 +155,10 @@ export function createKnifeMotion(left: T.Group, right: T.Group) {
     const drift = Math.sin(walk) * s.move
     const bob = Math.cos(2 * walk) * s.move
     const run = s.sprint * free
+    // Let the wrist unwind a beat behind the elbow after contact. The
+    // piercing grip stays locked until the point pulls back out.
+    const unwind = smoothstep(t, 0.39, 0.55) - smoothstep(t, 0.61, 0.87)
+    const twistBack = s.strike === 2 ? 0.095 : s.strike === 0 ? -0.15 : 0.15
     right.position.set(
       (x + (8 * drift - 10 * s.swayX) * free - 32 * run) * width,
       y +
@@ -120,7 +172,7 @@ export function createKnifeMotion(left: T.Group, right: T.Group) {
     )
     right.rotation.set(
       tilt - 0.12 * run + 0.024 * breath * free - 0.47 * raise + 0.27 * recoil,
-      twist - 0.05 * s.swayX * free,
+      twist - 0.05 * s.swayX * free + twistBack * unwind,
       angle + (0.04 * drift - 0.04 * s.swayX) * free + 0.6 * run * narrow - 0.79 * raise,
       'ZXY',
     )
@@ -135,6 +187,14 @@ export function createKnifeMotion(left: T.Group, right: T.Group) {
       -0.98 - 0.04 * breath + 0.43 * tuck,
       'YXZ',
     )
+    // Spread the balancing hand while keeping the blade in its grip.
+    // Slash and thrust reach still follow their authored contact curves.
+    const load = (s.jumpLoad ?? 0) * free * (1 - throwArc)
+    right.position.y -= 18 * load
+    right.rotation.z += 0.12 * load
+    left.position.x -= 19 * narrow * load
+    left.position.y -= 12 * load
+    left.rotation.x -= 0.11 * load
     return impact
   }
 }

@@ -1,5 +1,7 @@
 import * as THREE from 'three'
-import { heavyScale, type Enemy, type Point } from './mission'
+import { fitArmor, fractureGlass, glassDamage } from './airframe-damage'
+import { heavyScale, motorSpan, patrolLensDepth, patrolPitch, type Enemy, type Point } from './mission'
+import { specialistSight } from './drone-specialists'
 import type { PatrolLibrary } from './patrol'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -41,9 +43,9 @@ class Parts {
 
   // The indicators and lens share one material. Put the flat-colour
   // indicators in a white corner of the lens texture, then add the eye.
-  finishLights() {
+  finishLights(lens: boolean) {
     for (const part of this.parts) part.attributes.uv.array.fill(0.025)
-    this.add(new THREE.CircleGeometry(0.196, 36), 0xffffff, 0, 0, 0.39)
+    if (lens) this.add(new THREE.CircleGeometry(0.196, 36), 0xffffff, 0, 0, patrolLensDepth)
     return this.bake()
   }
 
@@ -52,6 +54,12 @@ class Parts {
     this.parts = []
     return mesh
   }
+}
+
+// Match the linear turn-on thresholds baked by specialists.py. Parts
+// stores sRGB swatches, decoded when the geometry is built.
+function prism(i: number, count: number) {
+  return new THREE.Color(0, 0, (i + 1) / count).getHex()
 }
 
 function buildChassis(kind: Variant) {
@@ -133,8 +141,10 @@ function buildChassis(kind: Variant) {
       // Swept stabilisers and a reinforced underbody for the diving pair.
       hull.box(graphite, s * 0.482, -0.112, -0.103, 0.69, 0.097, 0.327, -s * 0.62, 0.02)
       hull.box(paint, s * 0.635, -0.244, -0.052, 0.38, 0.106, 0.268, -s * 0.62, 0.02)
-      for (let i = 0; i < 3; i++) {
-        hull.box(stripe, s * (0.676 - 0.059 * i), -0.272 + 0.042 * i, 0.086, 0.032, 0.128, 0.01, -s * 0.33)
+      for (let i = 0; i < 4; i++) {
+        const x = s * (0.612 - 0.051 * i)
+        const y = -0.209 + 0.036 * i
+        lit.box(prism(i, 4), x, y, 0.095, 0.042, 0.082, 0.011, -s * 0.62)
       }
       hull.tube(rubber, s * 0.76, -0.336, -0.015, 0.073, 0.372, 8)
       hull.tube(steel, s * 0.76, -0.336, 0.2, 0.047, 0.072, 8, 0.071)
@@ -147,9 +157,17 @@ function buildChassis(kind: Variant) {
       hull.tube(steel, s * 0.095, -0.55, 0.203, 0.094, 0.061, 12)
       hull.tube(rubber, s * 0.095, -0.55, 0.238, 0.079, 0.009)
       lit.tube(signal, s * 0.095, -0.55, 0.245, 0.049, 0.009)
-      hull.box(paint, s * 0.127, 0.398, -0.112, 0.085, 0.411, 0.244, -s * 0.13, 0.016)
-      hull.box(steel, s * 0.16, 0.615, -0.15, 0.018, 0.22, 0.045, -s * 0.13)
-      lit.box(signal, s * 0.139, 0.493, 0.015, 0.029, 0.126, 0.011, -s * 0.13)
+      hull.box(paint, s * 0.267, 0.398, -0.092, 0.114, 0.411, 0.244, -s * 0.03, 0.016)
+      hull.box(steel, s * 0.276, 0.615, -0.08, 0.018, 0.22, 0.045, -s * 0.03)
+      for (let i = 0; i < 5; i++) {
+        lit.box(prism(i, 5), s * 0.267, 0.284 + 0.056 * i, 0.037, 0.073, 0.045, 0.011)
+      }
+      hull.box(paint, s * 0.486, -0.013, -0.05, 0.36, 0.094, 0.148, -s * 0.395)
+      for (let i = 0; i < 4; i++) {
+        const x = s * (0.546 - 0.04 * i)
+        const y = -0.038 + 0.017 * i
+        lit.box(prism(i, 4), x, y, 0.03, 0.034, 0.041, 0.008, -s * 0.395)
+      }
     } else {
       hull.box(steel, 0.225 * s, 0.312, -0.195, 0.013, 0.212, 0.024, -0.34 * s)
       hull.box(graphite, 0.25 * s, 0.396, -0.195, 0.026, 0.08, 0.029, -0.34 * s)
@@ -171,9 +189,9 @@ function buildChassis(kind: Variant) {
 
     // Cant each duct upward and toward the target, keeping the props in a
     // separate local transform. The rings are open on both sides.
-    const cant = sniper ? 0.89 : interceptor ? -0.53 : 0.39
-    const mount = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.36, 0, s * cant))
-    mount.setPosition(s * (heavy ? 0.55 : 0.507), heavy ? 0.1 : sniper ? 0.195 : interceptor ? 0.13 : 0.042, -0.01)
+    const cant = sniper ? 0.89 : interceptor ? -0.53 : 0.42
+    const mount = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(sniper || interceptor ? 0.36 : 0.39, 0, s * cant))
+    mount.setPosition(s * (sniper || interceptor ? 0.507 : motorSpan(heavy)), sniper ? 0.195 : interceptor ? 0.13 : 0.075, -0.01)
     fanMounts.push(mount)
     hull.mount = lit.mount = mount
     const duct = (r: number, h: number, y: number, color: number, inward = false) => {
@@ -205,13 +223,13 @@ function buildChassis(kind: Variant) {
     blades.box(steel, 0, 0.01, 0.109, 0.043, 0.012, 0.124, -0.38)
     blades.box(stripe, 0, 0.01, 0.163, 0.045, 0.013, 0.012, -0.38)
   }
-  return { hull: hull.bake(), lit: lit.finishLights(), blades: blades.bake(), fanMounts }
+  return { hull: hull.bake(), lit: lit.finishLights(!interceptor && !sniper), blades: blades.bake(), fanMounts }
 }
 
 const chassis: Partial<Record<Variant, ReturnType<typeof buildChassis>>> = {}
 let flareMap: THREE.DataTexture | undefined
 let paintMap: THREE.DataTexture | undefined
-const eyes: Partial<Record<Variant, THREE.DataTexture>> = {}
+let pilotLens: THREE.DataTexture | undefined
 
 function dataMap(pixels: Uint8Array, size: number) {
   const map = new THREE.DataTexture(pixels, size, size)
@@ -224,13 +242,16 @@ function dataMap(pixels: Uint8Array, size: number) {
 
 // Render the concentric iris, reflection and status segments at construction
 // time so they mip-filter to a single bright point on a distant target.
-function lensMap(kind: Variant) {
+function lensMap() {
   const size = 256
-  const pixels = new Uint8Array(size * size * 4)
-  for (let i = 0; i < size * size; i++) {
+  const pixels = new Uint8Array(size * size * 4).fill(255)
+  // Opposite texels share the same iris and even angular harmonics.
+  // Only the reflection changes, on the half with y > x.
+  for (let i = 0; i < (size * size) / 2; i++) {
     const x = (((i % size) + 0.5) * 2) / size - 1
     const y = ((Math.floor(i / size) + 0.5) * 2) / size - 1
     const r = Math.sqrt(x * x + y * y)
+    if (r > 1.11) continue
     const a = Math.atan2(y, x)
     const rim = Math.exp(-Math.abs(r - 0.934) * 24)
     const groove = Math.sin(92 * a) * 0.02
@@ -239,19 +260,23 @@ function lensMap(kind: Variant) {
     if (r > 0.8 && r < 0.85 && Math.cos(36 * a) > -0.7) light += 0.25
     if (r > 0.59 && r < 0.633) light = 0.94
     if (r > 0.45 && r < 0.5) light += 0.38
-    const spec = 0.36 * Math.exp(-Math.abs(Math.hypot(x - 0.16, y + 0.21) - 1.07) * 45) * Math.max(0, y - x)
-    const hotspot = Math.exp(-Math.pow(r * 3.53, 3))
-    const rgb = [
-      light + spec + hotspot,
-      light ** 4 * 0.11 + spec + hotspot * 1.55,
-      light * 0.06 + spec + 0.98 * hotspot,
-    ]
-    if (kind === 'sniper') {
-      rgb.reverse()
-      rgb[1] += light * 0.57
-    } else if (kind === 'interceptor') rgb[1] += light * 0.58
-    for (let j = 0; j < 3; j++) pixels[i * 4 + j] = r > 1.11 ? 255 : Math.min(255, 255 * rgb[j])
-    pixels[i * 4 + 3] = 255
+    const dx = (y > x ? x : -x) - 0.16
+    const dy = (y > x ? y : -y) + 0.21
+    const spec = 0.36 * Math.exp(-Math.abs(Math.sqrt(dx * dx + dy * dy) - 1.07) * 45) * Math.abs(y - x)
+    const radius = r * 3.53
+    const hotspot = Math.exp(-radius * radius * radius)
+    const red = light + hotspot
+    const green = light * light * light * light * 0.11 + hotspot * 1.55
+    const blue = light * 0.06 + 0.98 * hotspot
+    const opposite = size * size - 1 - i
+    const lit = 4 * (y > x ? i : opposite)
+    const plain = 4 * (y > x ? opposite : i)
+    pixels[lit] = Math.min(255, (red + spec) * 255)
+    pixels[lit + 1] = Math.min(255, (green + spec) * 255)
+    pixels[lit + 2] = Math.min(255, (blue + spec) * 255)
+    pixels[plain] = Math.min(255, red * 255)
+    pixels[plain + 1] = Math.min(255, green * 255)
+    pixels[plain + 2] = Math.min(255, blue * 255)
   }
   const map = dataMap(pixels, size)
   map.colorSpace = THREE.SRGBColorSpace
@@ -260,22 +285,30 @@ function lensMap(kind: Variant) {
 
 // Seeded scuff texture and an additive lens glint, shared across waves.
 function texture(size: number, flare: boolean) {
-  const pixels = new Uint8Array(size * size * 4)
-  let seed = 3097
-  const noise = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296
-  for (let i = 0; i < size * size; i++) {
-    const x = ((i % size) * 2) / size - 1
-    const y = (Math.floor(i / size) * 2) / size - 1
-    const r = Math.sqrt(x * x + y * y)
-    const luma = flare ? 255 : 204 + noise() * 51 - (noise() < 0.016 ? 102 : 0)
-    const glow = 0.72 * Math.exp(-r * 5.4) + 0.8 * Math.exp(-Math.abs(y) * 83 - Math.abs(x) * 3)
-    pixels[4 * i] = pixels[4 * i + 1] = pixels[4 * i + 2] = luma
-    pixels[4 * i + 3] = flare ? Math.min(255, glow * 255) : 255
+  const pixels = new Uint8Array(size * size * 4).fill(255)
+  if (flare) {
+    for (let i = 0; i < size * size; i++) {
+      const x = ((i % size) * 2) / size - 1
+      const y = (Math.floor(i / size) * 2) / size - 1
+      const r = Math.sqrt(x * x + y * y)
+      const glow = 0.72 * Math.exp(-r * 5.4) + 0.8 * Math.exp(-Math.abs(y) * 83 - Math.abs(x) * 3)
+      pixels[4 * i + 3] = Math.min(255, glow * 255)
+    }
+  } else {
+    let seed = 3097
+    const noise = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = 204 + noise() * 51 - (noise() < 0.016 ? 102 : 0)
+    }
   }
   return dataMap(pixels, size)
 }
 
-export function createDrone(kind: Variant, library?: PatrolLibrary) {
+export function createDrone(
+  kind: Variant,
+  library?: PatrolLibrary,
+  prepare?: (craft: THREE.Group, ready: () => void) => void,
+) {
   const heavy = kind === 'heavy',
     interceptor = kind === 'interceptor',
     sniper = kind === 'sniper'
@@ -285,6 +318,8 @@ export function createDrone(kind: Variant, library?: PatrolLibrary) {
   const proxy = new THREE.Group()
   const airframe = new THREE.Group()
   airframe.add(proxy)
+  const sight = interceptor || sniper ? specialistSight(sniper) : undefined
+  if (sight) airframe.add(sight.dial)
   let production: ReturnType<PatrolLibrary['mount']>
   root.add(airframe)
   const armor = new THREE.MeshPhongMaterial({
@@ -294,8 +329,27 @@ export function createDrone(kind: Variant, library?: PatrolLibrary) {
     specular: 0x5b6670,
     emissive: 0x10161e,
   })
-  const lens = heavy ? 'scout' : kind
-  const optics = new THREE.MeshBasicMaterial({ map: (eyes[lens] ??= lensMap(lens)), vertexColors: true, fog: false })
+  const optics = new THREE.MeshBasicMaterial({
+    map: sight ? null : (pilotLens ??= lensMap()),
+    vertexColors: true,
+    fog: false,
+  })
+  // The backup mesh combines the lens and navigation lamps in one draw.
+  // Their UVs are outside the circular dial. Reuse the production fracture
+  // shader so losing detail or a late download cannot heal a hit.
+  const fracture = new THREE.Vector3()
+  if (sight) sight.lamps(optics)
+  else {
+    optics.onBeforeCompile = (shader) => {
+      shader.uniforms.fracture = { value: fracture }
+      shader.fragmentShader = 'uniform vec3 fracture;\n' + fractureGlass + shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+          vec2 dial = vMapUv * 2. - 1.;
+          if (dot(dial,dial) < 1.01) diffuseColor.rgb = fractureGlass(diffuseColor.rgb,dial,fracture,0.);`,
+      )
+    }
+  }
   proxy.add(new THREE.Mesh(model.hull, armor), new THREE.Mesh(model.lit, optics))
   const fans = model.fanMounts.map((mount) => {
     const joint = new THREE.Group()
@@ -305,6 +359,7 @@ export function createDrone(kind: Variant, library?: PatrolLibrary) {
     proxy.add(joint)
     return fan
   })
+  const scars = fitArmor(proxy)
   const glow = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: (flareMap ??= texture(128, true)),
@@ -324,35 +379,71 @@ export function createDrone(kind: Variant, library?: PatrolLibrary) {
     return burst
   })
   const pulse = Math.random() * tau
-  let angle = pulse
-  function update(time: number, dt: number, charge: number, flash: number, damage: number, power = 1) {
+  const angles = [pulse, pulse]
+  let motors = 0
+  function update(
+    time: number,
+    dt: number,
+    charge: number,
+    flash: number,
+    damage: number,
+    power = 1,
+    reducedFlashes = false,
+  ) {
+    if (reducedFlashes) flash = 0
     const dive = interceptor ? THREE.MathUtils.smoothstep(charge, 0.39, 0.58) : 0
-    angle = (angle + dt * (heavy ? 27 : 36 + dive * 38)) % tau
+    const travel = dt * (heavy ? 27 : 36 + dive * 38)
+    for (let i = 0; i < 2; i++) {
+      angles[i] = (angles[i] + travel * (motors & (1 << i) ? 0.41 : 1)) % tau
+      fans[i].rotation.y = i ? -angles[i] : angles[i]
+    }
     // The stabiliser levels the housing during target lock, then the
     // gun mounts kick the body back against the rotors.
-    const drift = Math.sin(time * 2.8 + pulse)
-    airframe.rotation.z = 0.054 * drift * (1 - charge) + damage * 0.123 * Math.cos(pulse)
-    airframe.rotation.x = 0.024 * Math.sin(time * 3.6 + pulse) - 0.085 * flash + 0.097 * damage + dive * 0.21
-    airframe.position.z = -0.081 * flash - 0.061 * damage
-    fans[0].rotation.y = angle
-    fans[1].rotation.y = -angle
+    // Specialist sights do not track vertically. Keep the glass exactly
+    // on the simulation axis even when the outriggers brace or dive.
+    if (!sight) {
+      airframe.rotation.x = 0.024 * Math.sin(time * 3.6 + pulse) - 0.085 * flash + 0.097 * damage
+      if (!library) airframe.position.z = -0.081 * flash - 0.061 * damage
+    }
     muzzle.opacity = flash * 2.6
     for (const burst of bursts) {
       burst.visible = flash > 0.01
       if (burst.visible) burst.scale.setScalar(0.3 + 0.42 * flash)
     }
+    sight?.update(time, charge, power, flash)
     const hot = charge * charge + flash * 0.47
-    armor.emissive.setRGB(0.007 + damage * 0.92 + hot * 0.08, 0.013 + damage * 0.27, 0.023 + damage * 0.108)
+    // Keep the whole casing out of bloom. The fresh pit and split glass
+    // stay brighter than the rest of the hull, including on the proxy.
+    const hit = damage * damage * (reducedFlashes ? 0.04 : 0.27)
+    armor.emissive.setRGB(0.007 + hit * 0.77 + hot * 0.08, 0.013 + hit * 0.17, 0.023 + hit * 0.045)
     armor.emissive.multiplyScalar(power)
     optics.color.setRGB(1, 1 + hot * 3, 1 + hot).multiplyScalar(power)
     if (sniper) glow.material.color.setRGB(0.042 + hot * 0.22, 0.45 + hot * 0.37, 1)
     else if (interceptor) glow.material.color.setRGB(1, 0.38 + hot * 0.28, 0.026 + hot * 0.06)
     else glow.material.color.setRGB(1, 0.026 + hot * 0.29, 0.015 + hot * 0.06)
-    glow.material.opacity = 0.78 + 0.13 * Math.sin(time * 4.8 + pulse) + hot * 1.5
-    glow.material.opacity *= power
+    glow.material.opacity = 0.78 + (reducedFlashes ? 0 : 0.13 * Math.sin(time * 4.8 + pulse)) + hot * 1.5
+    glow.material.opacity *= power * (reducedFlashes ? 0.28 : 1)
     glow.scale.setScalar(1.14 + hot * 1.17 + flash * 0.57)
   }
   update(0, 0, 0, 0, 0)
+  let preparing = false
+  function mount() {
+    if (production || !library) return !!production
+    production = library.mount(heavy, sniper ? 'sniper' : interceptor ? 'interceptor' : undefined)
+    if (production) {
+      production.craft.visible = false
+      airframe.add(production.craft)
+      if (prepare) {
+        preparing = true
+        prepare(production.craft, () => {
+          preparing = false
+        })
+      }
+    }
+    return !!production
+  }
+  const aim = new THREE.Euler(0, 0, 0, 'YXZ')
+  const joint = new THREE.Quaternion()
   function track(
     e: Enemy,
     viewer: Point,
@@ -360,24 +451,65 @@ export function createDrone(kind: Variant, library?: PatrolLibrary) {
     dt: number,
     power: number,
     illumination: number,
-    motion: boolean,
+    reduceMotion: boolean,
     close: boolean,
+    reducedFlashes = false,
   ) {
-    if (!library || interceptor || sniper) return
-    if (!production && close) {
-      production = library.mount(heavy)
-      if (production) airframe.add(production.craft)
-    }
-    if (!production) return
-    production.craft.visible = close
-    proxy.visible = !close
-    const anchor = close ? production.head : airframe
+    const reduced = reducedFlashes || reduceMotion
+    if (sight) {
+      sight.track(e, reduceMotion, reducedFlashes)
+      // The secondary glint opens horizontally when the rangefinder
+      // narrows. Grow with distance so the slit survives minification.
+      if (sniper && e.charge > 0.56) {
+        const far = THREE.MathUtils.smoothstep(root.position.distanceToSquared(viewer), 6 * 6, 18 * 18)
+        const dx = viewer.x - e.x
+        const dz = viewer.z - e.z
+        // Aiming at a civilian across the room should not shine directly
+        // into the player's eyes. The receiver bars still show that lock.
+        const axis = (dx * Math.sin(e.yaw) + dz * Math.cos(e.yaw)) / Math.max(0.01, Math.hypot(dx, dz))
+        const lock = THREE.MathUtils.smoothstep(e.charge, 0.56, 0.91) * THREE.MathUtils.smoothstep(axis, 0.64, 0.95)
+        const spread = lock * (0.14 + 0.86 * far)
+        glow.scale.x *= 1 + 1.07 * spread
+        glow.scale.y *= 1 - 0.78 * spread
+        glow.material.color.setRGB(0.04, 0.54, 1 + 1.86 * spread)
+        glow.material.opacity *= 1 + 4.1 * spread
+      }
+      glow.material.opacity *= 0.31 / (1 + 0.72 * e.charge)
+    } else glassDamage(e, fracture, reduced)
+    if (e.lensHit) glow.material.opacity *= 0.38
+    if (close) mount()
+    const detailed = !preparing && close ? production : undefined
+    if (production) production.craft.visible = !!detailed
+    proxy.visible = !detailed
+    if (!detailed) scars(e, reducedFlashes)
+    // The paired projector sockets belong to the hull, not the tracking
+    // joint. Switch parents with detail so flashes stay put during recoil.
+    motors = e.motorDamage ?? 0
+    const guns = !sight && detailed ? detailed.craft : airframe
+    if (bursts[0].parent !== guns) guns.add(...bursts)
+    const anchor = detailed?.head ?? airframe
     if (glow.parent !== anchor) anchor.add(glow)
-    if (!close) return
-    production.update(e, viewer, t, dt, power, illumination, motion)
-    glow.material.opacity *= 0.63
+
+    // The mission tests the glass in yaw/pitch space. Counter-rotate the
+    // camera joint through all three banking frames. A fused sight instead
+    // levels its chassis around the optical axis, retaining the current roll.
+    const pitch = sight ? 0 : patrolPitch(e, viewer)
+    const yaw = e.damage ? e.yaw : root.rotation.y
+    aim.set(root.rotation.x + pitch, yaw, 0, 'YXZ')
+    joint.copy(root.quaternion)
+    detailed?.update(e, viewer, t, dt, power, illumination, reduceMotion, reducedFlashes)
+    if (detailed && !sight) {
+      airframe.rotation.set(reduceMotion ? 0 : airframe.rotation.x, 0, 0)
+      joint.multiply(airframe.quaternion).multiply(detailed.craft.quaternion).invert()
+      detailed.head.quaternion.setFromEuler(aim).premultiply(joint)
+      glow.material.opacity *= 0.63
+    } else {
+      // Specialist bank and drift already share their root with hit tests.
+      aim.z = root.rotation.z
+      airframe.quaternion.setFromEuler(aim).premultiply(joint.invert())
+    }
   }
-  return { root, update, track }
+  return { root, update, track, mount }
 }
 
 // Scaled in local metres, with each broken part's resting face pointing up.

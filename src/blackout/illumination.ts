@@ -1,13 +1,15 @@
+import { districtAir } from './district-air'
+import { bearing, type Chapter } from './mission'
+import { actorShadows, movingShadows } from './cast-shadows'
 import * as T from 'three'
 import { powerShader, type PowerUniforms } from './station-lighting'
 
 // Integrate light scattered in the wet air only up to the first solid
 // surface. This runs at half resolution, sharing the occlusion depth pass.
-const mist =
-  powerShader +
-  `
+const search = `
   uniform mat4 cameraWorld;
   uniform vec4 scanOrigin[2],scanAxis[2];
+  uniform vec3 scanTone[2];
 
   // Estimate the path through each search cone at the closest point on
   // the eye ray. Stop at the sampled surface, even on grilles and cover.
@@ -30,7 +32,7 @@ const mist =
       vec3 radial=nearPoint-u*axis.xyz;
       float penumbra=.058+.21*u;
       float spread=dot(radial,radial)/max(.003,penumbra*penumbra);
-      vec3 color=mix(vec3(.35,.69,.91),vec3(1.,.126,.04),axis.w);
+      vec3 color=mix(scanTone[i],vec3(1.,.126,.04),axis.w);
       float cone=smoothstep(.0,.36,u)*(1.-smoothstep(2.,4.5,u));
       light+=source.w*color*.19*cone*exp(-2.25*spread)*smoothstep(.0,.58,d);
       float travel=dot(l,axis.xyz);
@@ -47,6 +49,10 @@ const mist =
     }
     return light;
   }
+  `
+const mist =
+  powerShader +
+  `
   vec3 atmosphere(vec3 endPoint){
     float span=min(length(endPoint),26.);
     vec3 origin=cameraWorld[3].xyz;
@@ -76,13 +82,20 @@ import type { Mission, Point } from './mission'
 
 // Positions are in view space, so a single depth read locates the receiver for
 // every light, including on the custom surfaces that bypass Three's light list.
-export function incidentLight(depth: T.DepthTexture, grid?: PowerUniforms) {
+export function incidentLight(depth: T.DepthTexture, grid?: PowerUniforms, chapter: Chapter = 1) {
+  const shadows = movingShadows()
   const lamps = Array.from({ length: 4 }, () => new T.Vector4())
   const rgb = lamps.map(() => new T.Color())
   const view = new T.Vector3()
   const origins = [new T.Vector4(), new T.Vector4()]
   const axes = origins.map(() => new T.Vector4())
+  const tones = origins.map(() => new T.Color())
   const u = {
+    signalState: { value: new T.Vector4() },
+    eyePoint: { value: new T.Vector4() },
+    eyeDir: { value: new T.Vector3() },
+    ...shadows.uniforms,
+    scanTone: { value: tones },
     ...grid,
     scanOrigin: { value: origins },
     scanAxis: { value: axes },
@@ -100,7 +113,9 @@ export function incidentLight(depth: T.DepthTexture, grid?: PowerUniforms) {
     depthWrite: false,
     vertexShader: 'varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader: `
-    ${grid ? mist : ''}
+    ${actorShadows}
+    ${search}
+    ${grid ? mist : districtAir(chapter)}
     varying vec2 uv0;
     uniform sampler2D zBuffer;
     uniform vec2 ray,pixel,planes;
@@ -120,7 +135,7 @@ export function incidentLight(depth: T.DepthTexture, grid?: PowerUniforms) {
     vec3 shorter(vec3 a,vec3 b){return dot(a,a)<dot(b,b)?a:b;}
     void main(){
       vec3 p=receiver(uv0);
-      vec3 air=${grid ? 'atmosphere(p)' : 'vec3(0.)'};
+      vec3 air=${grid || chapter !== 1 ? 'atmosphere(p)' : 'vec3(0.)'};
       if(p.z < -62.){gl_FragColor=vec4(air,1.);return;}
       vec2 dx=vec2(pixel.x*2.,0.),dy=vec2(0.,pixel.y*2.);
       vec3 x=shorter(receiver(uv0+dx)-p,p-receiver(uv0-dx));
@@ -141,7 +156,8 @@ export function incidentLight(depth: T.DepthTexture, grid?: PowerUniforms) {
       }
       float shade=1.;
       vec3 light=air;
-      ${grid ? 'light+=searchlights(p,n,shade);' : ''}
+      light+=searchlights(p,n,shade);
+      shade*=actorShade((cameraWorld*vec4(p,1.)).xyz,mat3(cameraWorld)*n);
       for(int i=0;i<4;i++){
         vec3 l=lamps[i].xyz-p;
         float sq=dot(l,l)+.05;
@@ -152,15 +168,24 @@ export function incidentLight(depth: T.DepthTexture, grid?: PowerUniforms) {
       gl_FragColor=vec4(light,shade*(1.-min(.54,ao*.20)*(1.-smoothstep(28.,60.,-p.z))));
     }`,
   })
-  function prepare(camera: T.PerspectiveCamera, w: number, h: number, m?: Mission, blast?: T.PointLight) {
+  function prepare(camera: T.PerspectiveCamera, w: number, h: number, time: number, m?: Mission, blast?: T.PointLight, reducedFlashes = false) {
+    if (m) {
+      u.signalState.value.set(time, chapter === 4 ? m.busZ : m.power, chapter === 3 ? m.freedom : Number(m.rescued), 0)
+      if (chapter === 2) {
+        const { x, y, z } = m.player
+        u.eyePoint.value.set(x, y, z, m.flashlight && camera.position.distanceToSquared(m.player) < 0.02 ? 1 : 0)
+        u.eyeDir.value.copy(bearing(m.yaw, m.pitch))
+      }
+    }
     u.ray.value.set(1 / camera.projectionMatrix.elements[0], 1 / camera.projectionMatrix.elements[5])
     u.cameraWorld.value.copy(camera.matrixWorld)
     u.pixel.value.set(1 / w, 1 / h)
     u.planes.value.set(camera.near, 1 - camera.near / camera.far)
-    if (grid) {
+    {
       // Keep the two nearest airborne pools. The shader cost does not
       // grow with the number of enemies or their distance from the player.
-      const { x: stage, w: clock } = grid.circuit.value
+      const stage = grid?.circuit.value.x ?? 1
+      const clock = grid?.circuit.value.w ?? m?.time ?? 0
       origins[0].w = origins[1].w = 0
       let near = 600,
         far = 600
@@ -173,13 +198,17 @@ export function incidentLight(depth: T.DepthTexture, grid?: PowerUniforms) {
         if (!slot) {
           origins[1].copy(origins[0])
           axes[1].copy(axes[0])
+          tones[1].copy(tones[0])
           far = near
           near = d
         } else far = d
+        if (e.role === 'interceptor') tones[slot].setRGB(1, 0.39, 0.072)
+        else if (e.role === 'sniper') tones[slot].setRGB(0.15, 0.46, 1)
+        else tones[slot].setRGB(0.35, 0.69, 0.91)
         const yaw = e.yaw + 0.58 * Math.sin(clock * 1.43 + 3.71 * e.id) * (1 - e.charge)
         const launch = T.MathUtils.smoothstep(stage, 0.52, 0.71)
         const h = 0.56 + 0.23 * e.charge
-        const gain = launch * (1 - T.MathUtils.smoothstep(d, 230, 600))
+        const gain = (grid ? 1 : 0.85) * launch * (1 - T.MathUtils.smoothstep(d, 230, 600))
         origins[slot].set(e.x, e.y - (e.kind === 'heavy' ? 0.43 : 0.31), e.z, gain)
         axes[slot].set(
           Math.sin(yaw) * h,
@@ -204,10 +233,11 @@ export function incidentLight(depth: T.DepthTexture, grid?: PowerUniforms) {
         if (m.boss.target) add(m.boss.target, 4, 0xff380d, 0.8 + m.boss.charge * 3)
       }
       for (const e of m.enemies) {
-        if (e.charge || e.flash || e.damage) add(e, 4.4, 0xff3910, 0.4 + 4 * e.charge + 8 * e.flash + 2 * e.damage)
+        const pulse = reducedFlashes ? 0 : 8 * e.flash + 2 * e.damage
+        if (e.charge || pulse) add(e, 4.4, 0xff3910, 0.4 + 4 * e.charge + pulse)
       }
     }
     for (; used < lamps.length; used++) rgb[used].setScalar(0)
   }
-  return { prepare, material }
+  return { prepare, material, shadows }
 }

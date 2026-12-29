@@ -1,5 +1,12 @@
+import { introSeconds } from './story'
+import { torchOn } from './entry'
 import * as T from 'three'
+import { model as loadModel, stationFinish, releaseModel } from './asset'
+import { aidroom } from './aidroom'
+import { bookshop, dressing, mallBeams, wardBackup } from './mall-dressing'
+import { bookstall } from './mall-bookshop'
 import type { Mission } from './mission'
+import { shopWindows } from './glass'
 import { Tile, paintMall } from './mall-art'
 import { mallMaterials, Surfaces, type V3 } from './mall-scene'
 
@@ -24,10 +31,31 @@ const shopsByBay = [
   [Tile.Shoes, null, null, Tile.Bloom, null, null, null, Tile.Photo, null, null, null, null, null, null],
 ]
 
-function shops(b: Surfaces, random: () => number) {
+function shops(b: Surfaces, backup: Surfaces, counters: Surfaces, random: () => number) {
   for (const side of [-1, 1]) {
     const axis = side === 1 ? '-x' : 'x'
-    b.box(9.45 * side, 2, 0, 0.5, 4, 86, ink)
+    // Leave recesses behind the three glass displays and clinic.
+    // Their panes remain exactly on the playable boundary.
+    const spans =
+      side > 0
+        ? [
+            [-43, 0.29],
+            [5.71, 43],
+          ]
+        : [
+            [-43, -21.2],
+            [-18.8, -17.71],
+            [-12.29, 18.29],
+            [23.71, 24.29],
+            [29.71, 43],
+          ]
+    for (const [a, bZ] of spans) b.box(9.45 * side, 2, (a + bZ) / 2, 0.5, 4, bZ - a, ink)
+
+    if (side < 0) {
+      b.box(-9.45, 3.21, -20, 0.5, 1.58, 2.4, ink)
+      b.box(-9.45, 3.24, 21, 0.5, 1.58, 5.44, ink)
+      b.box(-10.66, 1.34, 21, 0.35, 2.66, 5.54, ink)
+    }
     b.box(9.02 * side, 0.025, 0, 0.52, 0.047, 86, 0x363c41)
     b.box(8.93 * side, 0.095, 0, 0.21, 0.19, 86, dark)
     b.box(8.96 * side, 3.51, 0, 0.25, 0.18, 86, steel)
@@ -68,7 +96,9 @@ function shops(b: Surfaces, random: () => number) {
       b.box(side * 8.73, 2.49, z, 0.12, 0.033, 5.54, tint, shop !== null && k % 2 === 0 ? 0.44 : 0)
       b.box(8.86 * side, 1.86, z - 2.99, 0.27, 3.72, 0.21, dark)
       if (shop === null || (closed && k % 2)) {
-        b.face(axis, 9.05 * side, 1.33, z, 5.45, 2.39, Tile.Shutter, 0xb1ad99)
+        // This blind stays down until the kitchen has been decoded.
+        const blind = side < 0 && z === 21 ? counters : b
+        blind.face(axis, 9.05 * side, 1.33, z, 5.45, 2.39, Tile.Shutter, 0xb1ad99)
         b.box(9 * side, 0.18, z, 0.072, 0.103, 5.44, steel)
       } else if (closed) {
         // A few damaged shutters hang askew above warm backroom light.
@@ -100,29 +130,10 @@ function shops(b: Surfaces, random: () => number) {
         )
         b.pipe([9.01 * side, a, left], [9.01 * side, d, right], 0.049, steel)
       } else {
-        b.face(axis, 9.14 * side, 1.37, z, 5.48, 2.39, shop === Tile.Music ? Tile.Books : Tile.Vent, pale, 0.13)
-        // Broken triangular fragments left in the window frame.
-        for (let j = 0; j < 10; j++) {
-          const from = z - 2.6 + j * 0.51
-          const high = 0.29 + random() * 0.81
-          b.quad(
-            [8.978 * side, 2.43, from],
-            [8.978 * side, 2.43, from + 0.49 * side],
-            [8.972 * side, 2.43 - high, from + 0.16 * side],
-            [8.972 * side, 2.43 - high, from + 0.15 * side],
-            0x779eb9,
-            Tile.Glass,
-            0.25,
-          )
-          b.pipe([8.965 * side, 2.43, from], [8.965 * side, 2.43 - high, from + 0.16 * side], 0.007, 0x9abcc4, 0.23)
-        }
-        for (const dz of [-1.84, 0, 1.84]) {
-          b.box(9 * side, 1.4, z + dz, 0.12, 2.43, 0.051, rim)
-          b.box(8.89 * side, 1.39, z + dz, 0.086, 0.41, 0.062, copper)
-        }
-        b.face(axis, 8.925 * side, 1.42, z - 0.92, 1.78, 2.23, Tile.Glass, 0xdedbea, 0.22)
-        for (const y of [0.38, 2.19]) b.box(9 * side, y, z, 0.18, 0.09, 5.46, dark)
-        b.box(8.95 * side, 0.44, z, 0.12, 0.018, 5.48, rim)
+        b.box(9.83 * side, 2, z, 0.23, 4, 5.54, ink)
+        backup.face(axis, 9.14 * side, 1.37, z, 5.48, 2.39, shop === Tile.Music ? Tile.Books : Tile.Vent, pale, 0.13)
+        for (const dz of [-0.9, 0.9]) backup.box(9 * side, 1.36, z + dz, 0.12, 2.17, 0.08, rim)
+        for (const y of [0.24, 2.44]) backup.box(9 * side, y, z, 0.18, 0.1, 5.46, dark)
       }
       if (shop === Tile.Photo || shop === Tile.Shoes) {
         // Projecting light boxes above head height catch the eye end-on.
@@ -199,14 +210,46 @@ const kiosks = new Map<number, [Tile, Tile]>([
   [13, [Tile.Pharmacy, Tile.Glass]],
 ])
 
-function furniture(b: Surfaces, cover: number[][], random: () => number) {
+// A dropped receiver, keypad and a lit return slot keep the lure
+// identifiable on a slow connection or after a failed GLB transfer.
+function phoneBackup(b: Surfaces) {
+  b.box(3.52, 1.366, 26.35, 0.103, 2.266, 1.94, dark)
+  for (const s of [-1, 1]) b.box(3.23, 1.367, 26.35 + s * 0.926, 0.52, 2.23, 0.113, 0x2b8078)
+  b.box(3.23, 2.307, 26.35, 0.52, 0.326, 1.844, 0x186655)
+  b.box(3.205, 2.12, 26.35, 0.144, 0.061, 1.557, tube, 1.1)
+  b.box(3.279, 1.422, 26.35, 0.356, 1.14, 0.708, rim)
+  b.box(3.091, 1.729, 26.45, 0.092, 0.127, 0.32, 0x599c7a, 0.67)
+  for (let y = 0; y < 4; y++) {
+    for (let i = 0; i < 3; i++) b.box(3.072, 1.493 - y * 0.08, 26.37 + i * 0.08, 0.09, 0.059, 0.063, 0xcbd7da, 0.47)
+  }
+  b.box(3.08, 1.12, 26.16, 0.09, 0.086, 0.15, 0xcd3125, 0.67)
+  b.pipe([3.11, 1.16, 26.016], [3.02, 0.852, 25.815], 0.02, ink)
+  b.pipe([3.02, 0.852, 25.815], [3.02, 0.409, 25.783], 0.032, 0xca3920, 0.22)
+  for (const h of [0.764, 0.451]) b.pipe([3.09, h, 25.799], [2.96, h, 25.799], 0.081, 0xca3920, 0.42)
+}
+
+function furniture(main: Surfaces, fallback: Surfaces, counters: Surfaces, cover: number[][], random: () => number) {
   cover.forEach(([x, z, w, h, d], index) => {
+    const b = index === 0 || index === 11 ? fallback : main
     const tall = h >= 3
     const kiosk = kiosks.get(index)
     const hue = [tube, 0x8c7e6d, 0xb9bcb7, 0xffd69d][index % 4]
     b.box(x, 0.101, z, w - 0.1, 0.2, d - 0.1, ink)
     b.box(x, 0.222, z, w, 0.053, d, steel)
-    b.box(x, h * 0.5, z, w - 0.1, h - 0.16, d - 0.1, 0x2b3544)
+    const recess = index === 2 ? 0.64 : index === 4 ? 0.87 : 0
+    // A recessed phone opens into the information point. Only its shell
+    // moves inward; the four outside corners still match the collision box.
+    const inset = index === 1 ? 0.66 : 0
+    b.box(x + inset / 2, h * 0.5, z - recess / 2, w - 0.1 - inset, h - 0.16, d - 0.1 - recess, 0x2b3544)
+    if (inset) {
+      for (const [a, end] of [
+        [24.55, 25.4],
+        [27.3, 29.45],
+      ]) {
+        b.box(3.334, h * 0.5, (a + end) / 2, 0.668, h - 0.16, end - a, 0x2b3544)
+      }
+      b.box(3.334, 3, 26.35, 0.668, 1.04, 1.91, 0x2b3544)
+    }
     for (const side of [-1, 1]) {
       const u = x + side * (w * 0.5 - 0.066),
         v = z + side * (d * 0.5 - 0.066)
@@ -219,7 +262,13 @@ function furniture(b: Surfaces, cover: number[][], random: () => number) {
           flank = side > 0 ? 'x' : '-x'
         const end = z + side * (d * 0.5 - 0.03)
         const edge = x + side * (w * 0.5 - 0.03)
-        b.face(flank, edge, 1.42, z, d - 0.3, 2.13, kiosk ? Tile.Shutter : Tile.Marble, 0xb8b8ab)
+        if (inset && side < 0) {
+          b.face(flank, edge, 1.42, 25.03, 0.76, 2.13, Tile.Marble, 0xb8b8ab)
+          b.face(flank, edge, 1.42, 28.32, 2.06, 2.13, Tile.Marble, 0xb8b8ab)
+          phoneBackup(counters)
+          b.box(3.029, 1.888, 26.45, 0.072, 0.085, 0.399, dark)
+          for (let i = 0; i < 3; i++) b.box(2.987, 1.888, 26.332 + i * 0.118, 0.017, 0.04, 0.095, 0x74fff3, 11 + i)
+        } else b.face(flank, edge, 1.42, z, d - 0.3, 2.13, kiosk ? Tile.Shutter : Tile.Marble, 0xb8b8ab)
         b.face(flank, edge, 2.89, z, d - 0.38, 0.47, Tile.Vent)
         if (!kiosk) {
           // Information point, fire equipment and refuge wayfinding.
@@ -248,10 +297,14 @@ function furniture(b: Surfaces, cover: number[][], random: () => number) {
           continue
         }
         const [shop, display] = kiosk
-        b.face(face, x, 1.41, end, w - 0.31, 2.06, side > 0 ? display : Tile.Shutter, pale, 0.075)
+        if (index !== 2 || side < 0) {
+          const front = index === 4 && side > 0 ? counters : b
+          front.face(face, x, 1.41, end, w - 0.31, 2.06, side > 0 ? display : Tile.Shutter, pale, 0.075)
+        }
         b.face(face, x, 2.86, end, w - 0.35, 0.66, shop, pale, 0.33)
         b.box(x, 2.45, v, w - 0.07, 0.07, 0.13, rim)
         b.box(x, 2.4, v, w - 0.16, 0.025, 0.141, hue, side > 0 ? 0.35 : 0)
+        if (recess && side > 0) continue
         for (let k = 0; k < 3; k++) {
           b.box(x + (k - 1) * w * 0.238, 1.42, v, 0.043, 1.94, 0.126, steel)
         }
@@ -446,25 +499,43 @@ function debris(b: Surfaces, random: () => number) {
       )
     }
   }
-  for (let z = -37; z < 43; z += 10) {
-    const side = z % 3 === 0 ? 1 : -1
+  // Torn conduit drops over closed shutters. Keep it off the glass,
+  // where a cable would appear to stop a shot at the wrong depth.
+  for (const [side, z] of [
+    [-1, -37],
+    [1, -27],
+    [-1, -10],
+    [1, -3],
+    [-1, 13],
+    [-1, 23.29],
+    [1, 33],
+  ]) {
     for (let j = 0; j < 2; j++) {
-      // Against the shop wall, out of the eye-level path.
-      const end = (u: number): V3 => [side * 8.86, 3.62 - u * 2.43 + 0.073 * Math.sin(3 * u), z + u * 2 + j * 0.092]
-      for (let i = 0; i < 6; i++) b.pipe(end(i / 6), end((i + 1) / 6), 0.029, ink)
+      const drop = 1.78 + Math.sin(z + j * 0.56) * 0.59
+      const end = (u: number): V3 => [
+        side * (8.71 + 0.15 * Math.exp(-10 * u)),
+        3.56 - u * drop,
+        z + 0.37 * (1 - Math.exp(-u * 7)) + 0.09 * Math.sin(u * 5 + j) + 0.08 * j,
+      ]
+      for (let i = 0; i < 8; i++) b.pipe(end(i / 8), end((i + 1) / 8), 0.023, ink)
+      b.pipe(end(1), end(1.029), 0.012, copper)
     }
   }
 }
 
-export function createMall(scene: T.Scene, cover: number[][]) {
+export function createMall(scene: T.Scene, cover: number[][], probe: T.Texture | null = null) {
   let seed = 863
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const model = mallMaterials(paintMall(random), [...cover, ...fixtures], random)
   const { surface, uniforms, floor } = model
   const arch = new Surfaces()
-  shops(arch, random)
+  const display = new Surfaces()
+  const shelves = new Surfaces()
+  shops(arch, display, shelves, random)
   ceiling(arch)
-  furniture(arch, cover, random)
+  const spare = new Surfaces()
+  furniture(arch, spare, shelves, cover, random)
+  dressing(arch, cover)
   debris(arch, random)
   const gate = exit(arch)
   const panels = fixtures.map(([x, z], i) => {
@@ -474,12 +545,47 @@ export function createMall(scene: T.Scene, cover: number[][]) {
   const left = gate.mesh(surface),
     right = left.clone()
   const group = new T.Group()
-  group.add(floor, arch.mesh(surface), left, right)
+  const backup = spare.mesh(surface)
+  const rays = mallBeams(uniforms)
+  group.add(floor, arch.mesh(surface), left, right, backup, rays)
+  const equipment = new T.Group()
+  scene.add(equipment)
+  bookshop(shelves)
+  const books = bookstall(equipment, probe, shelves.mesh(surface), cover[2], uniforms)
+  const glass = shopWindows(equipment, probe, display.mesh(surface), uniforms)
+  const curtains = new Surfaces()
+  wardBackup(curtains)
+  const clinic = aidroom(equipment, probe, curtains.mesh(surface), uniforms)
+  const rescue = loadModel(equipment, 'dongho-rescue', (unit) => {
+    const bed = unit.getObjectByName('AidStretcher'),
+      kit = unit.getObjectByName('AidCache')
+    if (!bed || !kit) throw Error('Incomplete triage equipment')
+    stationFinish(unit, probe)
+    bed.position.x = -0.68
+    kit.position.x = 1.14
+    for (const index of [0, 11]) {
+      const [x, z, w, h, d] = cover[index]
+      const set = index ? unit.clone() : unit
+      set.position.set(x, 0, z)
+      set.rotation.y = index ? Math.PI : 0
+      set.scale.set(w / 3.5, h / 1.2, d / 1.1)
+      equipment.add(set)
+    }
+    const treatment = bed.clone()
+    treatment.position.set(-11.22, 0, -20.55)
+    treatment.rotation.y = -Math.PI * 0.5
+    equipment.add(treatment)
+    backup.visible = false
+  })
   for (const p of panels) group.add(p.fuse, p.lamp)
   const ceilingLight = new T.HemisphereLight(0xc1d4dd, 0x554e46, 1.13)
   const rimLight = new T.DirectionalLight(0xc4dadb, 1.38)
   rimLight.position.set(-6, 8, 3)
   const fill = new T.DirectionalLight(0xffd0a6, 0.97)
+  const hallKey = fill.color.clone()
+  const shelterKey = new T.Color(0xffce99)
+  const hallRim = rimLight.color.clone()
+  const shelterRim = new T.Color(0x9ae2ef)
   fill.position.set(8, 3, -4)
   // Dust in the torch beam gives the enclosed concourse parallax even
   // during quiet stretches. The unlit particles fade completely away.
@@ -490,6 +596,9 @@ export function createMall(scene: T.Scene, cover: number[][]) {
     positions[i + 1] = random() * 3.61
     positions[i + 2] = random() * 86 - 43
   }
+  // The kitchen shares the airborne dust draw. A point below the ground
+  // encodes a steam seed, so a missing counter never leaves vapour in midair.
+  for (let i = 0; i < 84; i++) positions[i * 3 + 1] = -(i + 1) / 84
   motes.setAttribute('position', new T.BufferAttribute(positions, 3))
   const particles = new T.ShaderMaterial({
     uniforms,
@@ -499,24 +608,44 @@ export function createMall(scene: T.Scene, cover: number[][]) {
     vertexShader: `
       uniform vec4 state;
       uniform vec3 eye,direction;
-      varying float opacity;
+      uniform vec2 bank;
+      uniform float frontage;
+      varying vec4 tint;
       void main(){
         vec3 p=position;
+        if(p.y<0.){
+          float t=state.z;
+          float rise=fract(-p.y+t*.54);
+          float pot=step(0.,p.x);
+          float sway=sin(8.*p.z+t*2.+rise*4.);
+          p=vec3(-9.35+.38*rise*rise+sway*(.022+.075*rise),
+                 1.29+pot*.1+rise*.63,
+                 21.45+pot*.53+cos(13.*position.x+rise*4.+t)*(.074+.11*rise));
+          vec4 clip=projectionMatrix*viewMatrix*vec4(p,1.);
+          float falloff=1.-smoothstep(.36,.98,rise);
+          tint=vec4(mix(vec3(1.,.79,.52),vec3(.78,.86,.95),bank.x),
+                    .094*frontage*falloff*smoothstep(0.,.2,rise));
+          gl_PointSize=clamp((34.+rise*93.)/max(.29,clip.w),1.,166.);
+          gl_Position=clip;
+          return;
+        }
         p.y=mod(p.y-state.z*.14,3.6);
+
         p.x+=sin(p.z*4.+state.z*.86)*.16;
         vec3 ray=p-eye;
         float z=length(ray);
         float alignment=dot(normalize(ray),direction);
-        opacity=(.04+(state.x*.64+state.y*.32)*smoothstep(.923,.986,alignment))
+        float opacity=(.04+(state.x*.64+state.y*.32)*smoothstep(.923,.986,alignment))
           *smoothstep(.33,2.,z)*(1.-smoothstep(3.,13.,z));
+        tint=vec4(.82,.99,1.,opacity);
         gl_PointSize=clamp(9./z,1.,4.);
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader: `
-      varying float opacity;
+      varying vec4 tint;
       void main(){
         float intensity=1.-smoothstep(0.,.5,length(gl_PointCoord-.5));
-        gl_FragColor=vec4(.82,.99,1.,intensity*opacity);
+        gl_FragColor=vec4(tint.rgb,intensity*tint.a);
         #include <colorspace_fragment>
       }`,
   })
@@ -526,15 +655,39 @@ export function createMall(scene: T.Scene, cover: number[][]) {
   scene.fog = new T.FogExp2(uniforms.mist.value, 0.03)
   let door = 0
   return {
+    ready: Promise.all([model.ready, rescue, glass.ready, books.ready, clinic.ready]),
     setReflections: model.setReflections,
-    update(m: Mission, dt: number, camera: T.PerspectiveCamera) {
+    update(m: Mission, dt: number, camera: T.PerspectiveCamera, cinematicSeconds?: number) {
+      glass.update(m)
+      books.update(m)
+      // Mission time keeps the LCD and the sound in step across pauses.
+      const elapsed = m.phoneAt < 0 ? -1 : m.time - m.phoneAt
+      const bell = elapsed < 4.1 ? elapsed - 3 : elapsed - 4.1
+      const glow = T.MathUtils.smoothstep(bell, 0, 0.04) * (1 - T.MathUtils.smoothstep(bell, 0.55, 0.9))
+      uniforms.call.value.set(elapsed, glow)
+      clinic.update(m, dt)
       uniforms.eye.value.copy(camera.position)
       camera.getWorldDirection(uniforms.direction.value)
-      uniforms.state.value.set(m.flashlight ? 1 : 0, m.flash, m.time, m.power)
+      const prelude = m.status === 'playing' && cinematicSeconds !== undefined
+      const remaining = prelude ? introSeconds(2) - cinematicSeconds : 0
+      const ignite = prelude && remaining < 4.4 ? T.MathUtils.smoothstep(torchOn - remaining, 0, 0.09) : 1
+      uniforms.state.value.set(m.flashlight ? ignite : 0, m.flash, m.time - remaining, m.power)
       const bank = uniforms.bank.value
       bank.x = m.power >= 1 ? Math.min(1, bank.x + dt * 1.4) : 0
       bank.y = m.power >= 2 ? Math.min(1, bank.y + dt * 1.4) : 0
-      ceilingLight.intensity = 1.13 + (bank.x + bank.y) * 0.24
+      // Overhead fluorescent spill at the threshold. The side light
+      // falls back as soon as the party walks away from the doorway.
+      const visit = m.rescued
+        ? (1 - T.MathUtils.smoothstep(m.evacDistance, 0, 3.5)) *
+          (1 - T.MathUtils.smoothstep(Math.hypot(camera.position.x + 8.5, camera.position.z + 20), 2, 5))
+        : 0
+      ceilingLight.intensity = 1.13 + (bank.x + bank.y) * 0.24 - visit * 0.77
+      rimLight.intensity = 1.38 + visit * 1.68
+      fill.intensity = 0.97 + visit * 0.99
+      fill.color.lerpColors(hallKey, shelterKey, visit)
+      fill.position.set(8 - visit * 3.5, 3, -4 + visit * 9)
+      rimLight.color.lerpColors(hallRim, shelterRim, visit)
+      rimLight.position.set(-6, 8 - visit * 4.3, 3 - visit * 9)
       door = m.power === 2 && m.eta <= 1.3 ? Math.min(1, door + dt * 0.88) : 0
       uniforms.door.value = T.MathUtils.smoothstep(door, 0, 1)
       const offset = 0.996 + T.MathUtils.smoothstep(door, 0, 1) * 2.03
@@ -546,7 +699,9 @@ export function createMall(scene: T.Scene, cover: number[][]) {
       }
     },
     dispose() {
-      scene.remove(group)
+      scene.remove(group, equipment)
+      releaseModel(equipment)
+      rays.material.dispose()
       group.traverse((child) => {
         if (child instanceof T.Mesh && child !== floor && child !== right) child.geometry.dispose()
       })

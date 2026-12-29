@@ -119,21 +119,37 @@ export function lacquer(
   busPos: T.IUniform<number>,
   flash: T.IUniform<number>,
   city: boolean,
+  cars = false,
 ) {
   return new T.ShaderMaterial({
     side: T.DoubleSide,
     vertexColors: true,
-    defines: city ? { CITY: 1 } : {},
+    defines: city ? { CITY: 1 } : cars ? { SEDAN: 1 } : {},
     uniforms: { map: { value: map }, noise: { value: noise }, flux: { value: flux }, clock, busPos, flash },
     vertexShader: `
       varying vec3 world,tint;
       varying vec2 coord;
       varying float tile;
+      #ifdef SEDAN
+        attribute float finish;
+        attribute vec4 vehicle;
+        varying vec3 enamelNormal;
+        varying float running;
+      #endif
       void main(){
+        #ifdef SEDAN
+        world=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+        enamelNormal=mat3(instanceMatrix)*normal;
+        tint=color.rgb*(finish==1.?vehicle.rgb:vec3(1.));
+        tile=finish;
+        running=vehicle.a;
+        coord=uv;
+        #else
         world=(modelMatrix*vec4(position,1.)).xyz;
         tint=color;
         coord=uv;
         tile=floor(uv.x*8.)+(3.-floor(uv.y*4.))*8.;
+        #endif
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
       }`,
     fragmentShader: `
@@ -142,6 +158,10 @@ export function lacquer(
       varying vec3 world,tint;
       varying vec2 coord;
       varying float tile;
+      #ifdef SEDAN
+        varying vec3 enamelNormal;
+        varying float running;
+      #endif
       float matches(float id){ return 1.-step(.5,abs(tile-id)); }
       vec3 cityLight(vec3 ray){
         float side=sign(ray.x);
@@ -155,11 +175,17 @@ export function lacquer(
       void main(){
         vec3 delta=cameraPosition-world;
         float len=length(delta);
-        vec3 n=normalize(cross(dFdx(world),dFdy(world)));
         vec3 view=normalize(delta);
+        #ifdef SEDAN
+        vec3 n=normalize(enamelNormal);
+        if(dot(n,view)<0.) n=-n;
+        vec3 base=tint;
+        #else
+        vec3 n=normalize(cross(dFdx(world),dFdy(world)));
+        vec3 base=texture2D(map,coord).rgb*tint;
+        #endif
         vec3 r=reflect(-view,n);
         float rim=pow(1.-clamp(dot(view,n),0.,1.),3.);
-        vec3 base=texture2D(map,coord).rgb*tint;
         // The working lamps alternate between curbs every 16 m.
         float lampZ=mod(world.z+10.+16.*step(world.x,0.),32.)-16.;
         vec3 L=vec3(11.02*sign(world.x)-world.x,7.928-world.y,-lampZ);
@@ -189,13 +215,37 @@ export function lacquer(
           }
           float wetwalk=step(.9,n.y)*(1.-step(.19,world.y));
           color+=wetwalk*wash*.064;
+          if(street>.5 && abs(world.x)>14.){
+            vec2 xy=vec2(world.z+world.x*.47,world.y);
+            float streak=texture2D(noise,xy*vec2(.069,.0024)).g;
+            float rust=texture2D(noise,xy*.016).b;
+            float close=1.-smoothstep(15.,64.,len);
+            color*=1.-close*.28*smoothstep(.4,.94,.56*rust+.44*streak);
+            // Pools of practical light around the shop entrances. Match
+            // shopAt and the side of each block occupied by its door.
+            vec3 pool=vec3(17.*sign(world.x)-world.x,3.81-world.y,0.);
+            pool.z=world.x>0.?min(abs(world.z-26.39),min(abs(world.z+18.39),abs(world.z+27.61))):
+              min(abs(world.z-45.61),abs(world.z-9.61));
+            pool.z=max(0.,pool.z-2.81);
+            vec3 tint=world.x>0.&&world.z>-27.?vec3(.45,.83,.81):vec3(1.,.64,.31);
+            float beam=1./(1.+dot(pool,pool)*.53);
+            color+=(base*.69+vec3(.038,.032,.025))*beam*tint;
+            color+=vec3(.013,.018,.022)*rim*close;
+          }
         #else
           vec3 emissions=texture2D(flux,vec2(.5)+world.xz/vec2(32.,-128.)).rgb;
           float flicker=.88+.19*sin(clock*10.7+world.z*.67)+.09*sin(clock*23.1);
           float heat=emissions.r*flicker;
           vec3 fire=vec3(1.,.177,.019)*heat;
+          #ifdef SEDAN
+          float pane=matches(3.);
+          float lacquer=matches(1.);
+          float chrome=matches(0.)*smoothstep(.025,.26,base.g);
+          float charred=step(running,-.5);
+          #else
           float cabin=matches(${Tile.Family}.)+matches(${Tile.Passenger}.);
           float pane=cabin+matches(${Tile.Cabin}.);
+          #endif
           float roof=smoothstep(.19,1.42,world.y);
           float ao=.34+.66*smoothstep(.02,.63,world.y);
           vec2 q=world.xz+vec2(.62,1.16)*world.y;
@@ -212,6 +262,30 @@ export function lacquer(
           vec2 d=vec2(deltaBus.y,abs(deltaBus.z)-2.7);
           float alarm=exp(-.47*length(vec3(world.x,d)));
           vec3 s=alarm*mix(red*strobe.x,blue*strobe.y,smoothstep(-.78,.78,deltaBus.x));
+          #ifdef SEDAN
+          // Brake dust, vertical water streaks and patches of scorching
+          // respond independently to soot and the flashing coach beacons.
+          float fleck=texture2D(noise,coord*vec2(.29,.031)).r;
+          float soot=charred*smoothstep(.36,.96,heat+.28*mist.r+.19*fleck);
+          float mud=(1.-smoothstep(.08,.64,world.y+.11*drops.r))*(.28+.51*fleck);
+          base*=1.-.71*mud-.22*mist.y;
+          base=mix(base,vec3(.021,.017,.013),soot*.9);
+          base*=1.-.965*pane;
+          vec3 reflected=cityLight(normalize(r+vec3(0.,.2,0.)));
+          vec3 sky=vec3(.052,.089,.13)*smoothstep(-.4,.74,r.y);
+          float spec=.041+.55*chrome+.31*lacquer+.59*pane;
+          spec*=1.-soot*.8;
+          vec3 hotTint=vec3(1.,.19,.018)*heat;
+          float shine=pow(max(0.,dot(n,normalize(vec3(0.,1.,-.18)))),6.);
+          color=base*(lit+hotTint*3.8+s*1.3)*ao;
+          color+=vec3(.057,.073,.089)*shine*spec;
+          color+=(hotTint*(.061+.082*rim)+s*(.19+.17*rim))*ao;
+          color+=(reflected+sky)*spec*(.26+rim*.94+pane*.31)*ao;
+          color+=spec*vec3(1.,.87,.67)*(lamp*1.59+.047*stripe);
+          color+=spec*vec3(.31,.41,.51)*max(0.,drops.b-.809)*roof;
+          color+=tint*matches(2.)*(running>.5 ? 2.68 : .032);
+          color+=vec3(.49,.24,.076)*exp(-len*.68)*flash;
+          #else
           color=base*(lit+fire*3.7+s*1.1)*ao;
           color+=fire*(.11+.14*rim)+s*(.25+.16*rim);
           color+=environment*(.061+.42*rim+.41*pane)*ao;
@@ -229,6 +303,7 @@ export function lacquer(
           color+=base*step(.8,base.r)*step(base.g,.045)*lightBox*1.13;
           float headlight=step(.85,base.b)*step(.8,base.g)*step(.95,abs(n.z));
           color+=base*headlight*lightBox*step(world.y,.95)*1.85;
+          #endif
         #endif
         float height=smoothstep(5.,55.,world.y);
         float haze=1.-exp(-len*len*.000096);

@@ -230,10 +230,13 @@ export function fire(points: P[], clock: T.IUniform<number>, noise: T.Texture) {
       varying vec2 q;
       varying float seed,fade;
       void main(){
-        vec4 eye=modelViewMatrix*vec4(position,1.);
+        // The base stays pinned to the engine. Upper smoke drifts in
+        // world space, so the direction agrees in the puddle and the sky.
+        vec3 p=position+vec3(-3.25,0.,1.29)*pow(uv.y,1.48);
+        vec4 eye=modelViewMatrix*vec4(p,1.);
         fade=exp(-eye.z*eye.z*.00016);
         seed=position.z*.914;
-        q=vec2(uv.x*3.4,uv.y*13.);
+        q=vec2(uv.x*3.65,uv.y*14.);
         eye.x+=q.x;
         eye.y+=q.y-.35;
         gl_Position=projectionMatrix*eye;
@@ -248,20 +251,91 @@ export function fire(points: P[], clock: T.IUniform<number>, noise: T.Texture) {
         .12*texture2D(noise,p*.056).b+.06*texture2D(noise,p*.125).a;
       }
       void main(){
-        vec2 uv=vec2(q.x+sin(q.y*.6+clock*1.4+seed)*.087,q.y-clock*2.4)+seed;
-        float v=cloud(uv*.69);
-        float hot=1.-q.y*.35-abs(q.x)*.89+(cloud(uv*1.5)-.5)*1.6;
-        float smoke=(1.-smoothstep(.14,1.,abs(q.x-.54*sin(seed+q.y*.52))/(1.23+.142*q.y)))*smoothstep(.25,.57,v);
-        smoke*=1.-smoothstep(4.,13.,q.y);
-        vec3 flames=mix(vec3(1.44,.087,.003),vec3(3.1,1.67,.47),smoothstep(.05,.84,hot));
-        vec3 haze=vec3(.008,.01,.013)+vec3(.52,.071,.002)*exp(-q.y*1.3)*v;
-        float alpha=smoothstep(-.13,.18,hot);
-        gl_FragColor=vec4(mix(haze,flames,alpha),fade*min(1.,alpha+smoke*.92)*smoothstep(.0,.4,q.y));
+        float h=q.y;
+        float wind=sin(h*.89-clock*.9+seed)*(.046+.052*h);
+        float x=q.x-wind;
+        if(abs(x)>1.8+.19*h)discard;
+        vec2 flow=vec2(x*1.25,h*.73-clock*1.44)+seed;
+        vec2 curl=texture2D(noise,.0047*flow).rg-.5;
+        flow+=vec2(.54,.24)*curl;
+        float n=cloud(flow*.56);
+        float width=1.21+.14*h;
+        float billow=1.-smoothstep(.04,1.,abs(x+.64*curl.x)/width);
+        float smoke=smoothstep(.13,.67,n+.11*curl.y)*billow;
+        smoke*=smoothstep(.36,1.83,h)*(1.-smoothstep(5.,13.85,h));
+        vec3 haze=mix(vec3(.004,.005,.007),vec3(.038,.047,.051),smoothstep(.35,.8,n));
+        haze+=vec3(1.15,.207,.017)*exp(-h*1.03)*n;
+        float fire=0.;
+        vec3 flame=vec3(0.);
+        if(h<4.6){
+          vec2 jet=flow*vec2(1.87,.88)+vec2(.0,-clock*.64);
+          float tear=cloud(jet);
+          float w=abs(x+.33*curl.x+sin(jet.y*1.49)*.087);
+          float tongues=.21*sin(x*9.+tear*6.+seed)+.19*cos(x*5.-h*3.+clock*3.);
+          float t=1.04-h*.337-w*.78+(tear-.52)*1.65+(n-.51)*.83+tongues;
+          fire=smoothstep(-.164,.081,t)*(1.-smoothstep(3.25,4.56,h))*(1.-smoothstep(.97,1.53,w));
+          flame=mix(vec3(1.82,.089,.004),vec3(3.45,1.82,.4),smoothstep(.04,.83,t));
+        }
+        float alpha=fire+smoke*.82*(1.-fire);
+        gl_FragColor=vec4(mix(haze,flame,fire),fade*alpha*smoothstep(.02,.57,h));
         #include <colorspace_fragment>
       }`,
     }),
   )
   mesh.frustumCulled = false
   mesh.renderOrder = 1
+  mesh.material.forceSinglePass = true
   return mesh
+}
+
+// Hot flecks peel away from the engine fire and die before reaching the
+// street lamps. Recycle a few deterministic trajectories in one draw.
+export function embers(points: P[], clock: T.IUniform<number>) {
+  const p: number[] = [],
+    seeds: number[] = []
+  for (const anchor of points) {
+    for (let i = 0; i < 61; i++) {
+      p.push(...anchor)
+      seeds.push(i + anchor[2] * 0.167)
+    }
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute(p, 3))
+  geometry.setAttribute('seed', new T.Float32BufferAttribute(seeds, 1))
+  const material = new T.ShaderMaterial({
+    uniforms: { clock },
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    vertexShader: `
+      uniform float clock;
+      attribute float seed;
+      varying float energy;
+      float hash(float n){return fract(sin(n*12.385)*4319.327);}
+      void main(){
+        float a=hash(seed),b=hash(seed+.1);
+        float t=fract(a+clock*(.31+.26*b));
+        float h=t*(3.2+5.4*hash(seed-.12));
+        vec3 p=position+vec3(0.,.18+h,0.);
+        p.xz+=vec2(cos(seed),sin(seed))*(.4+.84*b+t*.89);
+        p.xz+=vec2(-.17,.064)*h+sin(vec2(3.,1.9)*h+seed)*.103;
+        vec4 view=modelViewMatrix*vec4(p,1.);
+        energy=(.44+.74*a)*(1.-smoothstep(.17,.97,t))*smoothstep(.0,.055,t);
+        energy*=exp(-view.z*view.z*.00093);
+        gl_Position=projectionMatrix*view;
+        gl_PointSize=clamp((19.+21.*b)/max(1.,-view.z),1.,8.);
+      }`,
+    fragmentShader: `
+      varying float energy;
+      void main(){
+        vec2 q=gl_PointCoord-.5;
+        float e=max(0.,1.-dot(q,q)*4.);
+        gl_FragColor=vec4(1.69,.31+e*.27,.026,e*energy);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const sparks = new T.Points(geometry, material)
+  sparks.frustumCulled = false
+  sparks.renderOrder = 3
+  return sparks
 }

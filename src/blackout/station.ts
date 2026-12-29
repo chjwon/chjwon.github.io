@@ -1,5 +1,8 @@
 import * as THREE from 'three'
 import { releaseModel } from './asset'
+import { fitNightShift } from './station-shift'
+import { createGuide } from './station-guide'
+import { createBallast } from './ballast'
 import { createMetro } from './metro'
 import { Art, stationAtlas } from './station-art'
 import { createStationDetails } from './station-detail'
@@ -524,7 +527,7 @@ function carriage() {
   return { body: b, glow, leaf }
 }
 
-export function createStation(scene: THREE.Scene) {
+export function createStation(scene: THREE.Scene, camera?: THREE.PerspectiveCamera) {
   // Repeatable city lights and surface grain across restarts.
   let seed = 127
   const rng = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
@@ -702,6 +705,9 @@ export function createStation(scene: THREE.Scene) {
   const lights = glow.mesh(grid)
   const boards = incoming.mesh(material)
   boards.visible = false
+  const shift = fitNightShift(scene, grid, camera)
+  const guide = createGuide(scene, grid)
+  const ballast = createBallast(scene, grid)
   const sparks = cableSparks(grid, rng)
   const mist = suspendedMist(grid, rng)
   scene.add(mist)
@@ -728,7 +734,8 @@ export function createStation(scene: THREE.Scene) {
   const fog = scene.fog.color,
     bg = scene.background
   return {
-    ready: Promise.all([floor.ready, trainReady]),
+    ready: Promise.all([floor.ready, trainReady, ballast.ready, shift.ready]),
+    cut: [ballast.root, sparks],
     splash: floor.splash,
     clearWaves: floor.clearWaves,
     grid,
@@ -754,6 +761,8 @@ export function createStation(scene: THREE.Scene) {
       muzzle?: THREE.Vector3,
       flash = 0,
       brokenLights?: ReadonlySet<number>,
+      route = -1,
+      transmission: number | null = null,
     ) {
       if (previous < 0 || time < priorTime || power < previous) {
         previous = power
@@ -767,6 +776,9 @@ export function createStation(scene: THREE.Scene) {
         b = power >= 2 ? time - bStart : -1
       grid.circuit.value.set(intro, a, b, time)
       fixtures.update(brokenLights)
+      ballast.update()
+      shift.update(transmission)
+      guide(route)
       sparks.visible = grid.arcs.value > 0 && intro > 0.326 && a < 1.01
       grid.muzzleLight.value.set(muzzle?.x ?? 0, muzzle?.y ?? 0, muzzle?.z ?? 0, muzzle ? flash : 0)
       const smooth = THREE.MathUtils.smoothstep

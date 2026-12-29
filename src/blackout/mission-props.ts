@@ -54,17 +54,18 @@ export function createMissionProps(scene: T.Scene, chapter: Chapter, probe: T.Te
   if (chapter === 2) {
     root.position.set(-9, 0, shelter.z)
     root.rotation.y = Math.PI / 2
-    box(root, 0, 1.38, 0, 3.14, 2.76, 0.12, 0x11171a)
-    box(root, 0, 1.24, 0.07, 2.44, 2.49, 0.02, 0x050909)
+    const fallback = new T.Group()
+    root.add(fallback)
+    box(fallback, 0, 2.76, 0, 3.14, 0.58, 0.12, 0x11171a)
     for (const side of [-1, 1]) {
-      box(root, side * 1.36, 1.26, 0.13, 0.25, 2.52, 0.2, 0x4b5455)
-      box(root, side * 1.24, 1.2, 0.25, 0.025, 2.36, 0.02, 0x868979)
+      box(fallback, side * 1.36, 1.26, 0.13, 0.25, 2.52, 0.2, 0x4b5455)
+      box(fallback, side * 1.24, 1.2, 0.25, 0.025, 2.36, 0.02, 0x868979)
       for (let i = 0; i < 6; i++)
-        box(root, side * 1.36, 0.22 + i * 0.38, 0.24, 0.17, 0.055, 0.02, 0xad833a).rotation.z = -0.4
+        box(fallback, side * 1.36, 0.22 + i * 0.38, 0.24, 0.17, 0.055, 0.02, 0xad833a).rotation.z = -0.4
     }
-    const doors = [-1, 1].map((side) => {
+    const doors: T.Object3D[] = [-1, 1].map((side) => {
       const door = new T.Group()
-      root.add(door)
+      fallback.add(door)
       box(door, 0, 1.24, 0.105, 1.19, 2.48, 0.05, 0x324144)
       box(door, side * 0.06, 1.33, 0.14, 0.88, 1.96, 0.01, 0x27383b)
       box(door, -side * 0.48, 1.18, 0.2, 0.05, 0.45, 0.1, 0x869592)
@@ -75,15 +76,30 @@ export function createMissionProps(scene: T.Scene, chapter: Chapter, probe: T.Te
         box(door, 0, 1.77, 0.17, vertical ? 0.08 : 0.28, vertical ? 0.28 : 0.08, 0.01, 0x6ac2a2)
       return door
     })
-    sign(root, '비상 대피소', 'WEST   /   SHELTER   04', 0, 2.76, 0.25, 2.34, 0.62, '#194838')
+    sign(root, '비상 대피소', 'WEST   /   SHELTER   04', 0, 2.79, 0.283, 2.37, 0.48, '#185242')
+    const ready = model(root, 'dongho-clinic', (unit) => {
+      const leaves = [unit.getObjectByName('ShelterWest'), unit.getObjectByName('ShelterEast')]
+      if (!unit.getObjectByName('ShelterPortal') || !leaves[0] || !leaves[1]) throw Error('Incomplete shelter')
+      stationFinish(unit, probe)
+      for (const [i, leaf] of leaves.entries()) {
+        if (!leaf) continue
+        leaf.position.x = doors[i].position.x
+        doors[i] = leaf
+      }
+      root.add(unit)
+      fallback.visible = false
+    })
+    const control = box(root, -1.397, 1.561, 0.329, 0.158, 0.048, 0.022, 0xed5531)
+    control.material = control.material.clone()
     return {
-      ready: Promise.resolve(),
+      ready,
       update(m: Mission, dt: number) {
+        control.material.color.setHex(m.power === 2 ? 0x52ffbb : 0xff6628)
         for (let i = 0; i < doors.length; i++) {
           const side = i ? 1 : -1
           const d = doors[i]
-          if (!m.rescued) d.position.x = side * 0.61
-          else d.position.x = T.MathUtils.damp(d.position.x, side * 1.65, 4.3, dt)
+          if (!m.rescued) d.position.x = side * 0.6
+          else d.position.x = T.MathUtils.damp(d.position.x, side * 1.84, 4.3, dt)
         }
       },
     }

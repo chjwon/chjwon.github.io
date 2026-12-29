@@ -11,7 +11,8 @@ import {
 } from './weapon-parts'
 import type { WeaponState } from './weapon'
 import { batch, texture } from './weapon-mesh'
-import { createKnifeMotion } from './weapon-knife'
+import { pistolGloves } from './pistol-gloves'
+import { createKnifeMotion, equipKnife } from './weapon-knife'
 
 const pi = Math.PI
 const dark = 0x101318,
@@ -93,10 +94,11 @@ function forearm(root: T.Group, hand: T.Group, fabric: T.Material, left: boolean
   return () => {
     sleeve.position.copy(offset).applyQuaternion(hand.quaternion).add(hand.position)
     if (pistol) {
-      root.updateMatrix()
-      axis.copy(sleeve.position).applyMatrix4(root.matrix)
+      const frame = root.parent!
+      frame.updateMatrix()
+      axis.copy(sleeve.position).applyMatrix4(frame.matrix)
       axis.set((left ? -215 : 260) - axis.x, -310 - axis.y, 65 - axis.z)
-      axis.normalize().applyQuaternion(inverse.copy(root.quaternion).invert())
+      axis.normalize().applyQuaternion(inverse.copy(frame.quaternion).invert())
     } else {
       // Solve the elbow between the moving wrist and the shoulder. Bias the
       // elbow down and away from the chest as the forearm straightens.
@@ -418,18 +420,40 @@ export function pistolModel(root: T.Group, metal: T.Material, preview?: GunParts
   p.cylinder(0xff5721, 0, 0, -189, 2.2, 1, 'z', 14)
   const phosphor = new T.MeshBasicMaterial({ vertexColors: true })
   p.build(slide, phosphor)
-  p.box(graphite, 0, -103, -21, 28, 94, 38, 4, -0.21)
+  // Raised ribs and recessed witness holes catch light on the way into
+  // the well. Keep them batched with the shell and its removable base.
+  p.box(0x22282d, 0, -103, -21, 28, 94, 38, 4, -0.21)
+  p.box(0x24262b, 0, -62, -30, 27, 10, 36, 2, -0.21)
+  p.box(dark, 0, -56, -31, 22, 3, 33, 1)
   p.box(dark, 0, -150, -10, 39, 15, 57, 3, -0.21)
   p.box(bronze, 0, -156, -9, 38, 3, 56, 1, -0.21)
+  for (const side of [-1, 1]) {
+    p.box(brushed, side * 10, -55, -28, 4, 8, 27, 1, -0.11)
+    p.box(0x41474a, side * 14, -108, -29, 2, 62, 3, 0.8, -0.21)
+    p.box(dark, side * 14, -106, -14, 1.4, 67, 9, 0.5, -0.21)
+    p.box(0x181e25, side * 14.8, -106, -14, 1.8, 65, 7, 0.74, -0.21)
+    p.box(0x6f6451, side * 14.1, -72, -25, 1, 1.4, 11)
+    p.box(0x424543, side * 19.4, -150, -10, 1, 8, 37, 0.4, -0.21)
+    for (let i = -2; i <= 2; i++) p.box(dark, side * 20, -150 + i * 1.36, -10 + i * 6, 1, 6, 3, 0, -0.21)
+  }
   for (let i = 0; i < 7; i++) {
-    const y = -81 - i * 9
-    for (const side of [-1, 1]) p.cylinder(dark, 14 * side, y, -27 + i * 2, 2, 2, 'x', 8)
-    p.cylinder(dark, 0, y, -1.7 - (y + 103) * 0.213, 2, 2, 'z', 8)
+    const y = -80 - i * 9
+    const z = -20 - (y + 103) * 0.213
+    for (const side of [-1, 1]) {
+      p.cylinder(steel, 15.87 * side, y, z + 6, 2.27, 0.82, 'x', 12)
+      p.cylinder(0x010202, 16.33 * side, y, z + 6, 1.81, 0.38, 'x', 12)
+      p.box(i === 6 ? warm : steel, side * 14.1, y, z - 2, 0.5, 1, i === 6 ? 7 : 3)
+    }
+    p.cylinder(dark, 0, y, z + 18.7, 2, 1, 'z', 12)
   }
   const mag = new T.Group()
   root.add(mag)
   p.build(mag, metal)
-  p.cylinder(0xd49336, 0, -56, -30, 5, 28)
+  p.cylinder(0xbb8a47, 0, -55, -27, 6.5, 21)
+  p.cylinder(0x694222, 0, -55, -16, 5, 1)
+  p.cylinder(0xe4bd76, 0, -55, -14, 6.7, 2)
+  p.cylinder(0x63401c, 0, -55, -12.9, 3.1, 0.5)
+  p.cylinder(0xe19b48, 0, -55, -40, 6, 7, 'z', 16, 2.4)
   const rounds = p.build(mag, metal)
 
   const mount = accessories('pistol', root, mag, metal, preview)
@@ -453,7 +477,11 @@ export function createPistol(scene: T.Scene, metal: T.Material, fabric: T.Materi
   p.cylinder(0xffc770, 0, 0, 9, 5.5, 3)
   p.cylinder(0x533725, 0, 0, 11, 2.4, 1.2)
   const casing = p.build(root, metal)
-  const hands = grip(root, fabric, true)
+  // Keep the original hands available until the entire skinned rig validates.
+  const fallback = new T.Group()
+  root.add(fallback)
+  const hands = grip(fallback, fabric, true)
+  const gloves = pistolGloves(root, fallback)
   hands.right.position.set(0, -93, -23)
   hands.right.rotation.x = -0.21
   const exchange = magazineMotion('pistol', mag, rounds)
@@ -462,7 +490,7 @@ export function createPistol(scene: T.Scene, metal: T.Material, fabric: T.Materi
   const gripTurn = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -0.21)
   const align = new T.Quaternion()
   let eject = 1
-  function update(s: WeaponState, walk: number, raise: number, settle: number, fired: boolean) {
+  function update(s: WeaponState, walk: number, raise: number, settle: number, fired: boolean, tuck = 0, brace = 0) {
     equip(s.parts, s.aim)
     const dot = s.parts.optic === 'reflex'
     const a = smooth(s.aim, 0, 1),
@@ -470,13 +498,14 @@ export function createPistol(scene: T.Scene, metal: T.Material, fabric: T.Materi
       narrow = Math.min(1, s.aspect / 1.35)
     const phase = (start: number, end: number) => smooth(s.reload, start, end)
     const lift = phase(0, 0.194) - phase(0.751, 0.988)
-    const seat = phase(0.555, 0.602) - phase(0.602, 0.665)
+    const confirm = s.empty ? 0 : phase(0.668, 0.716) - phase(0.716, 0.759)
+    const seat = phase(0.555, 0.602) - phase(0.602, 0.665) + 0.46 * confirm
     const press = phase(0.062, 0.115) - phase(0.115, 0.195)
     const grab = phase(0.012, s.empty ? 0.278 : 0.182)
     const release = phase(0.732, 0.919)
     const rock = phase(0.17, 0.363) - phase(0.39, 0.56)
     const reach = grab - release
-    const motion = firing(fired, raise > 0.9 ? 1 : s.dt, s.kick, s.parts.muzzle)
+    const motion = firing.update(fired, raise > 0.9 ? 1 : s.dt, s.kick, s.parts.muzzle)
     const unlock = s.empty ? phase(0.663, 0.717) - phase(0.717, 0.789) : 0
     const slam = s.empty ? phase(0.714, 0.757) - phase(0.757, 0.838) : 0
     const arc = Math.sin(pi * grab) + Math.sin(pi * release)
@@ -484,14 +513,22 @@ export function createPistol(scene: T.Scene, metal: T.Material, fabric: T.Materi
       roll = Math.sin(walk) * wave,
       run = s.sprint * hip
     const throwArc = Math.sin(pi * s.grenade)
-    const pulse = motion.pitch
+    if (raise > 0.9) eject = 1
+    if (fired) eject = 0
+    // A second, smaller impulse as the recoiling slide returns to battery.
+    // Suppress it on the last shot and let the slide stay locked instead.
+    const contact = s.empty || eject === 1 ? 0 : Math.exp(-(((eject - 0.314) / 0.081) ** 2))
+    const pressure = Math.sin(eject * 10.3) * Math.exp(-eject * 3.8) * (1 - eject)
+    const pulse = motion.pitch + 0.15 * pressure - 0.118 * contact
     root.position.set(
-      (118 * hip - 22 * raise + 7 * roll - 11 * s.swayX * hip - 24 * lift) * narrow +
+      (117 * hip - 22 * raise + 7 * roll - 11 * s.swayX * hip - 24 * lift) * narrow +
         lift * (1 - narrow) * 94 -
-        6 * seat,
-      (-68 - 34 * (1 - narrow) + 2.5 * Math.sin(s.time * 1.8) - 7 * s.swayY + 4 * s.crouch) * hip -
+        6 * seat +
+        5.4 * motion.drive -
+        3.5 * pressure,
+      (-54 - 34 * (1 - narrow) + 2.5 * Math.sin(s.time * 1.8) - 7 * s.swayY + 4 * s.crouch) * hip -
         5 * Math.cos(walk * 2) * wave +
-        9 * pulse -
+        12 * pulse -
         (dot ? a * reflexHeight.pistol + 6 * hip : 0) -
         210 * raise +
         9 * settle +
@@ -504,14 +541,15 @@ export function createPistol(scene: T.Scene, metal: T.Material, fabric: T.Materi
       -274 +
         (dot ? 83 : 48) * a +
         22 * pulse +
-        13 * motion.drive +
+        10 * motion.drive -
+        5 * contact +
         12 * run -
         (38 + 104 * (1 - narrow)) * lift -
         29 * raise,
     )
     root.rotation.set(
-      hip * (0.106 - 0.05 * s.swayY) +
-        0.153 * pulse +
+      hip * (0.073 - 0.05 * s.swayY) +
+        (0.137 + 0.042 * hip) * pulse +
         0.03 * seat -
         0.024 * slam -
         0.12 * run +
@@ -519,37 +557,65 @@ export function createPistol(scene: T.Scene, metal: T.Material, fabric: T.Materi
         0.56 * raise -
         0.25 * throwArc,
       (0.24 * hip - 0.045 * s.swayX * hip) * narrow + 0.28 * run + 0.54 * lift + 0.21 * raise + 0.06 * rock,
-      0.038 * hip + 0.039 * pulse + motion.bank + 0.025 * seat + 0.024 * roll - 0.38 * run - 0.92 * lift - 0.46 * raise,
+      0.038 * hip +
+        0.032 * pulse +
+        0.046 * pressure +
+        motion.bank +
+        0.025 * seat +
+        0.024 * roll -
+        0.38 * run -
+        0.92 * lift -
+        0.46 * raise,
       'YXZ',
     )
+    // Move the grip first so the sleeve joints still solve to the same elbows.
+    const load = (s.jumpLoad ?? 0) * hip * (1 - lift) * (1 - Math.sin(Math.PI * s.grenade))
+    root.position.y -= 14 * load
+    root.position.z += 8 * load
+    root.rotation.x -= 0.039 * load
+    root.rotation.z -= 0.089 * load
+    root.position.x -= 23 * tuck * narrow
+    root.position.y += 4 * (tuck - brace)
+    root.position.z += 31 * tuck
+    root.rotation.x -= 0.143 * tuck - 0.157 * brace
+    root.rotation.y += (0.31 * tuck - 0.27 * brace) * narrow
+    root.rotation.z -= 0.51 * tuck - 0.23 * brace
     // Last-shot hold-open persists until the thumb releases the stop.
     // A tactical swap leaves the slide forward throughout.
     slide.position.z = Math.max(33 * motion.cycle, s.empty ? 30 * (1 - phase(0.717, 0.754)) : 0)
     exchange(s.reload, s.empty)
-    const extension = s.parts.magazine === 'extended' ? 30 : 0
-    const heel = phase(0.531, 0.602)
-    gripPoint
-      .set(-4, -154 - 22 * heel - extension, -11 + 4.5 * heel + 0.21 * extension)
-      .applyQuaternion(mag.quaternion)
-      .add(mag.position)
-    hands.left.position.set(-15, -103, -23).lerp(gripPoint, reach)
-    hands.left.position.x -= 42 * Math.sin(pi * grab) + 19 * Math.sin(pi * release) + 102 * throwArc
-    hands.left.position.y -= 32 * arc + 125 * throwArc
-    align.copy(mag.quaternion).multiply(gripTurn)
-    hands.left.rotation.set(-0.14, 0.15, -0.1)
-    hands.left.quaternion.slerp(align, reach)
-    hands.articulate(arc + 0.87 * throwArc, press, motion.trigger, unlock, lift)
-    hands.update()
-    if (raise > 0.9) eject = 1
-    if (fired) eject = 0
-    eject += s.dt * 4.7
+    if (gloves.pose) gloves.pose(s, mag, motion.trigger, press, unlock, lift)
+    else {
+      const extension = s.parts.magazine === 'extended' ? 30 : 0
+      const heel = phase(0.531, 0.602)
+      gripPoint
+        .set(-4, -154 - 22 * heel - extension, -11 + 4.5 * heel + 0.21 * extension)
+        .applyQuaternion(mag.quaternion)
+        .add(mag.position)
+      hands.left.position.set(-15, -103, -23).lerp(gripPoint, reach)
+      hands.left.position.x -= 42 * Math.sin(pi * grab) + 19 * Math.sin(pi * release) + 102 * throwArc
+      hands.left.position.y -= 32 * arc + 125 * throwArc
+      align.copy(mag.quaternion).multiply(gripTurn)
+      hands.left.rotation.set(-0.14, 0.15, -0.1)
+      hands.left.quaternion.slerp(align, reach)
+      hands.articulate(arc + 0.87 * throwArc, press, motion.trigger, unlock, lift)
+      hands.update()
+    }
+    eject = Math.min(1, eject + s.dt * 4.7)
     casing.visible = eject < 1
     if (casing.visible) {
-      casing.position.set(12 + 236 * eject, -14 + 223 * eject - 217 * eject * eject, -81 + 30 * eject)
+      casing.position.set(12 + 286 * eject, -14 + 287 * eject - 309 * eject * eject, -81 + 135 * eject)
       casing.rotation.set(11 * eject, 15 * eject, 4 * eject)
     }
   }
-  return { root, update, ready }
+  function clear() {
+    firing.clear()
+    eject = 1
+    casing.visible = false
+    slide.position.z = 0
+    exchange(0, false)
+  }
+  return { root, update, clear, ready: Promise.all([ready, gloves.ready]) }
 }
 
 function handle(p: Parts) {
@@ -685,12 +751,13 @@ export function createKnife(scene: T.Scene, metal: T.MeshPhongMaterial, fabric: 
   knife.rotation.x = -0.24
   p.build(knife, metal)
   const polish = blade(knife, metal)
+  const rescue = equipKnife(root, knife, hands.left, hands.right)
   const animate = createKnifeMotion(hands.left, hands.right)
   function update(s: WeaponState, walk: number, raise: number, settle: number) {
     const impact = animate(s, walk, raise, settle)
     hands.right.rotateX(-knife.rotation.x)
     hands.update()
-    polish(s, impact)
+    if (!rescue.update(s, impact)) polish(s, impact)
   }
-  return { root, update }
+  return { root, update, ready: rescue.ready }
 }

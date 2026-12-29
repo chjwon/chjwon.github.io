@@ -17,6 +17,11 @@ import {
   Maximize2,
   Minimize2,
   Pause,
+  Radio,
+  Captions,
+  SunDim,
+  Monitor,
+  ChevronDown,
   RotateCw,
   RotateCcw,
   Settings2,
@@ -26,7 +31,8 @@ import {
   X,
 } from 'lucide-react'
 import Link from 'next/link'
-import { chapters, order } from '@/blackout/chapters'
+import { chapters, hospital, order } from '@/blackout/chapters'
+import { describeHit } from '@/blackout/protection'
 import { defaultLoadout, parseLoadout, type Chapter, type Weapon, type Loadout } from '@/blackout/mission'
 import { Briefing, Controls } from './Briefing'
 import Armory from './Armory'
@@ -38,6 +44,8 @@ const defaults: Settings = {
   ko: false,
   muted: false,
   quality: 'auto',
+  largeCaptions: false,
+  reducedFlashes: false,
   sensitivity: 1,
   difficulty: 'standard',
   chapter: 1,
@@ -72,7 +80,13 @@ export default function Game({ cover }: { cover: string }) {
   const [screen, setScreen] = useState<Screen>('menu')
   const [ready, setReady] = useState(false)
   const [settings, setSettings] = useState(defaults)
+  const [messages, setMessages] = useState<ReturnType<ReturnType<typeof createGame>['transcript']>>()
+  const [pausedCut, setPausedCut] = useState<ReturnType<ReturnType<typeof createGame>['pausedCut']>>()
+  const logToggle = useRef<HTMLButtonElement>(null)
+  const logPane = useRef<HTMLOListElement>(null)
   const [help, setHelp] = useState(false)
+  const settingsToggle = useRef<HTMLButtonElement>(null)
+  const settingsClose = useRef<HTMLButtonElement>(null)
   const [guide, setGuide] = useState(false)
   const seenGuide = useRef(false)
   const [armory, setArmory] = useState(false)
@@ -104,7 +118,13 @@ export default function Game({ cover }: { cover: string }) {
       ) {
         const legacy = !p.campaign || p.campaign === 1
         const chapter = legacy && (p.chapter === 3 || p.chapter === 4) ? p.chapter + 1 : p.chapter
-        saved = { ...saved, ...p, chapter: order.includes(chapter) ? chapter : 1 }
+        saved = {
+          ...saved,
+          ...p,
+          largeCaptions: p.largeCaptions === true,
+          reducedFlashes: p.reducedFlashes === true,
+          chapter: order.includes(chapter) ? chapter : 1,
+        }
         if (legacy) saveSettings(saved)
       }
     } catch {}
@@ -126,7 +146,13 @@ export default function Game({ cover }: { cover: string }) {
           overlay.current,
           (screen, stats) => {
             setScreen(screen)
-            if (screen === 'error') setArmory(false)
+            setPausedCut(screen === 'paused' ? engine.current?.pausedCut() : undefined)
+            if (screen === 'error' || screen === 'recovering') {
+              setArmory(false)
+              setHelp(false)
+              setMessages(undefined)
+              setGuide(false)
+            }
             if (stats) {
               setResult(stats)
               if (screen === 'won') setCleared((c) => (c.includes(stats.chapter) ? c : [...c, stats.chapter]))
@@ -157,16 +183,36 @@ export default function Game({ cover }: { cover: string }) {
     }
   }, [])
   useEffect(() => {
-    if (!help) return
+    if (!help && !messages) return
+    if (messages) logPane.current?.focus()
+    if (help) settingsClose.current?.focus()
     const close = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setHelp(false)
+      if (e.key !== 'Escape') return
+      if (messages) {
+        setMessages(undefined)
+        logToggle.current?.focus()
+      } else closeSettings()
     }
     window.addEventListener('keydown', close)
     return () => window.removeEventListener('keydown', close)
-  }, [help])
+  }, [help, messages])
+  useEffect(() => {
+    if (!guide || muted) return
+    const game = engine.current
+    const frame = requestAnimationFrame(() => game?.brief(true))
+    return () => {
+      cancelAnimationFrame(frame)
+      game?.brief(false)
+    }
+  }, [guide, muted])
+  function closeSettings() {
+    setHelp(false)
+    requestAnimationFrame(() => settingsToggle.current?.focus())
+  }
   function update(p: Partial<Settings>) {
     const next = { ...settings, ...p }
     setSettings(next)
+    if (p.chapter && p.chapter !== settings.chapter) engine.current?.preloadChapter(p.chapter)
     if (p.difficulty || p.chapter) setBest(readBest(next.difficulty, next.chapter))
     if (p.muted !== undefined) engine.current?.mute(p.muted)
     saveSettings(next)
@@ -187,7 +233,7 @@ export default function Game({ cover }: { cover: string }) {
     const timeout = window.setTimeout(() => setSavedParts(null), 3400)
     return () => window.clearTimeout(timeout)
   }, [savedParts])
-  const play = (resume: boolean, next?: Chapter) => {
+  const play = (resume: boolean, next?: Chapter, checkpoint = false) => {
     if (screen === 'menu' && !seenGuide.current) {
       setGuide(true)
       return
@@ -198,7 +244,7 @@ export default function Game({ cover }: { cover: string }) {
       resume,
       loadout,
       undefined,
-      screen === 'lost',
+      checkpoint ? 'checkpoint' : screen === 'lost',
     )
   }
   function enterMission() {
@@ -223,6 +269,7 @@ export default function Game({ cover }: { cover: string }) {
     failed = screen === 'lost',
     range = screen === 'range',
     playing = screen === 'playing' || range
+  const locationInfo = paused && pausedCut?.time === 'ward' ? hospital : stage
   const next = order[chapter]
   const headline = paused
     ? l('Paused', '일시정지')
@@ -234,8 +281,31 @@ export default function Game({ cover }: { cover: string }) {
           : l('Sector clear', '구역 돌파')
       : l('Signal lost', '작전 실패')
   const board = result && (won || failed)
+  const lastHit = failed && result?.fatalHit ? describeHit(result.fatalHit, ko) : undefined
+  const canRecover = !!(failed && result?.checkpoint && result.chapter === chapter && result.difficulty === difficulty)
   const jumpStage = chapter === 4 || chapter === 5
+  function completionText() {
+    const end = stage.complete[language]
+    if (chapter === 1)
+      return (result?.recovered
+        ? l('Track crew rescued. ', '선로 정비반 구조 완료. ')
+        : l('Track crew signal missed. ', '정비반 무전 미수신. ')) + end
+    const n = result?.disarmed
+    if (!n) return end
+    return end + l(` ${n} breach ${n === 1 ? 'pod' : 'pods'} disarmed.`, ` 파쇄기 ${n}개 제거.`)
+  }
   function failureHint() {
+    if (lastHit) return lastHit.tip
+    if (result?.podLoss)
+      return result.busHP <= 0
+        ? l(
+            'A breach pod destroyed the bus. Shoot its red core in flight or cut it off the bus with your knife.',
+            '파쇄기 폭발로 버스가 파괴됐습니다. 날아오는 붉은 코어를 쏘거나 버스에 붙으면 칼로 떼어 내세요.',
+          )
+        : l(
+            'A breach pod killed the rescue team. Shoot the red core under the drone or cut it off the booth.',
+            '파쇄기 폭발로 구조대원을 잃었습니다. 드론 아래 붉은 코어를 쏘거나 부스에 붙으면 칼로 떼어 내세요.',
+          )
     if (result && result.hostageHP <= 0)
       return l(
         'The rescue team didn’t make it. Shoot the drones aiming at the hostages first.',
@@ -256,8 +326,28 @@ export default function Game({ cover }: { cover: string }) {
       '주황색 돌격기는 옆으로 피하고 파란 조준선이 보이면 엄폐하세요.',
     )
   }
+  const accessibility = [
+    {
+      key: 'largeCaptions',
+      icon: <Captions />,
+      name: l('Large captions', '큰 자막'),
+      detail: l('Cutscenes and radio messages', '컷신과 무전의 글자를 키웁니다.'),
+    },
+    {
+      key: 'reducedFlashes',
+      icon: <SunDim />,
+      name: l('Reduce flashes', '섬광 줄이기'),
+      detail: l('Dim gunfire, sparks and hit effects', '총구 화염과 불꽃, 피격 효과를 줄입니다.'),
+    },
+  ] as const
   return (
-    <main lang={ko ? 'ko' : 'en'} className={s.root} data-playing={playing} data-range={range}>
+    <main
+      lang={ko ? 'ko' : 'en'}
+      className={s.root}
+      data-playing={playing}
+      data-range={range}
+      data-large-captions={settings.largeCaptions}
+    >
       <canvas className={s.world} ref={canvas} aria-label="Seoul Blackout" />
       <canvas className={s.hud} ref={overlay} aria-hidden />
       <div className={s.touch} hidden={!playing}>
@@ -274,7 +364,12 @@ export default function Game({ cover }: { cover: string }) {
             {l('JUMP', '점프')}
           </button>
         )}
-        <button hidden={range} data-action="pause" aria-label={l('Pause', '일시정지')}>
+        <button
+          hidden={range}
+          data-action="pause"
+          aria-label={l('Pause', '일시정지')}
+          onClick={() => engine.current?.pause()}
+        >
           <Pause />
         </button>
         <button data-action="swap" aria-label={l('Cycle weapon', '무기 변경')}>
@@ -343,6 +438,18 @@ export default function Game({ cover }: { cover: string }) {
               {l('Games', '게임 목록')}
             </Link>
             <div className={s.icons}>
+              {(paused || board) && !help && (
+                <button
+                  ref={logToggle}
+                  className={s.logToggle}
+                  aria-pressed={!!messages}
+                  aria-label={l('Radio log', '무전 기록')}
+                  onClick={() => setMessages(messages ? undefined : engine.current?.transcript())}
+                >
+                  <Radio size={17} />
+                  <span>{l('Radio log', '무전 기록')}</span>
+                </button>
+              )}
               <button onClick={() => update({ ko: !ko })}>{l('한국어', 'EN')}</button>
               <button
                 aria-label={muted ? l('Unmute', '소리 켜기') : l('Mute', '음소거')}
@@ -357,41 +464,118 @@ export default function Game({ cover }: { cover: string }) {
               )}
             </div>
           </header>
-          <section className={s.content}>
-            {help ? (
-              <div className={s.panel}>
+          <section className={s.content} data-settings={help} data-loss={failed && !help && !messages}>
+            {messages ? (
+              <div className={s.panel + ' ' + s.archive}>
                 <div className={s.row}>
-                  <h2>{l('Controls & settings', '조작 및 설정')}</h2>
-                  <button onClick={() => setHelp(false)} aria-label={l('Close', '닫기')}>
+                  <h2>{l('Radio log', '무전 기록')}</h2>
+                  <button
+                    onClick={() => {
+                      setMessages(undefined)
+                      logToggle.current?.focus()
+                    }}
+                    aria-label={l('Close', '닫기')}
+                  >
                     <X />
                   </button>
                 </div>
-                <Controls ko={ko} />
-                <label className={s.row}>
-                  {l('Sensitivity', '감도')}
-                  <input
-                    type="range"
-                    min=".25"
-                    max="2"
-                    step=".05"
-                    value={settings.sensitivity}
-                    onChange={(e) => update({ sensitivity: Number(e.target.value) })}
-                  />
-                  {settings.sensitivity.toFixed(2)}
-                </label>
-                <label className={s.row}>
-                  {l('Graphics', '그래픽')}
-                  <select
-                    value={settings.quality}
-                    onChange={(e) => update({ quality: e.target.value as Settings['quality'] })}
-                  >
-                    <option value="auto">{l('Auto', '자동')}</option>
-                    <option value="high">{l('High', '높음')}</option>
-                    <option value="low">{l('Performance', '성능 우선')}</option>
-                  </select>
-                </label>
-                <button className={s.cta} onClick={() => setHelp(false)}>
+                <ol ref={logPane} tabIndex={0} aria-label={l('Most recent first', '최근 무전부터 보기')}>
+                  {messages.map(({ time, from, text }, index) => (
+                    <li key={index}>
+                      <span>{from[language]}</span>
+                      <small>
+                        {time === 'start'
+                          ? l('Opening', '작전 개시')
+                          : time === 'end'
+                            ? l('Departure', '구역 확보')
+                            : time === 'ward'
+                              ? hospital.hour + ' KST'
+                              : time}
+                      </small>
+                      <p>{text[language]}</p>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ) : help ? (
+              <div className={s.panel + ' ' + s.settings}>
+                <div className={s.row}>
+                  <h2>{l('Controls & settings', '조작 및 설정')}</h2>
+                  <button ref={settingsClose} onClick={closeSettings} aria-label={l('Close', '닫기')}>
+                    <X />
+                  </button>
+                </div>
+                <div className={s.options}>
+                  <div className={s.preferences}>
+                    {accessibility.map(({ key, icon, name, detail }) => (
+                      <button
+                        key={key}
+                        role="switch"
+                        aria-checked={!!settings[key]}
+                        aria-label={name}
+                        aria-describedby={key + '-description'}
+                        onClick={() => update({ [key]: !settings[key] })}
+                      >
+                        {icon}
+                        <span>
+                          {name}
+                          <small id={key + '-description'}>{detail}</small>
+                        </span>
+                        <i aria-hidden />
+                      </button>
+                    ))}
+                    <div className={s.sample} aria-label={l('Caption preview', '자막 미리보기')}>
+                      <strong>{l('EUNCHAE  /  CONTROL', '은채  ·  관제실')}</strong>
+                      {l('The last train is here.', '막차가 들어옵니다.')}
+                    </div>
+                    <label>
+                      <Monitor /> {l('Graphics', '그래픽')}
+                      <select
+                        value={settings.quality}
+                        onChange={(e) => update({ quality: e.target.value as Settings['quality'] })}
+                      >
+                        <option value="auto">{l('Auto', '자동')}</option>
+                        <option value="high">{l('High', '높음')}</option>
+                        <option value="low">{l('Performance', '성능 우선')}</option>
+                      </select>
+                    </label>
+                    <label>
+                      <Crosshair /> {l('Sensitivity', '감도')}
+                      <input
+                        type="range"
+                        aria-label={l('Sensitivity', '감도')}
+                        min=".25"
+                        max="2"
+                        step=".05"
+                        value={settings.sensitivity}
+                        onChange={(e) => update({ sensitivity: Number(e.target.value) })}
+                      />
+                      <span>{settings.sensitivity.toFixed(2)}</span>
+                    </label>
+                  </div>
+                  <details className={s.bindings} open={matchMedia('(min-width: 940px) and (min-height: 600px)').matches}>
+                    <summary>
+                      <span>{l('Controls', '조작법')}</span>
+                      <ChevronDown size={17} />
+                    </summary>
+                    <Controls ko={ko} />
+                  </details>
+                </div>
+                <button className={s.cta} onClick={closeSettings}>
                   {l('Done', '완료')} <ArrowRight />
+                </button>
+              </div>
+            ) : screen === 'recovering' ? (
+              <div role="status">
+                <h2>{l('Restoring graphics', '그래픽 복구 중')}</h2>
+                <p>
+                  {l(
+                    'The game is paused. You can resume when the browser restores the display.',
+                    '게임을 일시정지했습니다. 브라우저가 화면을 복구하면 이어서 플레이할 수 있습니다.',
+                  )}
+                </p>
+                <button className={s.secondary} onClick={() => location.reload()}>
+                  {l('Reload and reset mission', '임무를 초기화하고 새로고침')} <RotateCw />
                 </button>
               </div>
             ) : screen === 'error' ? (
@@ -410,7 +594,7 @@ export default function Game({ cover }: { cover: string }) {
             ) : (
               <>
                 <div className={s.kicker}>
-                  <i /> {l('Chapter', '챕터')} 0{chapter} / {stage.title[language]}
+                  <i /> {l('Chapter', '챕터')} 0{chapter} / {locationInfo.title[language]}
                 </div>
                 {paused || board ? (
                   <h2 className={s.end}>{headline}</h2>
@@ -421,16 +605,21 @@ export default function Game({ cover }: { cover: string }) {
                     BLACKOUT
                   </h1>
                 )}
+                {lastHit && (
+                  <div className={s.lastHit}>
+                    <Crosshair size={16} aria-hidden />
+                    <strong>{lastHit.source}</strong>
+                    <span>{lastHit.direction}</span>
+                  </div>
+                )}
                 <p className={s.blurb}>
                   {won
-                    ? (chapter === 1
-                        ? result?.recovered
-                          ? l('Track crew rescued. ', '선로 정비반 구조 완료. ')
-                          : l('Track crew signal missed. ', '정비반 무전 미수신. ')
-                        : '') + stage.complete[language]
+                    ? completionText()
                     : failed
                       ? failureHint()
-                      : stage.mission[language]}
+                      : paused && pausedCut
+                        ? pausedCut.text[language] + ' — ' + pausedCut.from[language]
+                        : stage.mission[language]}
                 </p>
                 {board && (
                   <div className={s.stats}>
@@ -462,16 +651,22 @@ export default function Game({ cover }: { cover: string }) {
                   </div>
                 )}
                 <div className={s.actions} data-title={screen === 'menu'}>
-                  <button className={s.cta} disabled={!ready} onClick={() => play(paused, won ? next : undefined)}>
+                  <button
+                    className={s.cta}
+                    disabled={!ready}
+                    onClick={() => play(paused, won ? next : undefined, canRecover)}
+                  >
                     {!ready
                       ? l('Loading…', '불러오는 중…')
                       : paused
                         ? l('Resume', '계속하기')
                         : won && next
                           ? l('Next chapter', '다음 챕터')
-                          : board
-                            ? l('Play again', '다시 시작')
-                            : l('Start mission', '임무 시작')}{' '}
+                          : canRecover
+                            ? l('From checkpoint', '체크포인트에서 계속')
+                            : board
+                              ? l('Play again', '다시 시작')
+                              : l('Start mission', '임무 시작')}{' '}
                     <ArrowRight />
                   </button>
                   {screen === 'menu' && (
@@ -480,15 +675,15 @@ export default function Game({ cover }: { cover: string }) {
                       {l('Armory', '무기고')}
                     </button>
                   )}
-                  {won && next ? (
+                  {canRecover || (won && next) ? (
                     <button className={s.secondary} onClick={() => play(false)}>
                       <RotateCw />
                       {l('Replay', '다시 시작')}
                     </button>
                   ) : (
-                    <button className={s.secondary} onClick={() => setHelp(true)}>
+                    <button ref={settingsToggle} className={s.secondary} onClick={() => setHelp(true)}>
                       <Settings2 />
-                      {l('Controls', '조작 및 설정')}
+                      {l('Settings', '조작 및 설정')}
                     </button>
                   )}
                 </div>
@@ -531,7 +726,7 @@ export default function Game({ cover }: { cover: string }) {
               {l('Mouse + keyboard', '마우스 + 키보드')}
             </span>
             <span className={s.mobileInfo}>{l('Landscape recommended', '가로 모드 권장')}</span>
-            <span>{best ? l('Personal best  ', '최고 점수  ') + best : '서울  ·  ' + stage.hour + ' KST'}</span>
+            <span>{best ? l('Personal best  ', '최고 점수  ') + best : '서울  ·  ' + locationInfo.hour + ' KST'}</span>
           </footer>
         </div>
       )}

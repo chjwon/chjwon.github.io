@@ -5,8 +5,10 @@ Run with Blender 5.3 from the repository root:
 Optionally append -- /tmp/patrol.blend to save the editable presentation scene.
 
 Coordinates are in millimetres while drawing the parts. Export in metres with
-+Z aimed at the target. The two motor bells turn in local Y. The game mounts
-the luminous iris on the gimbal and enables the ceramic aprons on heavies.
++Z aimed at the target. The two motor bells turn in local Y.
+The mirrored projector doors turn about +Z in opposite directions.
+Inspect the latch, release and recoil over frames 0 to 144 at 60 fps.
+The game mounts the luminous iris on the gimbal and enables the ceramic aprons on heavies.
 """
 
 from math import cos, sin, tau
@@ -231,6 +233,82 @@ def projector(s, side):
     fastener((x+s*117, y-11, 59), side, 13)
 
 
+# Shutter hinges sit under the ducts. Each head is one linked ceramic
+# casting. The dark rear stack and bearings stay with the fixed hull.
+HINGE = Vector((396, -218, 472))
+
+
+def yoke(s):
+    x, y = s*HINGE.x, HINGE.y
+    plate(iron, (0, 0, 288), BACK,
+          [(s*u, v) for u, v in [(320, -204), (358, -161), (424, -165),
+                                  (447, -201), (439, -252), (371, -279),
+                                  (321, -271)]], 143, 10)
+    stud(slate, (x, y, 375), BACK, 53, 61, 16, 5)
+    spin(copper, (x, y, 0), BACK, [(396, 36), (396, 49), (410, 48),
+                                     (415, 41), (415, 36)], 16)
+    stud(iron, (x, y, 418), BACK, 39, 24, 18, 3)
+    stud(chrome, (x, y, 458), BACK, 25, 76, 20, 2)
+    for i in (-1, 1):
+        panel(smoke, (x+39*s, y+i*23, 277), BACK, 21, 14, 91, 3, 2)
+    # A short loom tucked behind the cylinder, clear of the pivot.
+    conduit(orange, [(s*347, -282, 162), (s*386, -282, 186),
+                     (s*404, -269, 215), (s*402, -254, 254)], 6)
+
+
+def shutter():
+    # Rest pose covers the projector. A shallow groove in the centre
+    # splits the two raised scales. +X is outboard on the right flap.
+    cast = ceramic, 0x303940
+    worn = ceramic, 0x949994
+    plate(cast, origin, BACK,
+          [(-229, 22), (-190, 72), (-116, 81), (-59, 50), (7, 43),
+           (38, 15), (38, -18), (12, -40), (-60, -38), (-127, -63),
+           (-205, -52), (-229, -27)], 44, 7)
+    plate(rubber, (0, 0, 22), BACK,
+          [(-218, 19), (-187, 62), (-119, 71), (-69, 44), (-45, 31),
+           (-49, -29), (-131, -51), (-199, -44), (-219, -22)], 9, 3)
+    plate(ivory, (0, 0, 31), BACK,
+          [(-206, 20), (-182, 56), (-121, 63), (-66, 35), (-83, -23),
+           (-132, -44), (-190, -36), (-205, -14)], 18, 6)
+    panel(blackout, (-142, 10, 40), BACK, 84, 36, 5, 10, 1.8)
+    for i in (-1, 0, 1):
+        tick(orange, (-142 + 23*i, 10, 43), BACK, 13, 27, -.29)
+    tick(copper, (-152, -21, 40.7), BACK, 53, 6, -.095)
+    tick(orange, (-142, 43, 40.7), BACK, 51, 5, .105)
+    # Orange chin and silver protective rail at the moving edge.
+    plate(orange, (0, 0, 27), BACK,
+          [(-227, 19), (-200, 52), (-193, 49), (-212, 18),
+           (-212, -24), (-222, -23)], 15, 3)
+    plate(worn, (0, 0, 18), BACK,
+          [(-130, -53), (-66, -30), (-48, -35), (-126, -61),
+           (-191, -53), (-190, -48)], 14, 2)
+    # The hollow socket is captive in the guide even at full extension.
+    stud(blackout, (0, 0, 22), BACK, 36, 15, 16, 3)
+    spin(worn, (0, 0, 28), BACK, [(0, 16), (0, 31), (7, 31), (11, 26),
+                                   (11, 21), (8, 16)], 16)
+    stud(orange, (0, 0, 34), BACK, 15, 11, 12, 3)
+    stud(blackout, (0, 0, 40), BACK, 8, 3, 6)
+    for x, y in [(-60, -16), (-59, 21), (-195, 8)]:
+        stud(worn, (x, y, 36 if x == -195 else 24), BACK, 6, 11, 6)
+    # Rear ribs pick up glancing light during the return stroke.
+    for i in range(3):
+        panel(blackout, (-77-48*i, 7, -24), BACK, 15, 68, 9, 4, 2, .13)
+
+
+def shutters():
+    begin()
+    shutter()
+    right = finish("Patrol_Shutter_Right")
+    left = right.copy()
+    left.name = "Patrol_Shutter_Left"
+    bpy.context.collection.objects.link(left)
+    left.scale.x = -1
+    for s, obj in ((-1, left), (1, right)):
+        obj.location = (s*HINGE.x*.001, -HINGE.z*.001, HINGE.y*.001)
+    return left, right
+
+
 def gimbal():
     # A turned camera drum, inner ceramic insulator and a scalloped variable
     # focus ring. Leave the eye clear to radius 172 at height 391.
@@ -377,7 +455,13 @@ def indicators():
         frame = rotated(BACK, -.162*s)
         for i in range(2):
             tick(light, offset((s*293, 26, 328), frame, 0, 18+17*i, 0), frame, 28, 10)
-        stud(light, (s*250, -209, 433.9), BACK, 21, 1.8, 24)
+        stud(light, (s*250, -209, 433.9), BACK, 24, 1.8, 24)
+        # The covers mask these four insulated arcs until the jaws open.
+        for i in range(4):
+            for j in (-1, 0, 1):
+                a = tau*i/4 + j*.394 + .38
+                tick(light, (s*250+49*cos(a), -209+49*sin(a), 433.3),
+                     BACK, 10, 19.5, a)
 
 
 def build():
@@ -388,6 +472,7 @@ def build():
     for s, side in SIDES:
         cheek(s, side)
         projector(s, side)
+        yoke(s)
     finish("Patrol_Hull")
     begin()
     gimbal()
@@ -408,7 +493,46 @@ def build():
         begin()
         fan(s)
         finish("Rotor_"+name, duct)
+    shutters()
     export_model(DEST)
+
+
+def closeup(scene):
+    """A 1.20 s charge and a spring return. Frames are relative to lock."""
+    scene.render.fps = 60
+    scene.frame_start, scene.frame_end = 0, 144
+
+    def smooth(t, lo, hi):
+        u = min(1, max(0, (t-lo)/(hi-lo)))
+        return u*u*(3-2*u)
+
+    for label, frame in [("Aim", 12), ("Unseal", 21), ("Rail stop", 43),
+                         ("Detent", 69), ("Fire", 84), ("Reset", 106)]:
+        scene.timeline_markers.new(label, frame=frame)
+    for s, side in [(-1, "Left"), (1, "Right")]:
+        obj = bpy.data.objects["Patrol_Shutter_"+side]
+        obj.rotation_mode = 'XYZ'
+        rotor = bpy.data.objects["Rotor_"+side]
+        rotor.rotation_mode = 'XYZ'
+        for f in range(scene.frame_end+1):
+            q = min(1, max(0, (f-12)/72))
+            t = max(0, (f-84)/60)
+            unseal = smooth(q, .04, .12)
+            open_ = smooth(q, .12, .43)
+            latch = smooth(q, .58, .79)
+            angle = (.096*unseal + 1.42*open_ + .53*latch
+                     + .056*open_*(1-smooth(q, .43, .52))
+                     + .048*latch*(1-smooth(q, .79, .86)))
+            slide = .036*unseal - .013*open_ + .009*latch
+            kick = smooth(t, 0, .035)*(1-smooth(t, .035, .14))
+            hold = 1-smooth(t, .095, .354)
+            obj.rotation_euler.y = -s*(angle*hold + .154*kick)
+            obj.location.y = -HINGE.z*.001 - (slide*hold - .034*kick)
+            obj.keyframe_insert(data_path='rotation_euler', index=1, frame=f)
+            obj.keyframe_insert(data_path='location', index=1, frame=f)
+            rotor.rotation_euler.z = s*(f*39/60 + 7.5*q*q)
+            rotor.keyframe_insert(data_path='rotation_euler', index=2, frame=f)
+    scene.frame_set(72)
 
 
 def studio(destination):
@@ -474,7 +598,7 @@ def studio(destination):
         obj = bpy.data.objects.new(data.name, data)
         preview.objects.link(obj)
         obj.location = position
-        obj.rotation_euler = (Vector((0, 0, .03))-obj.location).to_track_quat('-Z', 'Y').to_euler()
+        obj.rotation_euler = (Vector((0, 0, -.015))-obj.location).to_track_quat('-Z', 'Y').to_euler()
         return obj
     for name, position, color, power in (
         ("Softbox", (-1.8, -2.8, 3), (.86, .93, 1), 190),
@@ -485,14 +609,15 @@ def studio(destination):
         area.energy, area.color, area.size = power, color, 2.3
         aim(area, position)
     camera = bpy.data.cameras.new("Haetae 07")
-    camera.lens = 70
-    scene.camera = aim(camera, (-1.65, -2.99, .92))
+    camera.lens = 55
+    scene.camera = aim(camera, (-1.28, -3.17, .36))
     for area in bpy.context.screen.areas:
         if area.type == 'VIEW_3D':
             view = area.spaces.active
             view.shading.color_type = 'VERTEX'
             view.overlay.show_overlays = False
             view.region_3d.view_perspective = 'CAMERA'
+    closeup(scene)
     destination.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(destination), compress=True)
 

@@ -40,7 +40,7 @@ export const powerShader =
   float fault(vec3 p){
     float t=fuseAge();
     if(t<0. || t>.59)return 0.;
-    vec3 d=p-vec3(-2.7,4.37,17.);
+    vec3 d=p-vec3(-2.68,4.34,17.62);
     float arc=smoothstep(0.,.042,t)*exp(-t*8.);
     return arcs*arc*max(0.,7./(1.+dot(d,d)*.64)-.064);
   }
@@ -125,7 +125,7 @@ export function emergencyLamps(uniforms: PowerUniforms) {
   }
   for (let z = -32; z <= 40; z += 12) quad(8.68, 4.31, z - 0.95, 4)
   for (const z of [-32, -12, 6, 29]) quad(-5.47, 3.48, z, 5)
-  quad(-2.7, 4.37, 17, 6)
+  quad(-2.68, 4.34, 17.78, 6)
   const g = new THREE.BufferGeometry()
   g.setIndex(index)
   g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
@@ -252,7 +252,13 @@ export function cableSparks(uniforms: PowerUniforms, rng: () => number) {
         float t=(fault?fuseAge():arcAge(position.z))-velocity.w;
         float h=clamp(t-float(gl_VertexID%2)*.027,0.,1.28);
         vec3 p=position+velocity.xyz*h;
-        if(fault)p.y-=2.08*h;
+        if(fault){
+          // Debris leaving the hot leads inherits the tray displacement
+          // at its birth time. Part of the spray stays at the fixed lug.
+          float u=velocity.w/.47;
+          float a=step(0.,velocity.x)*.79*u*u*(1.033-.033*u*u);
+          p+=vec3(.02+2.*(cos(a)-1.),-.03-2.*sin(a)-2.08*h,.64);
+        }
         p.y-=h*h*4.9;
         if(fault && p.y<.015)p.y=.015-min(p.y,0.)*.24*exp(p.y*.68);
         float fade=(fault?1.:powerAt(position.xz).y)*arcs*step(.001,t)*(1.-smoothstep(.55,1.16,t))*step(.014,p.y);

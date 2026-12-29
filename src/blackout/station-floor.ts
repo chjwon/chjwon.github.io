@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
+import { mainReflection } from './floor-reflection'
 import { powerShader, type PowerUniforms } from './station-lighting'
 import { crates, relays, radio, supplies, turnout } from './mission'
 
@@ -316,7 +317,7 @@ export function createFloor(scene: THREE.Scene, rng: () => number, grid: PowerUn
   const waves: THREE.Vector3[] = Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, -10))
   material.uniforms.splashes = { value: waves }
   material.uniforms.waveCount = { value: 0 }
-  const render = floor.onBeforeRender
+  const render = mainReflection(floor)
   floor.rotation.x = -Math.PI / 2
   scene.add(floor)
   return {

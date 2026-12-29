@@ -1,16 +1,18 @@
+import { createDischarge } from './muzzle'
+import { createReceiver } from './receiver'
 import * as THREE from 'three'
-import { model, weaponProbe } from './asset'
+import { hasMissingParts, holdAppearance, model, weaponProbe } from './asset'
+import { createGrenade } from './weapon-grenade'
+import { rifleAction } from './rifle-action'
 import { createGloves } from './gloves'
 import { batch, texture } from './weapon-mesh'
-import type { Gun, GunParts } from './mission'
+import { muzzleLength, type Chapter, type Gun, type GunParts } from './mission'
 import {
   firingMotion,
   magazineMotion,
   gunShell,
   coating,
-  accessories,
   createReflex,
-  muzzleLength,
   reflexHeight,
 } from './weapon-parts'
 import { createPistol, createKnife, pistolModel } from './weapon-sidearms'
@@ -38,8 +40,13 @@ export type WeaponState = {
   swayX: number
   swayY: number
   grenade: number
+  wrist?: number
+  ko?: boolean
   ready?: number
   light?: number
+  wallPressure?: number
+  friendlyNear?: boolean
+  jumpLoad?: number
 }
 
 const pi = Math.PI
@@ -591,74 +598,6 @@ function crosshairs(parent: THREE.Group) {
   return reticle
 }
 
-function muzzle(parent: THREE.Group) {
-  const map = texture(256, (c) => {
-    const glow = c.createRadialGradient(128, 128, 0, 128, 128, 127)
-    glow.addColorStop(0, '#fffbd0')
-    glow.addColorStop(0.22, '#ffb553c0')
-    glow.addColorStop(0.55, '#ff822720')
-    glow.addColorStop(1, '#ed360000')
-    c.fillStyle = glow
-    c.fillRect(0, 0, 256, 256)
-    c.translate(128, 128)
-    c.fillStyle = '#ffdd8d68'
-    for (let i = 0; i < 26; i++) {
-      c.rotate(Math.random() * pi)
-      c.beginPath()
-      c.moveTo(-9, 0)
-      c.lineTo(0, 14 + Math.random() * 106)
-      c.lineTo(9, 0)
-      c.fill()
-    }
-  })
-  const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map, blending: THREE.AdditiveBlending, depthWrite: false }))
-  flash.position.set(0, -100, -667)
-  const light = new THREE.PointLight(0xffb465, 0, 1160, 0)
-  light.position.set(-115, 100, -465)
-  parent.add(flash, light)
-  return { flash, light }
-}
-
-function smokePuffs(body: THREE.Group) {
-  const map = texture(128, (c) => {
-    for (let i = 0; i < 45; i++) {
-      const x = 36 + Math.random() * 56,
-        y = 35 + Math.random() * 56,
-        r = 8 + Math.random() * 24
-      const cloud = c.createRadialGradient(x, y, 0, x, y, r)
-      cloud.addColorStop(0, '#e5f6ff3c')
-      cloud.addColorStop(1, '#bbc4d000')
-      c.fillStyle = cloud
-      c.fillRect(x - r, y - r, r * 2, r * 2)
-    }
-  })
-  const puffs = Array.from({ length: 4 }, () => {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false }))
-    sprite.visible = false
-    body.add(sprite)
-    return sprite
-  })
-  let index = 0
-  return (fire: boolean, time: number, light: number, muzzleZ = -676) => {
-    if (fire) {
-      const puff = puffs[index++ % puffs.length]
-      puff.visible = true
-      puff.userData.birth = time
-      puff.userData.wind = Math.random() - 0.7
-    }
-    for (const puff of puffs) {
-      if (!puff.visible) continue
-      const t = (time - puff.userData.birth) / 0.48
-      puff.visible = t >= 0 && t < 1
-      if (!puff.visible) continue
-      puff.position.set(t * 180 * puff.userData.wind, -95 + 175 * t, muzzleZ - 216 * t)
-      puff.material.rotation = 1.5 * t + 2 * puff.userData.wind
-      puff.material.opacity = 0.45 * (1 - t) * (0.48 + 0.52 * light)
-      puff.scale.setScalar(116 + 290 * t)
-    }
-  }
-}
-
 function rifleModel(rifle: THREE.Group, metal: THREE.Material, preview?: GunParts) {
   const body = new THREE.Group(),
     sight = new THREE.Group(),
@@ -693,15 +632,15 @@ function rifleModel(rifle: THREE.Group, metal: THREE.Material, preview?: GunPart
     parts.cylinder(0x9d5634, x, -151, -142, 5, 12, 'z', 14, 0.9)
   }
   const rounds = parts.build(mag, metal)
-  const mount = accessories('rifle', body, mag, metal, preview)
+  const action = rifleAction(rifle, body, mag, rounds, bolt, metal, preview)
   function equip(parts: GunParts, aim = 0) {
-    mount(parts)
+    action.equip(parts)
     paint(parts.finish)
     respray(parts.finish)
     sight.visible = parts.optic === 'standard'
     reflex(parts, aim)
   }
-  return { body, sight, mag, rounds, bolt, equip, ready }
+  return { body, sight, ...action, equip, ready: Promise.all([ready, action.ready]) }
 }
 
 // A workbench model contains the same meshes as the live gun, without the
@@ -739,7 +678,7 @@ export function createDisplayWeapon(gun: Gun, parts: GunParts, onLoad?: () => vo
   return root
 }
 
-export function createWeapon(sceneColor?: THREE.Texture) {
+export function createWeapon(sceneColor?: THREE.Texture, chapter?: Chapter) {
   const scene = new THREE.Scene()
   scene.environment = weaponProbe()
   const camera = new THREE.PerspectiveCamera(55, 16 / 9, 6, 2000)
@@ -763,33 +702,42 @@ export function createWeapon(sceneColor?: THREE.Texture) {
 
   const metal = finish(false, illumination, rim),
     parts = batch()
-  const { body, sight, mag, rounds, bolt, equip, ready: receiverReady } = rifleModel(rifle, metal)
+  const { body, sight, mag, rounds, bolt, equip, eject, clearCases, debris, ready: receiverReady } = rifleModel(rifle, metal)
   const exchange = magazineMotion('rifle', mag, rounds)
   const firing = firingMotion('rifle')
   supportArm(parts)
   const fabric = finish(true, illumination, rim)
   const arm = parts.build(body, fabric)
   const anchor = new THREE.Vector3(-55, -140, -290)
+  const carrier = new THREE.Vector3()
+  const rest = new THREE.Quaternion()
+  const sideways = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pi / 2 + 0.112)
   const rotated = new THREE.Vector3()
   triggerHand(parts)
   const trigger = parts.build(body, fabric)
   let gloves: ReturnType<typeof createGloves> | undefined
+  const grenade = createGrenade(scene)
+  // The scope and wrist glass may outlive the level whose colour they sample.
+  // Share one uniform so even an already linked material follows a new target.
+  const reflection = sceneColor && { value: sceneColor }
+  const receiver = chapter === 1 || chapter === 5 ? createReceiver(scene, chapter, reflection) : undefined
   const handsReady = model(rifle, 'hands', (root) => {
     gloves = createGloves(root)
+    grenade.gloves(root)
+    receiver?.gloves(root)
     body.add(root)
     arm.visible = trigger.visible = false
   })
   const print = markings(sight)
-  const smoke = smokePuffs(body)
   const surface = lensGlass(sight),
     reticle = crosshairs(sight)
   // The curved exit pupil reflects a defocused, inverted image of the
   // current platform. Fade that coating away as the eye lines up with
   // the magnified camera. No extra world draw or environment capture.
   const pupil = { value: new THREE.Vector3() }
-  if (sceneColor)
+  if (reflection)
     surface.material.onBeforeCompile = (shader) => {
-      shader.uniforms.sceneColor = { value: sceneColor }
+      shader.uniforms.sceneColor = reflection
       shader.uniforms.pupil = pupil
       shader.fragmentShader =
         'uniform sampler2D sceneColor; uniform vec3 pupil;\n' +
@@ -808,26 +756,44 @@ export function createWeapon(sceneColor?: THREE.Texture) {
         diffuseColor.a=max(diffuseColor.a,.73*glare);`,
         )
     }
-  const { flash, light } = muzzle(body)
-  parts.cylinder(0xd09247, 0, 0, 0, 5, 40)
-  parts.cylinder(0xffcf76, 0, 0, 20, 6, 3)
-  parts.cylinder(0xb87a3b, 0, 0, -21, 4, 5)
-  const casing = parts.build(body, metal)
   const pistol = createPistol(scene, metal, fabric)
   const knife = createKnife(scene, metal, fabric)
-  const fire = muzzle(pistol.root)
-  fire.flash.position.set(0, -24, -238)
-  fire.light.position.set(-66, 74, -180)
-  const haze = new THREE.Group()
-  haze.position.set(0, 29, 119)
-  haze.scale.setScalar(0.53)
-  pistol.root.add(haze)
-  const smokePistol = smokePuffs(haze)
-  let walk = 0,
-    eject = 1
+  // The title pass links before update() selects the carried weapon.
+  // Hide both stowed roots so their point lights do not add a second
+  // muzzle light to the opening rifle programs.
+  pistol.root.visible = knife.root.visible = false
+  const discharge = createDischarge(scene, body, pistol.root)
+  let walk = 0
 
+  let lowReady = 0
+  let tuck = 0
+  let velocity = 0
+
+  // Critically damp the shoulder, then rotate the entire receiver and
+  // both glove rigs as one. Only the free hip pose can use the full arc.
+  let firingTime = 0
+  let braced = 0
+  function compression(s: WeaponState) {
+    const goal = s.wallPressure ?? 0
+    const spring = goal > tuck ? 32 : 22
+    const decay = Math.exp(-spring * s.dt)
+    const speed = velocity + spring * (tuck - goal)
+    tuck = THREE.MathUtils.clamp(goal + (tuck - goal + speed * s.dt) * decay, 0, 1)
+    velocity = (velocity - spring * speed * s.dt) * decay
+    const ready = THREE.MathUtils.smoothstep(s.ready ?? 1, 0.7, 1)
+    const access = THREE.MathUtils.smoothstep(s.reload, 0, 0.18) - THREE.MathUtils.smoothstep(s.reload, 0.7, 1)
+    const hip = 1 - THREE.MathUtils.smoothstep(s.aim, 0, 0.82)
+    firingTime = s.shot ? 0.38 : Math.max(0, firingTime - s.dt)
+    // Hold through automatic fire and follow the first impulse without a
+    // one-frame snap. The visible recoil still starts on the trigger frame.
+    braced = THREE.MathUtils.damp(braced, THREE.MathUtils.smoothstep(firingTime, 0.03, 0.25), 38, s.dt)
+    return (
+      tuck * hip * ready * (1 - s.sprint * 0.92) * (1 - access) * (1 - lowReady) * (1 - Math.sin(pi * s.grenade))
+    )
+  }
   function update(s: WeaponState) {
-    const lum = s.light ?? 1
+    holdAppearance(scene, !!(s.reload || s.grenade || s.slash || s.wrist || (s.ready && s.ready < 1)))
+    const lum = (s.light ?? 1) * (1 - 0.18 * (s.wallPressure ?? 0))
     scene.environmentIntensity = lum * 0.78
     scene.environmentRotation.y = s.yaw
     illumination.value = lum
@@ -843,7 +809,18 @@ export function createWeapon(sceneColor?: THREE.Texture) {
     print.material.opacity = 0.72 * lum
     surface.material.color.setScalar(lum)
     const ready = s.ready ?? 1
-    const raise = 1 - THREE.MathUtils.smootherstep(ready, 0.04, 0.91)
+    // Use the existing shoulder pivot to dip the muzzle, retaining hand
+    // contact. Combat input takes precedence on the same render frame.
+    const active =
+      s.weapon === 'knife' || s.aim > 0.001 || s.shot || s.kick > 0.025 || s.flash > 0 || s.reload > 0 || ready < 1
+    if (!s.grenade) {
+      lowReady = active ? 0 : THREE.MathUtils.damp(lowReady, s.friendlyNear ? 1 : 0, s.friendlyNear ? 11 : 22, s.dt)
+    }
+    const dip = THREE.MathUtils.smootherstep(lowReady, 0.003, 1) * (s.weapon === 'rifle' ? 0.41 : 0.31) * (1 - s.sprint)
+    grenade.update(s)
+    receiver?.update(s.wrist ?? 0, s.time, s.aspect, s.ko ?? true)
+    const holster = THREE.MathUtils.smoothstep(s.grenade, 0, 0.148) - THREE.MathUtils.smoothstep(s.grenade, 0.72, 1)
+    const raise = 1 - THREE.MathUtils.smootherstep(ready, 0.04, 0.91) + THREE.MathUtils.lerp(dip, 0.68, holster)
     const settle = Math.sin(Math.PI * THREE.MathUtils.smoothstep(ready, 0.63, 1))
     if (camera.aspect !== s.aspect) {
       camera.aspect = s.aspect
@@ -851,57 +828,60 @@ export function createWeapon(sceneColor?: THREE.Texture) {
       camera.updateProjectionMatrix()
     }
     walk += s.dt * (9.8 + s.sprint * 4.1) * s.move
-    rifle.visible = s.weapon === 'rifle'
+    rifle.visible = s.weapon === 'rifle' && !s.wrist
     pistol.root.visible = s.weapon === 'pistol'
     knife.root.visible = s.weapon === 'knife'
     const fired = s.shot
+    if (!rifle.visible) eject(false, s.dt)
     if (pistol.root.visible) {
-      const tip = muzzleLength.pistol[s.parts.muzzle]
-      fire.flash.position.z = -tip - 26
-      haze.position.z = 119 + 212 - tip
-      pistol.update(s, walk, raise, settle, fired)
-      smokePistol(fired, s.time, lum)
-      fire.flash.visible = s.flash > 0.01
-      fire.light.intensity = s.flash * 5
-      if (fire.flash.visible) {
-        fire.flash.scale.setScalar(175 + Math.random() * 90)
-        fire.flash.material.opacity = s.flash
-        fire.flash.material.rotation = Math.random() * 2 * pi
-      }
+      const amount = compression(s)
+      pistol.update(s, walk, raise, settle, fired, amount, amount * braced)
+      discharge.update(s, lum)
       return
     }
     if (knife.root.visible) {
+      braced = firingTime = tuck = velocity = 0
+      // Clear the free guard hand before the EMP reaches the camera.
+      knife.root.position.y = -205 * holster
       knife.update(s, walk, raise, settle)
+      discharge.update(s, lum)
       return
     }
     equip(s.parts, s.aim)
-    const tip = muzzleLength.rifle[s.parts.muzzle]
-    flash.position.z = -tip - 40
     const dot = s.parts.optic === 'reflex'
     const a = THREE.MathUtils.smoothstep(s.aim, 0, 1)
     const hip = 1 - a
     const phase = (start: number, end: number) => THREE.MathUtils.smoothstep(s.reload, start, end)
-    const lift = phase(0, 0.25) - phase(0.73, 1)
+    const lift = phase(0, 0.236) - phase(s.empty ? 0.744 : 0.682, 1)
+    const check = phase(0.11, 0.295) - phase(0.326, 0.49)
+    const present = phase(0.331, 0.472) - phase(0.481, 0.604)
+    const recover = phase(0.766, 0.928) - phase(0.928, 1)
     const seat = phase(0.565, 0.602) - phase(0.602, 0.643)
     const lock = s.empty ? phase(0.718, 0.749) - phase(0.749, 0.812) : 0
     const rock = phase(0.17, 0.363) - phase(0.39, 0.56)
     const retained = s.empty ? 0 : phase(0.614, 0.687) - phase(0.687, 0.738)
     const rack = s.empty ? phase(0.68, 0.718) - phase(0.718, 0.757) : 0
-    const shot = firing(fired, raise > 0.9 ? 1 : s.dt, s.kick, s.parts.muzzle)
+    const shot = firing.update(fired, raise > 0.9 ? 1 : s.dt, s.kick, s.parts.muzzle)
     const pulse = shot.pitch
-    smoke(fired, s.time, lum, -tip - 49)
     const throwArc = Math.sin(pi * s.grenade)
     const stride = s.move * hip
     const drift = Math.sin(walk) * stride
     const breath = Math.sin(s.time * 1.8) * hip
     const lower = s.sprint * hip
     const narrow = Math.min(1, s.aspect / 1.45)
+    // Swing the stock into the shoulder before rolling the sights level.
+    // Both directions of a weapon switch pass through the same poses.
+    const shoulder = Math.sin(pi * THREE.MathUtils.smootherstep(ready, 0.08, 1))
+    const close = 1 - narrow
     // Shift the eye relief to keep the reticle clear of the front rail in ADS.
     sight.scale.z = 1 - 0.36 * a
     body.rotation.x = dot ? 0 : -0.073 * a
     const x =
-      (-62 * raise + 130 * hip + 7 * drift - 12 * s.swayX * hip - 25 * lift + 28 * throwArc) * narrow +
-      126 * (1 - narrow) * lift +
+      (-71 * raise + 130 * hip + 7 * drift - 12 * s.swayX * hip + 14 * lift + 28 * throwArc) * narrow +
+      (181 * lift + 43 * present) * close +
+      31 * shoulder +
+      11 * check +
+      7 * present +
       4 * shot.drive -
       6 * seat +
       6 * lock
@@ -911,24 +891,31 @@ export function createWeapon(sceneColor?: THREE.Texture) {
       66 * lower -
       165 * throwArc +
       (8 * hip - 3.4 * a) * pulse +
-      37 * lift +
-      14 * seat -
+      83 * lift +
+      8 * present +
+      6 * check -
+      4 * recover +
+      13 * seat -
       5 * retained -
       5 * lock -
       7 * rock -
       18 * rack -
       245 * raise +
-      9 * settle -
+      9 * settle +
+      21 * shoulder -
       (dot ? reflexHeight.rifle * a : 0)
     rifle.position.set(
       x,
       y,
       -351 +
         (dot ? 162 : 213) * a +
-        11 * shot.drive +
+        14 * shot.drive +
         27 * hip * pulse +
         34 * lower -
-        (42 + 225 * (1 - narrow)) * lift -
+        (24 + 417 * close) * lift +
+        13 * check +
+        8 * present +
+        15 * shoulder -
         58 * raise +
         8 * settle,
     )
@@ -936,17 +923,32 @@ export function createWeapon(sceneColor?: THREE.Texture) {
       hip * (0.105 + breath * 0.003 - s.swayY * 0.04) +
         pulse * (0.044 + 0.026 * hip) -
         0.22 * lower +
-        0.155 * lift +
+        0.134 * lift +
+        0.046 * present -
+        0.026 * check -
+        0.012 * recover +
         0.027 * seat -
         0.018 * lock -
         0.31 * throwArc -
-        0.52 * raise,
-      hip * (0.14 * narrow - 0.05 * s.swayX) + 0.42 * lower + 0.29 * lift + 0.27 * raise + hip * 0.013 * pulse,
+        0.52 * raise +
+        0.057 * shoulder,
+      hip * (0.14 * narrow - 0.05 * s.swayX) +
+        0.42 * lower +
+        0.253 * lift +
+        0.051 * check -
+        0.042 * present +
+        0.27 * raise -
+        0.083 * shoulder +
+        hip * 0.013 * pulse,
       hip * (0.038 + 0.022 * drift - 0.035 * s.swayX) -
         0.55 * lower -
-        1.02 * lift +
+        1.112 * lift -
+        0.064 * present +
+        0.041 * check +
+        0.026 * recover +
         0.23 * throwArc -
-        0.76 * raise +
+        0.76 * raise -
+        0.148 * shoulder +
         0.022 * pulse +
         shot.bank +
         0.047 * rock +
@@ -954,6 +956,21 @@ export function createWeapon(sceneColor?: THREE.Texture) {
         0.022 * lock,
       'YXZ',
     )
+    // Apply before the skinned sleeves and muzzle solve their world pose.
+    // Sighting, switching magazines and throwing retain their authored arcs.
+    const load = (s.jumpLoad ?? 0) * hip * (1 - lift) * (1 - holster) * (1 - lower * 0.48)
+    rifle.position.y -= 19 * load
+    rifle.position.z += 11 * load
+    rifle.rotation.x -= 0.033 * load
+    rifle.rotation.z -= 0.073 * load
+    const amount = compression(s)
+    const brace = amount * braced
+    rifle.position.x += (8 * amount - 34 * brace) * narrow
+    rifle.position.y += amount * 5 - brace * 8
+    rifle.position.z += amount * 38
+    rifle.rotation.x -= 0.129 * amount - 0.162 * brace
+    rifle.rotation.y += (0.361 * amount - 0.381 * brace) * (0.42 + 0.58 * narrow)
+    rifle.rotation.z -= 0.57 * amount - 0.19 * brace
     exchange(s.reload, s.empty)
     // The charging handle locks rearward after the last round. Release
     // only after seating the replacement. A chambered round stays put.
@@ -961,38 +978,91 @@ export function createWeapon(sceneColor?: THREE.Texture) {
     bolt.position.z = Math.max(47 * heldOpen, 40 * shot.cycle)
     if (gloves) gloves.update(s, mag, bolt, shot.trigger)
     else {
-      const reach = phase(0.035, 0.19) - phase(0.59, 0.69)
-      const rackGrip = phase(0.59, 0.69) - phase(0.795, 0.95)
-      arm.rotation.z = mag.rotation.z + 0.62 * rackGrip + 0.35 * reach
-      arm.position.set(
-        11 * reach + mag.position.x - 148 * throwArc - 47 * rackGrip,
-        -92 * reach + mag.position.y - 67 * throwArc + 9 * rackGrip,
-        165 * reach + mag.position.z + 203 * rackGrip + bolt.position.z * rackGrip,
-      )
-      // Keep the palm seated as the forearm rotates around it.
+      // The rigid proxy uses the same contact targets as the skinned rig.
+      const reach = phase(0.03, s.empty ? 0.277 : 0.186)
+      const hook = s.empty ? phase(0.605, 0.685) : 0
+      const release = phase(s.empty ? 0.719 : 0.662, s.empty ? 0.942 : 0.901)
+      const arc = Math.sin(pi * reach) + Math.sin(pi * release)
+      carrier.set(-39, -247, -132).applyQuaternion(mag.quaternion).add(mag.position)
+      arm.position.copy(anchor).lerp(carrier, reach)
+      arm.position.lerp(carrier.set(-89, -111, -116 + bolt.position.z), hook).lerp(anchor, release)
+      arm.position.x -= 105 * arc + 148 * throwArc
+      arm.position.y -= 98 * arc + 67 * throwArc
+      arm.quaternion.copy(mag.quaternion).multiply(sideways).slerp(sideways, hook)
+      arm.quaternion.slerp(rest, 1 - reach + release)
       rotated.copy(anchor).applyQuaternion(arm.quaternion)
-      arm.position.add(anchor).sub(rotated)
+      arm.position.sub(rotated)
     }
     pupil.value.set(0.09 * s.swayX + 0.035 * drift + 0.12 * lift, -0.04 * breath + 0.09 * s.kick - 0.21 * lift, hip)
     surface.material.opacity = 1 - 0.38 * a
     reticle.visible = a > 0.35
     reticle.material.opacity = THREE.MathUtils.smoothstep(a, 0.35, 0.95)
 
-    if (raise > 0.9) eject = 1
-    if (fired) eject = 0
-    eject += s.dt * 4.5
-    casing.visible = eject < 1
-    if (casing.visible) {
-      casing.position.set(28 + 368 * eject, -82 + 302 * eject - 334 * eject * eject, -90 - 120 * eject)
-      casing.rotation.set(eject * 14, eject * 9, eject * 5)
-    }
-    flash.visible = s.flash > 0.01
-    light.intensity = s.flash * 6
-    if (flash.visible) {
-      flash.scale.setScalar(255 + Math.random() * 123)
-      flash.material.opacity = s.flash
-      flash.material.rotation = Math.random() * 2 * pi
-    }
+    eject(fired, s.dt)
+    discharge.update(s, lum)
   }
-  return { scene, camera, update, ready: Promise.all([receiverReady, handsReady, pistol.ready]) }
+  // A retry can reuse this rig without ever playing the holster animation.
+  function clear() {
+    holdAppearance(scene, false)
+    braced = firingTime = tuck = velocity = walk = lowReady = 0
+    firing.clear()
+    clearCases()
+    debris?.clear()
+    bolt.position.z = 0
+    exchange(0, false)
+    pistol.clear()
+    discharge.clear()
+  }
+  let complete = false
+  const ready = Promise.all([receiverReady, handsReady, pistol.ready, knife.ready, grenade.ready, receiver?.ready])
+  void ready.then(() => {
+    complete = !hasMissingParts(scene)
+  })
+  return {
+    scene,
+    camera,
+    update,
+    clear,
+    pack() {
+      if (!complete) return false
+      clear()
+      scene.add(debris!.group)
+      grenade.park()
+      receiver?.stow()
+      rifle.visible = true
+      pistol.root.visible = knife.root.visible = false
+      return true
+    },
+    reflect(color: THREE.Texture) {
+      if (reflection) reflection.value = color
+    },
+    brass: debris!,
+    flash: discharge.flash,
+    prepareSidearms(renderer: THREE.WebGLRenderer, includeRifle = false) {
+      // During normal play there is one muzzle light on each gun and
+      // none on the knife. Match both configurations when linking.
+      if (pistol.root.visible || knife.root.visible) return
+      const visible = rifle.visible
+      try {
+        rifle.visible = true
+        if (includeRifle) {
+          // Compiling the entire rifle as its own root gathers its lamp
+          // twice, once from the scene and once from the subtree.
+          const kit = new THREE.Group()
+          rifle.traverse((o) => {
+            if (o instanceof THREE.Mesh && !o.children.length) kit.children.push(o)
+          })
+          kit.children.push(discharge.flash)
+          renderer.compile(kit, camera, scene)
+        }
+        renderer.compile(pistol.root, camera, scene)
+        rifle.visible = false
+        renderer.compile(knife.root, camera, scene)
+      } finally {
+        rifle.visible = visible
+      }
+    },
+    projectiles: grenade.projectiles,
+    ready,
+  }
 }

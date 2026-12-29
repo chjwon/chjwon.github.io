@@ -1,7 +1,11 @@
 import * as T from 'three'
+import { type StageParts, model, stationFinish } from './asset'
 import { Batch, artwork, canvas, finish, lamps, sequence } from './bridge-mesh'
-import { bootsPickup, bridgeSteps, clamp, gateSwitch, gateZ, roadSteps, stepImpacts, type Mission } from './mission'
+import { bootsPickup, bridgeSteps, gateHeight, gateZ, roadSteps, stepImpacts, type Mission } from './mission'
+import { controlBox, trafficPanel, slotSpray } from './floodgate'
+import { bridgeJacks } from './bridge-jack'
 import { plume, shrapnel } from './bridge-collapse'
+import { approachLighting, landCage } from './bridge-landing'
 
 const enamel = 0x425664,
   graphite = 0x101923,
@@ -182,7 +186,7 @@ function rescueBoot() {
 }
 
 // An open rescue case. The padded insert and lid stay behind after equipping.
-function kit(scene: T.Scene) {
+function kit(scene: T.Scene, probe: T.Texture | null, stage?: StageParts) {
   const shell = new Batch(),
     light = new Batch()
   const { x, y, z } = bootsPickup
@@ -212,7 +216,8 @@ function kit(scene: T.Scene) {
   const chest = new T.Group()
   chest.position.set(x, y - 0.85, z)
   const led = light.mesh(lamps())
-  chest.add(shell.mesh(finish()), sign, led)
+  const proxy = shell.mesh(finish())
+  chest.add(proxy, sign, led)
   const pair = new T.Group()
   const left = rescueBoot()
   const right = left.clone()
@@ -226,56 +231,43 @@ function kit(scene: T.Scene) {
   chest.add(practical)
   chest.add(pair)
   scene.add(chest)
-  return (m: Mission) => {
-    pair.visible = !m.boots
-    practical.intensity = m.boots ? 0 : 0.67
-    led.material.color.setScalar(m.boots ? 0.12 : 1.6 + 0.4 * Math.sin(m.time * 4))
-    sign.material.color.setScalar(m.boots ? 0.18 : 1)
-  }
-}
-
-// Emergency release at the high end of the gangway. Put the button at exactly
-// the mission's use point, with no lip or railing across the landing.
-function release(scene: T.Scene, paint: T.Material) {
-  const b = new Batch(),
-    light = new Batch()
-  const { x, y, z } = gateSwitch
-  const deck = roadSteps[roadSteps.length - 1][3]
-  const h = y - deck
-  b.box(0, 0.068, 0, 0.65, 0.136, 0.59, graphite, 0, true)
-  b.box(0, h / 2, 0, 0.29, h, 0.315, enamel)
-  b.box(0, h / 2, 0.167, 0.159, h, 0.021, orange)
-  b.box(0, h, 0, 0.761, 0.759, 0.348, graphite, 0, true)
-  b.box(0, h, -0.027, 0.81, 0.701, 0.327, orange, 0, true)
-  b.box(0, h - 0.03, 0.174, 0.65, 0.586, 0.043, enamel)
-  b.box(0, h + 0.374, 0.039, 0.859, 0.076, 0.496, alloy)
-  for (const s of [-1, 1]) {
-    light.box(0.283 * s, h - 0.113, 0.201, 0.034, 0.285, 0.01, mint)
-    for (let i = 0; i < 4; i++) b.box(0.206 * s, h - 0.23 + i * 0.051, 0.201, 0.067, 0.019, 0.021, seam)
-  }
-  const ring = new T.CylinderGeometry(0.156, 0.156, 0.052, 18)
-  b.part(ring, graphite, 0, h - 0.105, 0.22, [Math.PI / 2, 0, 0])
-  ring.scale(0.8, 1.36, 0.8)
-  b.part(ring, alloy, 0, h - 0.105, 0.229, [Math.PI / 2, 0, 0])
-  ring.scale(0.81, 0.92, 0.81)
-  light.part(ring, mint, 0, h - 0.105, 0.254, [Math.PI / 2, 0, 0])
-  ring.dispose()
-  const panel = plate(0.602, 0.16, '비상 개방', 'EMERGENCY RELEASE', '#98ffdc')
-  panel.position.set(0, h + 0.159, 0.207)
-  const station = new T.Group()
-  const bulb = light.mesh(lamps())
-  station.add(b.mesh(paint), bulb, panel)
-  station.position.set(x, deck, z - 0.25)
-  scene.add(station)
-  return (m: Mission) => {
-    bulb.material.color.setScalar(m.gateOpen ? 0.16 : 1.73 + 0.68 * Math.sin(m.time * 5))
-    panel.material.color.setScalar(m.gateOpen ? 0.21 : 1)
+  const ready = model(chest, 'jumpkit', (asset) => {
+    const boot = asset.getObjectByName('JumpBoot')
+    if (!boot || !asset.getObjectByName('JumpCase')) throw Error('Incomplete jump equipment')
+    stationFinish(asset, probe)
+    asset.traverse((o) => {
+      if (!(o instanceof T.Mesh)) return
+      if (o.material.name === 'Signal') o.material.emissive.setRGB(0.23, 1.48, 1.16)
+    })
+    // Preserve both independent poses. The right boot shares the skin,
+    // buffers and material with the left, and both hide on pickup.
+    const other = boot.clone()
+    const fallback = [proxy, ...left.children, ...right.children]
+    left.add(boot)
+    right.add(other)
+    chest.add(asset)
+    const reveal = () => {
+      for (const part of fallback) part.visible = false
+      sign.position.z = -0.238
+      led.position.z = 0.06
+    }
+    if (stage) stage([asset, boot, other], reveal)
+    else reveal()
+  })
+  return {
+    ready,
+    update(m: Mission) {
+      pair.visible = !m.boots
+      practical.intensity = m.boots ? 0 : 0.67
+      led.material.color.setScalar(m.boots ? 0.12 : 1.6 + 0.4 * Math.sin(m.time * 4))
+      sign.material.color.setScalar(m.boots ? 0.18 : 1)
+    },
   }
 }
 
 // A telescopic flood barrier across the whole carriageway. Each rib and its
 // lights share one transform so its underside cannot hover above the asphalt.
-function barrier(scene: T.Scene, paint: T.Material) {
+function barrier(scene: T.Scene, paint: T.Material, probe: T.Texture | null, stage?: StageParts) {
   const b = new Batch(),
     light = new Batch()
   const height = 5.5
@@ -294,6 +286,12 @@ function barrier(scene: T.Scene, paint: T.Material) {
     for (const y of [0.113, 1, 4.78, 5.278]) b.box(x, y, 0, 1.993, 0.112, 0.479, 0x657482)
     b.box(x, height - 0.492, 0, 1.135, 0.303, 0.443, graphite)
     light.box(x, height - 0.49, 0, 0.862, 0.105, 0.456, 0xff391c)
+    b.box(x, 6.45, 0, 1.99, 1.9, 0.37, graphite)
+    b.box(x, 6.48, 0, 1.852, 1.72, 0.416, enamel)
+    for (const side of [-1, 1]) {
+      b.beam([x + 0.69 * side, 5.68, 0.227], [x - 0.69 * side, 7.16, 0.227], 0.132, 0.121, 0x516474)
+    }
+    b.box(x, 7.335, 0, 2, 0.13, 0.559, alloy)
     if (Math.abs(x) < 3) continue
     // Warning lamps inset in a deep armoured frame.
     b.box(x, 2.88, 0, 1.315, 1.25, 0.445, seam)
@@ -304,21 +302,23 @@ function barrier(scene: T.Scene, paint: T.Material) {
     b.box(0, y, 0, 7.97, 0.086, 0.504, alloy)
     light.box(0, y, 0, 7.73, 0.053, 0.512, 0xff5724)
   }
-  const sign = plate(7.44, 1.749, '차 량 통 제', 'STOP    /    EMERGENCY ACCESS', '#ffad54')
-  sign.position.set(0, 2.88, 0.254)
+  const sign = trafficPanel()
   const gate = new T.Group()
   gate.position.z = gateZ
   const lampsMesh = light.mesh(lamps())
   gate.add(b.mesh(paint), lampsMesh, sign)
   scene.add(gate)
-  let openedAt: number | undefined
-  return (m: Mission) => {
-    if (m.gateOpen) openedAt ??= m.time
-    else openedAt = undefined
-    const t = openedAt === undefined ? 0 : clamp((m.time - openedAt) / 0.85)
-    gate.visible = t < 1
-    gate.position.y = -(height + 0.11) * t * t * (3 - 2 * t)
-    lampsMesh.material.color.setScalar(0.88 + 1.18 * Math.max(0, Math.sin(m.time * 5)))
+  const control = controlBox(gate, probe, stage)
+  const spray = slotSpray(scene)
+  return {
+    ready: control.ready,
+    update(m: Mission) {
+      control.update(m)
+      spray(m.gateAge)
+      gate.visible = m.gateTravel < 1
+      gate.position.y = -gateHeight * m.gateTravel
+      lampsMesh.material.color.setScalar(m.gateOpen ? 0.31 : 0.88 + 1.18 * Math.max(0, Math.sin(m.time * 5)))
+    },
   }
 }
 
@@ -418,8 +418,10 @@ function landing(steps: number[][], index: number, material: T.Material) {
     for (const sign of [-1, 1]) {
       for (const inset of [0.259, 0.502]) {
         const y = h - inset
-        route.beam([0.344 * sign, y - 0.186, side * (b + 0.021)], [0, y, side * (b + 0.021)], 0.083, 0.017, signal)
-        route.beam([side * (a + 0.022), y - 0.186, 0.344 * sign], [side * (a + 0.022), y, 0], 0.083, 0.035, signal)
+        if (!damaged || side < 0)
+          route.beam([0.344 * sign, y - 0.186, side * (b + 0.021)], [0, y, side * (b + 0.021)], 0.083, 0.017, signal)
+        if (!damaged || side > 0)
+          route.beam([side * (a + 0.022), y - 0.186, 0.344 * sign], [side * (a + 0.022), y, 0], 0.083, 0.035, signal)
       }
     }
   }
@@ -451,9 +453,10 @@ function landing(steps: number[][], index: number, material: T.Material) {
   }
   const mark = route.mesh(lamps())
   const group = new T.Group()
-  group.add(frame.mesh(material), mark)
+  const body = frame.mesh(material)
+  group.add(body, mark)
   group.position.set(x, 0, z)
-  return { group, mark }
+  return { group, mark, body }
 }
 
 // The next ledge pulses more strongly than the rest. Keep its floor arrows
@@ -466,33 +469,39 @@ function guide(m: Mission, index: number) {
   return index < current ? 0.27 : 0.61 + 0.29 * pulse
 }
 
-export function rescueWalkway(scene: T.Scene, noise: T.Texture) {
+export function rescueWalkway(scene: T.Scene, noise: T.Texture, probe: T.Texture | null, stage?: StageParts) {
   const material = steel(noise)
-  const pickup = kit(scene)
-  const panel = release(scene, material)
-  const gate = barrier(scene, material)
+  const pickup = kit(scene, probe, stage)
+  const gate = barrier(scene, material, probe, stage)
   const lights = roadSteps.map((_, i) => {
     const { group, mark } = landing(roadSteps, i, material)
     scene.add(group)
     return mark
   })
-  return (m: Mission) => {
-    pickup(m)
-    panel(m)
-    gate(m)
-    for (const [i, light] of lights.entries()) {
-      light.material.color.setScalar(m.gateOpen ? 0.09 : !m.boots ? 0.37 : guide(m, i))
-    }
+  return {
+    ready: Promise.all([pickup.ready, gate.ready]),
+    update(m: Mission) {
+      pickup.update(m)
+      gate.update(m)
+      for (const [i, light] of lights.entries()) {
+        light.material.color.setScalar(m.gateOpen ? 0.09 : !m.boots ? 0.37 : guide(m, i))
+      }
+    },
   }
 }
 
 // Before the strike the inspection platforms hang below the bridge's right
 // chord. Release in sequence, then settle flat on the same tick as collision.
-export function fallingWalkway(scene: T.Scene, weather: T.Texture) {
-  const material = steel(weather)
+export function fallingWalkway(scene: T.Object3D, weather: T.Texture, probe: T.Texture | null) {
+  const decks: T.Group[] = []
+  const frames: T.Mesh[] = []
   const rand = sequence(5038)
-  const pieces = bridgeSteps.map(([x, z, w, h], i) => {
-    const { group, mark } = landing(bridgeSteps, i, material)
+  const pieces = bridgeSteps.map(([x, z, w], i) => {
+    const paint = steel(weather)
+    const { group, mark, body } = landing(bridgeSteps, i, paint)
+    const illuminate = approachLighting(paint, mark.material, i)
+    decks.push(group)
+    frames.push(body)
     const sparks = shrapnel(w, rand)
     const dust = plume(weather, w)
     dust.scale.set(0.87, 0.46, 0.83)
@@ -500,24 +509,24 @@ export function fallingWalkway(scene: T.Scene, weather: T.Texture) {
     const origin = new T.Vector3(0, 0.25, 0)
     sparks.root.position.set(x, 0, z)
     scene.add(group, sparks.root, dust)
-    const top = 1.16 + 17.9 * (1 - (z / 48) ** 2)
     return (m: Mission) => {
       const age = m.collapseAge - stepImpacts[i]
-      const t = clamp(1 + age / 0.93)
-      const roll = Math.sin(Math.PI * t)
-      const rebound = age >= 0 ? 0.22 * Math.abs(Math.sin(16 * age)) * Math.exp(-7 * age) : 0
-      const drop = (top - h) * (1 - t) + 4 * t * (1 - t)
-      group.position.set(x + (8.65 - x) * (1 - t), drop + rebound, z + 0.52 * roll)
-      group.rotation.set(0.46 * roll - 0.27 * rebound, -0.31 * roll, (i % 2 ? -1 : 1) * (0.41 * roll + 0.26 * rebound))
+      landCage(group, i, age)
       mark.visible = age >= 0
-      mark.material.color.setScalar(!m.boss ? 0.14 : guide(m, i))
+      illuminate(m, age)
       sparks.update(age >= 0 ? age : -1, origin)
       dust.visible = age >= 0 && age < 2.5
       dust.position.y = -3.3 * Math.max(0, age - 1.2) ** 2
       dust.material.uniforms.age.value = age
     }
   })
-  return (m: Mission) => {
-    for (const update of pieces) update(m)
+  const lights = bridgeJacks(scene, probe, decks)
+  return {
+    ready: lights.ready,
+    decks: frames,
+    update(m: Mission, reducedFlashes = false) {
+      for (const update of pieces) update(m)
+      lights.update(m, reducedFlashes)
+    },
   }
 }

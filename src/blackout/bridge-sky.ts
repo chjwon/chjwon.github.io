@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { bridgeTowerU, namsan } from './namsan'
 import { sunDirection } from './bridge-sun'
 import { artwork, canvas, sequence } from './bridge-mesh'
 
@@ -68,7 +69,9 @@ function skyline() {
       block(x, base - ridge, 1, ridge + 5, color)
     }
   }
-  const hill = 1830
+  // Same bearing as the 3D skyline. Retain the painted silhouette for
+  // the rippled river reflection and as the streaming fallback.
+  const hill = Math.round(bridgeTowerU * w)
   for (let dx = -217; dx < 217; dx++) {
     const rise = 116 * Math.exp((-dx * dx) / 12900) + r() * 4
     block(hill + dx, base - rise, 1, rise + 5, '#3a4355')
@@ -138,8 +141,18 @@ function skyline() {
 
 export function createDawn(scene: T.Scene, weather: T.DataTexture) {
   const city = skyline()
+  const fitted = { value: 0 }
+  const horizon = namsan(scene, true, () => {
+    fitted.value = 1
+  })
   const mat = new T.ShaderMaterial({
-    uniforms: { sun: { value: sunDirection }, city: { value: city }, weather: { value: weather }, time: { value: 0 } },
+    uniforms: {
+      fitted,
+      sun: { value: sunDirection },
+      city: { value: city },
+      weather: { value: weather },
+      time: { value: 0 },
+    },
     side: T.BackSide,
     depthWrite: false,
     vertexShader: `
@@ -154,6 +167,7 @@ export function createDawn(scene: T.Scene, weather: T.DataTexture) {
       uniform sampler2D city,weather;
       uniform float time;
       uniform vec3 sun;
+      uniform float fitted;
       // Four-octave cloud thickness with a second sample toward the sun.
       // Banked edges transmit amber light, while deep cores scatter blue.
       float column(vec2 uv){
@@ -163,7 +177,7 @@ export function createDawn(scene: T.Scene, weather: T.DataTexture) {
         float fine=texture2D(weather,uv*8.41).b;
         return .644*first.r+.233*grain+.096*fine+.027*first.g;
       }
-      vec3 dawn(vec3 d){
+      vec3 dawn(vec3 d,float mask){
         float h=max(.0,d.y);
         float r=distance(d,sun);
         float light=exp(-r*1.84);
@@ -194,6 +208,7 @@ export function createDawn(scene: T.Scene, weather: T.DataTexture) {
         if(h<.576){
           vec2 coord=vec2(.5+atan(d.x,-d.z)/6.2831853,h*1.697);
           vec4 b=texture2D(city,coord);
+          b.a*=1.-mask*(1.-smoothstep(.05,.083,abs(coord.x-${bridgeTowerU.toFixed(6)})))*smoothstep(.075,.142,h);
           float haze=exp(-r*4.6);
           vec3 cityColor=b.rgb+vec3(.396,.093,.035)*haze+vec3(.018,.021,.031)*(.4+h*2.5);
           cityColor+=vec3(.122,.053,.011)*haze*exp(-h*22.);
@@ -205,7 +220,7 @@ export function createDawn(scene: T.Scene, weather: T.DataTexture) {
         vec3 d=normalize(direction);
         vec3 result;
         if(d.y>=0.){
-          result=dawn(d);
+          result=dawn(d,fitted);
         }else{
           vec2 p=cameraPosition.xz+d.xz*(-6.7-cameraPosition.y)/d.y;
           vec2 flows=p*vec2(.089,.184)+time*vec2(.007,.035);
@@ -213,7 +228,7 @@ export function createDawn(scene: T.Scene, weather: T.DataTexture) {
           wave+=.43*(texture2D(weather,flows*1.8-time*.049).gb-.5);
           vec3 bounce=normalize(vec3(d.x+wave.x*.08,abs(-d.y+.265*wave.y),d.z+.12*wave.x));
           float glint=exp(-abs(bounce.x-sun.x)*19.)*max(0.,-d.z);
-          result=dawn(bounce)*vec3(.465,.56,.657)+vec3(.004,.026,.047);
+          result=dawn(bounce,0.)*vec3(.465,.56,.657)+vec3(.004,.026,.047);
           float glitter=smoothstep(.65,.83,texture2D(weather,flows*vec2(.32,2.)).r);
           result+=vec3(1.,.37,.067)*glint*(.31+wave.x+1.3*glitter)*smoothstep(-.74,-.05,d.y);
           result*=.49+.51*smoothstep(-.48,-.14,d.y);
@@ -227,11 +242,79 @@ export function createDawn(scene: T.Scene, weather: T.DataTexture) {
   mesh.renderOrder = -100
   scene.add(mesh)
   return {
+    ready: horizon.ready,
     update(time: number) {
+      horizon.update(time)
       mat.uniforms.time.value = time
     },
     dispose() {
       city.dispose()
     },
+  }
+}
+
+// A single batch for the sodium-vapour halos and windblown haze collecting
+// against the railings. Only the active lamp heads cast a halo. Keep the
+// centre lanes clear for missile reticles and for the charged floor wave.
+export function bridgeMist(scene: T.Scene, weather: T.DataTexture) {
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    uniforms: { time: { value: 0 }, weather: { value: weather } },
+    vertexShader: `
+      varying vec2 v;
+      varying vec3 hue;
+      varying float source, fade;
+      void main(){
+        source=instanceMatrix[0].x;
+        vec4 p=modelViewMatrix*vec4(instanceMatrix[3].xyz,1.);
+        v=2.*uv-1.;
+        hue=instanceColor;
+        fade=smoothstep(1.6,5.7,-p.z)*(1.-smoothstep(38.,78.,-p.z));
+        p.xy+=position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader: `
+      uniform sampler2D weather;
+      uniform float time;
+      varying vec2 v;
+      varying vec3 hue;
+      varying float source, fade;
+      void main(){
+        float r=length(v);
+        float alpha;
+        if(source>5.){
+          vec2 uv=v*vec2(.5,.17)+time*vec2(-.023,.005);
+          vec2 gust=texture2D(weather,uv).bg;
+          float mist=smoothstep(.28,.71,gust.x*.8+.2*gust.y);
+          alpha=.17*mist*(1.-smoothstep(.21,.99,r));
+        }else{
+          float glint=exp(-abs(v.y)*48.-abs(v.x)*5.);
+          alpha=.69*exp(-r*4.9)+glint*.56;
+          alpha*=1.-smoothstep(.7,1.,r);
+        }
+        gl_FragColor=vec4(hue,alpha*fade);
+        #include <colorspace_fragment>
+      }`,
+  })
+  const wisps = new T.InstancedMesh(new T.PlaneGeometry(), material, 32)
+  const matrix = new T.Matrix4()
+  const tint = new T.Color()
+  let n = 0
+  function place(x: number, y: number, z: number, w: number, h: number, rgb: number) {
+    wisps.setMatrixAt(n, matrix.makeScale(w, h, 1).setPosition(x, y, z))
+    wisps.setColorAt(n++, tint.setHex(rgb))
+  }
+  for (const side of [-1, 1]) {
+    for (let z = -48; z <= 48; z += 12) {
+      if (z === 0 || z > 0 === side > 0) place(7.29 * side, 7.41, z, 4.83, 2.2, 0xffac55)
+      place(9.63 * side, 1.04, z + 3 * side, 10.7, 2.06, side > 0 ? 0xffbd7d : 0x78a6bc)
+    }
+  }
+  wisps.count = n
+  scene.add(wisps)
+  return (time: number) => {
+    material.uniforms.time.value = time
   }
 }

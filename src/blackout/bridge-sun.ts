@@ -17,7 +17,7 @@ export function sunAtlas(scene: T.Scene, structure: T.BufferGeometry) {
   const w = 1536,
     h = 1024
   const depth = new T.DepthTexture(w, h, T.UnsignedShortType)
-  depth.minFilter = depth.magFilter = T.LinearFilter
+  depth.minFilter = depth.magFilter = T.NearestFilter
   depth.compareFunction = T.LessEqualCompare
   const atlas = new T.WebGLRenderTarget(w, h, { depthTexture: depth, format: T.RedFormat })
   const uniforms = {
@@ -49,7 +49,34 @@ export function sunAtlas(scene: T.Scene, structure: T.BufferGeometry) {
 
 export type SunUniforms = ReturnType<typeof sunAtlas>['uniforms']
 
+// Linear filtering of depth comparisons is driver dependent. Use a
+// quadratic B-spline on nine exact lookups for stable edges while moving.
+// The guard lets the bridge's fog pass use both shadow maps together.
+export const shadowFilter = `
+#ifndef BLACKOUT_SHADOW_FILTER
+#define BLACKOUT_SHADOW_FILTER
+float filteredShadow(highp sampler2DShadow depthMap,vec3 uv){
+  vec2 size=vec2(textureSize(depthMap,0));
+  vec2 t=uv.xy*size;
+  vec2 f=fract(t);
+  vec2 a=.5*(1.-f)*(1.-f), b=.5*f*f;
+  vec3 wx=vec3(a.x,1.-a.x-b.x,b.x);
+  vec3 wy=vec3(a.y,1.-a.y-b.y,b.y);
+  vec2 corner=floor(t)-.5;
+  float value=0.;
+  for(int j=0;j<3;j++){
+    for(int i=0;i<3;i++){
+      vec2 tap=(corner+vec2(float(i),float(j)))/size;
+      value+=wx[i]*wy[j]*texture(depthMap,vec3(tap,uv.z));
+    }
+  }
+  return value;
+}
+#endif
+`
+
 export const visibility = `
+  ${shadowFilter}
   uniform mat4 shadowTransform;
   uniform highp sampler2DShadow shadowDepth;
   uniform vec3 sunRay;
@@ -57,8 +84,6 @@ export const visibility = `
     vec3 uv=(shadowTransform*vec4(p,1.)).xyz;
     if(any(lessThan(uv.xy,vec2(.0))) || any(greaterThan(uv.xy,vec2(1.))))return 1.;
     uv.z-=.00085;
-    vec3 r=vec3(.00052,.00078,0.);
-    return .25*(texture(shadowDepth,uv+r.xyz)+texture(shadowDepth,uv-r.xyz)+
-                texture(shadowDepth,uv+vec3(r.x,-r.y,0.))+texture(shadowDepth,uv-vec3(r.x,-r.y,0.)));
+    return filteredShadow(shadowDepth,uv);
   }
 `

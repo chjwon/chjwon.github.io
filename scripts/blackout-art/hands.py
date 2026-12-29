@@ -203,13 +203,6 @@ def panel(center, axis, normal, size, colour, weight, material=GUARD, radius=2.6
     strip(rows, material, True)
 
 
-# AR-08's support glove, left palm on the underside of a 40 mm forend.
-left = bone("Support", (-43, -139, -291))
-right = bone("Trigger", (24, -196, 31))
-lw = V((-103, -161, -214))
-rw = V((50, -216, 81))
-
-
 def sleeve(center, axis, parent, name, detailed):
     sleeve_joint = bone(name, center, parent)
     axis = V(axis).normalized()
@@ -337,159 +330,6 @@ def sleeve(center, axis, parent, name, detailed):
         topstitch(thread[:39], sleeve_joint, 4.6, 0.54, (151, 152, 116))
 
 
-sleeve(lw, (-0.68, -0.38, 0.77), left, "SleeveL", True)
-sleeve(rw, (0.39, -0.44, 0.83), right, "SleeveR", False)
-
-# The soft heel passes under the webbing, broadens into the metacarpals
-# and flattens against the underside of the handguard.
-palm = [
-    (-109, -165, -207, 26, 18),
-    (-99, -160, -216, 36, 30),
-    (-88, -155, -227, 39, 31),
-    (-74, -148, -241, 42, 29),
-    (-62, -142, -253, 46, 27),
-    (-52, -140, -265, 45, 24),
-    (-45, -138, -279, 45, 20),
-    (-42, -139, -295, 42, 19),
-    (-40, -140, -311, 35, 18),
-    (-37, -143, -326, 27, 17),
-    (-33, -147, -335, 15, 13),
-    (-31, -150, -339, 5, 6),
-]
-sweep(
-    palm, (0.61, -0.79, 0), LEATHER, HIDE, left, 28, 0.78, shade=lambda i, t: 0.71 - 0.29 * sin(t) + 0.026 * cos(5 * t)
-)
-sweep(
-    [
-        (-87, -156, -228, 31, 19),
-        (-74, -152, -235, 39, 23),
-        (-67, -152, -244, 41, 24),
-        (-58, -148, -257, 41, 23),
-        (-49, -146, -272, 43, 19),
-        (-42, -143, -286, 43, 19),
-        (-41, -142, -302, 40, 21),
-        (-37, -145, -316, 34, 19),
-        (-33, -148, -332, 19, 15),
-        (-30, -150, -337, 7, 9),
-    ],
-    (0.57, -0.82, 0),
-    CORDURA,
-    FABRIC,
-    left,
-    24,
-    0.67,
-)
-
-# Stacked, split TPU shells ride over the four metacarpals. Flexible breaks
-# between them keep the hand compliant while the fingers open on reload.
-for j, z in enumerate((-325, -303, -281, -260)):
-    a = 1 if j == 0 else 0
-    base = V((-49 - 5 * j, -154 - 2 * j, z))
-    normal = V((-0.80, -0.61, 0.18)).normalized()
-    run = V((0.61, -0.8, 0))
-    panel(base - normal * 5, run, normal, (33 - 8 * a, 21, 11), TRIM, left, HIDE, 6)
-    panel(base + normal * 3, run, normal, (29 - 7 * a, 18, 8), INSET, left, GUARD, 5)
-    for i in range(3):
-        panel(
-            base + normal * 8 + run * ((i - 1) * (7.5 - 2 * a)),
-            Z,
-            normal,
-            (16 - 2 * abs(i - 1), 6.1 - 1.55 * a, 5),
-            LEATHER if i == 0 else RUBBER,
-            left,
-        )
-
-# Leather saddle and its double seam run from the wrist to the first web.
-pad = [
-    (-97, -135, -232, 17, 13),
-    (-93, -130, -236, 24, 17),
-    (-90, -125, -243, 28, 18),
-    (-85, -120, -251, 26, 17),
-    (-81, -117, -263, 22, 14),
-    (-73, -117, -273, 19, 11),
-    (-62, -115, -295, 9, 6),
-]
-sweep(pad, (0.96, -0.29, 0.16), TRIM, FABRIC, left, 20, 0.81)
-gusset = V((-89, -110, -252))
-slant = V((0.5, 0.43, -0.92)).normalized()
-outward = V((-0.12, 0.87, 0.54)).normalized()
-across = slant.cross(outward).normalized()
-panel(gusset, slant, outward, (43, 32, 9), LEATHER, left, HIDE, 8)
-panel(gusset + outward * 8, slant, outward, (37, 26, 4), TRIM, left, FABRIC, 7)
-for i in range(-2, 3):
-    panel(
-        gusset + outward * 12 + slant * 5.7 * i,
-        across,
-        outward,
-        (21 - abs(i) * 2.8, 3.9, 1.9),
-        CORDURA,
-        left,
-        GUARD,
-        1.5,
-    )
-for d in (-13, 13):
-    topstitch([gusset + outward * 9 + across * d + slant * t for t in (-15, 15)], left, 3.9, 0.62)
-thumb = bone("ThumbL", (-62, -117, -264), left)
-tip = bone("ThumbTipL", (-45, -76, -306), thumb)
-thumbpath = [
-    (-71, -132, -248, 15, 13),
-    (-69, -124, -253, 20, 20),
-    (-66, -119, -261, 22, 22),
-    (-64, -111, -270, 23, 20),
-    (-61, -102, -278, 22, 19),
-    (-57, -94, -286, 21, 19),
-    (-52, -86, -294, 19, 19),
-    (-49, -83, -299, 17, 18),
-    (-47, -80, -305, 16.5, 17),
-    (-45, -78, -310, 16.5, 17),
-    (-43, -76, -314, 15, 16),
-    (-40, -73, -320, 15, 16),
-    (-38, -70, -330, 15, 16),
-    (-36, -68, -337, 14, 14),
-    (-35, -67, -342, 11, 11),
-    (-35, -67, -345, 7, 7),
-    (-34, -67, -346, 3, 3),
-]
-
-
-def thumbweights(i, t):
-    if i < 2:
-        return left
-    if i == 2:
-        return {left: 0.68, thumb: 0.32}
-    if i == 3:
-        return {left: 0.3, thumb: 0.7}
-    if i < 7:
-        return thumb
-    if i < 10:
-        bend = (i - 6) / 4
-        return {thumb: 1 - bend, tip: bend}
-    return tip
-
-
-sweep(thumbpath, X, SUEDE, HIDE, thumbweights, 20, 0.81, shade=lambda i, t: 0.79 - 0.2 * cos(t) - 0.16 * (i in [7, 9]))
-# Sloped thumb protection, perforated rubber hinge and piping.
-thumb_out = V((-0.31, 0.68, 0.67)).normalized()
-thumb_axis = V((0.28, 0.73, -0.70)).normalized()
-lateral = thumb_out.cross(thumb_axis)
-base = V((-59, -98, -283)) + thumb_out * 14
-panel(base, thumb_axis, thumb_out, (42, 29, 8), TRIM, thumb, HIDE, 7)
-panel(base + thumb_out * 6, thumb_axis, thumb_out, (39, 24, 5), RUBBER, thumb, GUARD, 7)
-for j in range(5):
-    p = base + thumb_axis * ((j - 2) * 6.7) + thumb_out * 10
-    panel(p, lateral, thumb_out, (19 - 2 * abs(j - 2), 4.7, 3.0), LEATHER if j < 4 else STRIPE, thumb, GUARD, 1.6)
-for i in range(3):
-    p = base + thumb_axis * (22 + i * 4.6) + thumb_out * (0.4 - 0.74 * i)
-    panel(p, lateral, thumb_out, (24 - abs(i - 1) * 2, 3, 5.2), RUBBER, thumb if i < 2 else tip, GUARD, 1.2)
-tip_normal = V((-0.40, 0.87, 0.32)).normalized()
-tip_dir = V((0.31, 0.29, -0.89)).normalized()
-tip_pad = V((-39, -71, -326)) + tip_normal * 11.2
-panel(tip_pad, tip_dir, tip_normal, (33, 25, 6.4), TRIM, tip, HIDE, 8)
-panel(tip_pad + tip_normal * 5.8, tip_dir, tip_normal, (27, 19, 2.3), CORDURA, tip, FABRIC, 6)
-for side in (-1, 1):
-    topstitch([tip_pad + tip_normal * 7.4 + tip_dir * t + lateral * 9 * side for t in (-9, 10)], tip, 4, 0.55)
-
-
 def finger(path, width, hand, joint, reach, tint, sides=12):
     """Closed grip with separate metacarpal and proximal flexion weights."""
     first = bone(joint, path[2][:3], hand)
@@ -528,175 +368,6 @@ def finger(path, width, hand, joint, reach, tint, sides=12):
     return first, second
 
 
-for j, z in enumerate([-326, -303, -281, -261]):
-    k = [1, 1.02, 0.96, 0.85][j]
-    dx = [0, 0.4, -1, -3][j]
-    ext = [5, 0, 6, 16][j]
-    radius = 11.5 * k
-    path = [
-        (-48, -153, 10),
-        (-42, -154, 14),
-        (-28, -154, 15),
-        (-19, -154, 12),
-        (-11, -153, 13),
-        (0, -152, 12),
-        (10, -151, 10.2),
-        (20, -148, 12.8),
-        (28, -144, 11.8),
-        (36, -138, 10.6),
-        (42, -131 - ext * 0.21, 10.1),
-        (47 + dx, -121 - ext * 0.56, 10.8),
-        (49 + dx, -111 - ext * 0.93, 10),
-        (49 + dx, -107 - ext, 8.3),
-        (48.5 + dx, -104 - ext, 5.4),
-        (48 + dx, -102 - ext, 2),
-    ]
-    points = [(x, y, z + max(x, 0) * (j - 2) * 0.023, radius * min(1, r / 10), r * k) for x, y, r in path]
-    proximal, distal = finger(points, Z, left, "FingerL" + str(j), 7, LEATHER)
-    panel((-7, -161, z), X, -Y, (26, 19 * k, 5.3), TRIM, proximal, HIDE, 4)
-    panel((-5, -165, z), X, -Y, (21, k * 16, 2.5), RUBBER, proximal, GUARD, 4)
-    for off in [-4, 0, 4]:
-        panel((-4 + off, -167, z), Z, -Y, (12 * k, 2, 1.7), CORDURA, proximal, GUARD, 1)
-    panel((46, -131 - ext * 0.35, z), (0.64, 0.8, 0), (0.81, -0.54, 0), (23 - 2 * j, 17 * k, 5), TRIM, distal, FABRIC)
-    for offset in [-6, 0, 6]:
-        panel((offset, -142, z), Z, Y, (14 * k, 3.9, 1.7), RUBBER, proximal, GUARD, 0.7)
-    # A narrow stitched welt along both sides of the raised flexion seam.
-    for sign in (-1, 1):
-        p = [(a, b + 6, c + sign * rx * 0.89) for a, b, c, rx, ry in points[3:8]]
-        cord(p, 0.68, TRIM, proximal)
-        topstitch([V(q) + Y * 0.91 for q in p], proximal, 5, 0.4, (138, 128, 105))
-
-# The right hand follows the tilted pistol grip. The index alone enters
-# the guard. The cuff rotates around the ulna during the bolt pull.
-sweep(
-    [
-        (48, -216, 98, 25, 25),
-        (48, -215, 86, 34, 33),
-        (43, -210, 73, 40, 33),
-        (37, -208, 56, 47, 31),
-        (35, -205, 42, 48, 24),
-        (35, -203, 27, 48, 20),
-        (35, -203, 12, 46, 18),
-        (36, -202, 0, 39, 19),
-        (34, -202, -10, 31, 14),
-        (33, -201, -17, 18, 9),
-    ],
-    Y,
-    LEATHER,
-    HIDE,
-    right,
-    20,
-    0.75,
-)
-sweep(
-    [
-        (53, -215, 79, 29, 14),
-        (55, -214, 68, 40, 20),
-        (52, -211, 54, 42, 17),
-        (48, -209, 28, 45, 13),
-        (46, -206, 14, 42, 12),
-        (45, -205, 4, 39, 10),
-        (44, -202, -2, 28, 8),
-    ],
-    Y,
-    CORDURA,
-    FABRIC,
-    right,
-    16,
-    0.74,
-)
-for j in range(4):
-    z = 5 + j * 6
-    y = -170 - j * 21
-    panel((50, y, z), Z, X, (35, 19, 9), TRIM, right, HIDE, 4)
-    panel((56, y, z + 1), Z, X, (27, 15, 5), RUBBER, right, GUARD, 4)
-    for d in (-7, 0, 7):
-        panel((60, y, z + d), Y, X, (11, 4, 3), LEATHER, right)
-# Trigger finger follows a long curve and a tightened distal joint.
-finger(
-    [
-        (39, -177, 28, 11, 12),
-        (39, -174, 15, 12, 13),
-        (38, -171, 0, 12, 13),
-        (37, -169, -12, 11, 11),
-        (36, -166, -25, 11, 12),
-        (33, -165, -38, 11, 12),
-        (28, -165, -46, 11, 12),
-        (18, -165, -50, 11, 12),
-        (9, -165, -49, 11, 10.6),
-        (1, -165, -47, 10, 9),
-        (-4, -166, -46, 9, 8),
-        (-8, -166, -45, 7, 6),
-        (-11, -166, -44, 4, 4),
-        (-12, -166, -44, 1, 1),
-    ],
-    Y,
-    right,
-    "IndexR",
-    6,
-    SUEDE,
-)
-for j in range(3):
-    y = -207 - j * 20
-    dz = j * 6
-    k = 1 - 0.068 * j
-    points = [
-        (35, 21, 12),
-        (35, 8, 13),
-        (34, -3, 14),
-        (32, -15, 12),
-        (28, -21, 12),
-        (20, -24, 12),
-        (8, -24, 11),
-        (-5, -24, 12),
-        (-15, -23, 12),
-        (-23, -19, 11),
-        (-28, -13, 11),
-        (-30, -6, 10),
-        (-31, 2, 10),
-        (-32, 10 - 3 * j, 8),
-        (-32, 14 - 3 * j, 5),
-        (-32, 16 - 3 * j, 2),
-    ]
-    chain = [(x, y - 0.19 * z, z + dz, r * k * 0.89, r * k) for x, z, r in points]
-    _, tip = finger(chain, Y, right, "FingerR" + str(j), 8, LEATHER)
-    panel((-36, y, -6 + dz), Z, -X, (23, 18 * k, 4), RUBBER, tip, GUARD, 4)
-    panel((-39, y, -7 + dz), Z, -X, (16, 13 * k, 3.1), SUEDE, tip, HIDE, 2)
-finger(
-    [
-        (34, -197, 69, 14, 13),
-        (24, -190, 66, 17, 21),
-        (15, -184, 62, 19, 24),
-        (5, -178, 59, 17, 20),
-        (-6, -173, 54, 17, 19),
-        (-17, -169, 48, 16, 18),
-        (-25, -165, 42, 15, 17),
-        (-30, -162, 32, 14, 15),
-        (-34, -159, 23, 14, 15),
-        (-35, -157, 15, 14, 14),
-        (-36, -155, 9, 13, 12),
-        (-36, -154, 5, 11, 10),
-        (-36, -153, 1, 8, 7),
-        (-36, -153, -1, 5, 4),
-    ],
-    Y,
-    right,
-    "ThumbR",
-    7,
-    SUEDE,
-    16,
-)
-rf = V((-0.79, 0.23, -0.65)).normalized()
-rn = V((-0.65, 0.37, 0.71)).normalized()
-rp = V((-24, -165, 43)) + rn * 11
-panel(rp, rf, rn, (39, 25, 8), RUBBER, right, HIDE, 5)
-for j in range(4):
-    panel(rp + rn * 7 + rf * (j - 1.5) * 7, rf.cross(rn), rn, (19, 4.3, 4.8), LEATHER, right)
-rp = V((-35, -155, 15))
-panel(rp - X * 10, Z, -X, (24, 20, 5.8), RUBBER, "ThumbRTip", HIDE, 6)
-panel(rp - X * 15, Z, -X, (18, 13, 2.4), CORDURA, "ThumbRTip", FABRIC, 5)
-
-
 def ambient(mesh):
     """Bake local contact shade between layers on the rest pose."""
     tree = BVHTree.FromPolygons(vertices, faces)
@@ -723,7 +394,7 @@ def ambient(mesh):
     return np.array(baked, dtype="f").ravel()
 
 
-def emit():
+def emit(path=OUT, armature_name="Rescue", mesh_name="Turnout", blend=None):
     mesh = bpy.data.meshes.new("Night shift turnout gear")
     mesh.from_pydata(vertices, [], faces)
     for material in materials:
@@ -736,8 +407,8 @@ def emit():
     colour = mesh.color_attributes.new(name="Pigment", type="BYTE_COLOR", domain="POINT")
     colour.data.foreach_set("color", ambient(mesh))
     mesh.update()
-    armature = bpy.data.armatures.new("Rescue")
-    rig = bpy.data.objects.new("Rescue", armature)
+    armature = bpy.data.armatures.new(armature_name)
+    rig = bpy.data.objects.new(armature_name, armature)
     bpy.context.collection.objects.link(rig)
     bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode="EDIT")
@@ -748,7 +419,7 @@ def emit():
         if parent:
             b.parent = armature.edit_bones[parent]
     bpy.ops.object.mode_set(mode="OBJECT")
-    obj = bpy.data.objects.new("Turnout", mesh)
+    obj = bpy.data.objects.new(mesh_name, mesh)
     bpy.context.collection.objects.link(obj)
     obj.parent = rig
     obj.modifiers.new("Glove articulation", "ARMATURE").object = rig
@@ -760,9 +431,11 @@ def emit():
                 lookup.setdefault(ws[name], []).append(index)
         for influence, indices in lookup.items():
             group.add(indices, influence, "REPLACE")
+    if blend:
+        bpy.ops.wm.save_as_mainfile(filepath=str(blend), compress=True)
     bpy.ops.export_scene.gltf(
         export_meshopt_compression_enable=True,
-        filepath=str(OUT),
+        filepath=str(path),
         export_format="GLB",
         export_yup=True,
         export_vertex_color="ACTIVE",
@@ -771,7 +444,336 @@ def emit():
         export_cameras=False,
         export_lights=False,
     )
-    print(len(vertices), "vertices,", len(joints), "joints,", OUT.stat().st_size, "bytes")
+    print(len(vertices), "vertices,", len(joints), "joints,", path.stat().st_size, "bytes")
 
 
-emit()
+if __name__ == "__main__":
+    # AR-08's support glove, left palm on the underside of a 40 mm forend.
+    left = bone("Support", (-43, -139, -291))
+    right = bone("Trigger", (24, -196, 31))
+    lw = V((-103, -161, -214))
+    rw = V((50, -216, 81))
+
+
+    sleeve(lw, (-0.68, -0.38, 0.77), left, "SleeveL", True)
+    sleeve(rw, (0.39, -0.44, 0.83), right, "SleeveR", False)
+
+    # The soft heel passes under the webbing, broadens into the metacarpals
+    # and flattens against the underside of the handguard.
+    palm = [
+        (-109, -165, -207, 26, 18),
+        (-99, -160, -216, 36, 30),
+        (-88, -155, -227, 39, 31),
+        (-74, -148, -241, 42, 29),
+        (-62, -142, -253, 46, 27),
+        (-52, -140, -265, 45, 24),
+        (-45, -138, -279, 45, 20),
+        (-42, -139, -295, 42, 19),
+        (-40, -140, -311, 35, 18),
+        (-37, -143, -326, 27, 17),
+        (-33, -147, -335, 15, 13),
+        (-31, -150, -339, 5, 6),
+    ]
+    sweep(
+        palm, (0.61, -0.79, 0), LEATHER, HIDE, left, 28, 0.78, shade=lambda i, t: 0.71 - 0.29 * sin(t) + 0.026 * cos(5 * t)
+    )
+    sweep(
+        [
+            (-87, -156, -228, 31, 19),
+            (-74, -152, -235, 39, 23),
+            (-67, -152, -244, 41, 24),
+            (-58, -148, -257, 41, 23),
+            (-49, -146, -272, 43, 19),
+            (-42, -143, -286, 43, 19),
+            (-41, -142, -302, 40, 21),
+            (-37, -145, -316, 34, 19),
+            (-33, -148, -332, 19, 15),
+            (-30, -150, -337, 7, 9),
+        ],
+        (0.57, -0.82, 0),
+        CORDURA,
+        FABRIC,
+        left,
+        24,
+        0.67,
+    )
+
+    # Stacked, split TPU shells ride over the four metacarpals. Flexible breaks
+    # between them keep the hand compliant while the fingers open on reload.
+    for j, z in enumerate((-325, -303, -281, -260)):
+        a = 1 if j == 0 else 0
+        base = V((-49 - 5 * j, -154 - 2 * j, z))
+        normal = V((-0.80, -0.61, 0.18)).normalized()
+        run = V((0.61, -0.8, 0))
+        panel(base - normal * 5, run, normal, (33 - 8 * a, 21, 11), TRIM, left, HIDE, 6)
+        panel(base + normal * 3, run, normal, (29 - 7 * a, 18, 8), INSET, left, GUARD, 5)
+        for i in range(3):
+            panel(
+                base + normal * 8 + run * ((i - 1) * (7.5 - 2 * a)),
+                Z,
+                normal,
+                (16 - 2 * abs(i - 1), 6.1 - 1.55 * a, 5),
+                LEATHER if i == 0 else RUBBER,
+                left,
+            )
+
+    # Leather saddle and its double seam run from the wrist to the first web.
+    pad = [
+        (-97, -135, -232, 17, 13),
+        (-93, -130, -236, 24, 17),
+        (-90, -125, -243, 28, 18),
+        (-85, -120, -251, 26, 17),
+        (-81, -117, -263, 22, 14),
+        (-73, -117, -273, 19, 11),
+        (-62, -115, -295, 9, 6),
+    ]
+    sweep(pad, (0.96, -0.29, 0.16), TRIM, FABRIC, left, 20, 0.81)
+    gusset = V((-89, -110, -252))
+    slant = V((0.5, 0.43, -0.92)).normalized()
+    outward = V((-0.12, 0.87, 0.54)).normalized()
+    across = slant.cross(outward).normalized()
+    panel(gusset, slant, outward, (43, 32, 9), LEATHER, left, HIDE, 8)
+    panel(gusset + outward * 8, slant, outward, (37, 26, 4), TRIM, left, FABRIC, 7)
+    for i in range(-2, 3):
+        panel(
+            gusset + outward * 12 + slant * 5.7 * i,
+            across,
+            outward,
+            (21 - abs(i) * 2.8, 3.9, 1.9),
+            CORDURA,
+            left,
+            GUARD,
+            1.5,
+        )
+    for d in (-13, 13):
+        topstitch([gusset + outward * 9 + across * d + slant * t for t in (-15, 15)], left, 3.9, 0.62)
+    thumb = bone("ThumbL", (-62, -117, -264), left)
+    tip = bone("ThumbTipL", (-45, -76, -306), thumb)
+    thumbpath = [
+        (-71, -132, -248, 15, 13),
+        (-69, -124, -253, 20, 20),
+        (-66, -119, -261, 22, 22),
+        (-64, -111, -270, 23, 20),
+        (-61, -102, -278, 22, 19),
+        (-57, -94, -286, 21, 19),
+        (-52, -86, -294, 19, 19),
+        (-49, -83, -299, 17, 18),
+        (-47, -80, -305, 16.5, 17),
+        (-45, -78, -310, 16.5, 17),
+        (-43, -76, -314, 15, 16),
+        (-40, -73, -320, 15, 16),
+        (-38, -70, -330, 15, 16),
+        (-36, -68, -337, 14, 14),
+        (-35, -67, -342, 11, 11),
+        (-35, -67, -345, 7, 7),
+        (-34, -67, -346, 3, 3),
+    ]
+
+
+    def thumbweights(i, t):
+        if i < 2:
+            return left
+        if i == 2:
+            return {left: 0.68, thumb: 0.32}
+        if i == 3:
+            return {left: 0.3, thumb: 0.7}
+        if i < 7:
+            return thumb
+        if i < 10:
+            bend = (i - 6) / 4
+            return {thumb: 1 - bend, tip: bend}
+        return tip
+
+
+    sweep(thumbpath, X, SUEDE, HIDE, thumbweights, 20, 0.81, shade=lambda i, t: 0.79 - 0.2 * cos(t) - 0.16 * (i in [7, 9]))
+    # Sloped thumb protection, perforated rubber hinge and piping.
+    thumb_out = V((-0.31, 0.68, 0.67)).normalized()
+    thumb_axis = V((0.28, 0.73, -0.70)).normalized()
+    lateral = thumb_out.cross(thumb_axis)
+    base = V((-59, -98, -283)) + thumb_out * 14
+    panel(base, thumb_axis, thumb_out, (42, 29, 8), TRIM, thumb, HIDE, 7)
+    panel(base + thumb_out * 6, thumb_axis, thumb_out, (39, 24, 5), RUBBER, thumb, GUARD, 7)
+    for j in range(5):
+        p = base + thumb_axis * ((j - 2) * 6.7) + thumb_out * 10
+        panel(p, lateral, thumb_out, (19 - 2 * abs(j - 2), 4.7, 3.0), LEATHER if j < 4 else STRIPE, thumb, GUARD, 1.6)
+    for i in range(3):
+        p = base + thumb_axis * (22 + i * 4.6) + thumb_out * (0.4 - 0.74 * i)
+        panel(p, lateral, thumb_out, (24 - abs(i - 1) * 2, 3, 5.2), RUBBER, thumb if i < 2 else tip, GUARD, 1.2)
+    tip_normal = V((-0.40, 0.87, 0.32)).normalized()
+    tip_dir = V((0.31, 0.29, -0.89)).normalized()
+    tip_pad = V((-39, -71, -326)) + tip_normal * 11.2
+    panel(tip_pad, tip_dir, tip_normal, (33, 25, 6.4), TRIM, tip, HIDE, 8)
+    panel(tip_pad + tip_normal * 5.8, tip_dir, tip_normal, (27, 19, 2.3), CORDURA, tip, FABRIC, 6)
+    for side in (-1, 1):
+        topstitch([tip_pad + tip_normal * 7.4 + tip_dir * t + lateral * 9 * side for t in (-9, 10)], tip, 4, 0.55)
+
+
+    for j, z in enumerate([-326, -303, -281, -261]):
+        k = [1, 1.02, 0.96, 0.85][j]
+        dx = [0, 0.4, -1, -3][j]
+        ext = [5, 0, 6, 16][j]
+        radius = 11.5 * k
+        path = [
+            (-48, -153, 10),
+            (-42, -154, 14),
+            (-28, -154, 15),
+            (-19, -154, 12),
+            (-11, -153, 13),
+            (0, -152, 12),
+            (10, -151, 10.2),
+            (20, -148, 12.8),
+            (28, -144, 11.8),
+            (36, -138, 10.6),
+            (42, -131 - ext * 0.21, 10.1),
+            (47 + dx, -121 - ext * 0.56, 10.8),
+            (49 + dx, -111 - ext * 0.93, 10),
+            (49 + dx, -107 - ext, 8.3),
+            (48.5 + dx, -104 - ext, 5.4),
+            (48 + dx, -102 - ext, 2),
+        ]
+        points = [(x, y, z + max(x, 0) * (j - 2) * 0.023, radius * min(1, r / 10), r * k) for x, y, r in path]
+        proximal, distal = finger(points, Z, left, "FingerL" + str(j), 7, LEATHER)
+        panel((-7, -161, z), X, -Y, (26, 19 * k, 5.3), TRIM, proximal, HIDE, 4)
+        panel((-5, -165, z), X, -Y, (21, k * 16, 2.5), RUBBER, proximal, GUARD, 4)
+        for off in [-4, 0, 4]:
+            panel((-4 + off, -167, z), Z, -Y, (12 * k, 2, 1.7), CORDURA, proximal, GUARD, 1)
+        panel((46, -131 - ext * 0.35, z), (0.64, 0.8, 0), (0.81, -0.54, 0), (23 - 2 * j, 17 * k, 5), TRIM, distal, FABRIC)
+        for offset in [-6, 0, 6]:
+            panel((offset, -142, z), Z, Y, (14 * k, 3.9, 1.7), RUBBER, proximal, GUARD, 0.7)
+        # A narrow stitched welt along both sides of the raised flexion seam.
+        for sign in (-1, 1):
+            p = [(a, b + 6, c + sign * rx * 0.89) for a, b, c, rx, ry in points[3:8]]
+            cord(p, 0.68, TRIM, proximal)
+            topstitch([V(q) + Y * 0.91 for q in p], proximal, 5, 0.4, (138, 128, 105))
+
+    # The right hand follows the tilted pistol grip. The index alone enters
+    # the guard. The cuff rotates around the ulna during the bolt pull.
+    sweep(
+        [
+            (48, -216, 98, 25, 25),
+            (48, -215, 86, 34, 33),
+            (43, -210, 73, 40, 33),
+            (37, -208, 56, 47, 31),
+            (35, -205, 42, 48, 24),
+            (35, -203, 27, 48, 20),
+            (35, -203, 12, 46, 18),
+            (36, -202, 0, 39, 19),
+            (34, -202, -10, 31, 14),
+            (33, -201, -17, 18, 9),
+        ],
+        Y,
+        LEATHER,
+        HIDE,
+        right,
+        20,
+        0.75,
+    )
+    sweep(
+        [
+            (53, -215, 79, 29, 14),
+            (55, -214, 68, 40, 20),
+            (52, -211, 54, 42, 17),
+            (48, -209, 28, 45, 13),
+            (46, -206, 14, 42, 12),
+            (45, -205, 4, 39, 10),
+            (44, -202, -2, 28, 8),
+        ],
+        Y,
+        CORDURA,
+        FABRIC,
+        right,
+        16,
+        0.74,
+    )
+    for j in range(4):
+        z = 5 + j * 6
+        y = -170 - j * 21
+        panel((50, y, z), Z, X, (35, 19, 9), TRIM, right, HIDE, 4)
+        panel((56, y, z + 1), Z, X, (27, 15, 5), RUBBER, right, GUARD, 4)
+        for d in (-7, 0, 7):
+            panel((60, y, z + d), Y, X, (11, 4, 3), LEATHER, right)
+    # Trigger finger follows a long curve and a tightened distal joint.
+    finger(
+        [
+            (39, -177, 28, 11, 12),
+            (39, -174, 15, 12, 13),
+            (38, -171, 0, 12, 13),
+            (37, -169, -12, 11, 11),
+            (36, -166, -25, 11, 12),
+            (33, -165, -38, 11, 12),
+            (28, -165, -46, 11, 12),
+            (18, -165, -50, 11, 12),
+            (9, -165, -49, 11, 10.6),
+            (1, -165, -47, 10, 9),
+            (-4, -166, -46, 9, 8),
+            (-8, -166, -45, 7, 6),
+            (-11, -166, -44, 4, 4),
+            (-12, -166, -44, 1, 1),
+        ],
+        Y,
+        right,
+        "IndexR",
+        6,
+        SUEDE,
+    )
+    for j in range(3):
+        y = -207 - j * 20
+        dz = j * 6
+        k = 1 - 0.068 * j
+        points = [
+            (35, 21, 12),
+            (35, 8, 13),
+            (34, -3, 14),
+            (32, -15, 12),
+            (28, -21, 12),
+            (20, -24, 12),
+            (8, -24, 11),
+            (-5, -24, 12),
+            (-15, -23, 12),
+            (-23, -19, 11),
+            (-28, -13, 11),
+            (-30, -6, 10),
+            (-31, 2, 10),
+            (-32, 10 - 3 * j, 8),
+            (-32, 14 - 3 * j, 5),
+            (-32, 16 - 3 * j, 2),
+        ]
+        chain = [(x, y - 0.19 * z, z + dz, r * k * 0.89, r * k) for x, z, r in points]
+        _, tip = finger(chain, Y, right, "FingerR" + str(j), 8, LEATHER)
+        panel((-36, y, -6 + dz), Z, -X, (23, 18 * k, 4), RUBBER, tip, GUARD, 4)
+        panel((-39, y, -7 + dz), Z, -X, (16, 13 * k, 3.1), SUEDE, tip, HIDE, 2)
+    finger(
+        [
+            (34, -197, 69, 14, 13),
+            (24, -190, 66, 17, 21),
+            (15, -184, 62, 19, 24),
+            (5, -178, 59, 17, 20),
+            (-6, -173, 54, 17, 19),
+            (-17, -169, 48, 16, 18),
+            (-25, -165, 42, 15, 17),
+            (-30, -162, 32, 14, 15),
+            (-34, -159, 23, 14, 15),
+            (-35, -157, 15, 14, 14),
+            (-36, -155, 9, 13, 12),
+            (-36, -154, 5, 11, 10),
+            (-36, -153, 1, 8, 7),
+            (-36, -153, -1, 5, 4),
+        ],
+        Y,
+        right,
+        "ThumbR",
+        7,
+        SUEDE,
+        16,
+    )
+    rf = V((-0.79, 0.23, -0.65)).normalized()
+    rn = V((-0.65, 0.37, 0.71)).normalized()
+    rp = V((-24, -165, 43)) + rn * 11
+    panel(rp, rf, rn, (39, 25, 8), RUBBER, right, HIDE, 5)
+    for j in range(4):
+        panel(rp + rn * 7 + rf * (j - 1.5) * 7, rf.cross(rn), rn, (19, 4.3, 4.8), LEATHER, right)
+    rp = V((-35, -155, 15))
+    panel(rp - X * 10, Z, -X, (24, 20, 5.8), RUBBER, "ThumbRTip", HIDE, 6)
+    panel(rp - X * 15, Z, -X, (18, 13, 2.4), CORDURA, "ThumbRTip", FABRIC, 5)
+
+    emit()

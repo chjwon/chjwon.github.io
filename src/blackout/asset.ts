@@ -1,3 +1,4 @@
+import type { Chapter } from './mission'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -6,22 +7,165 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 // change finishes or dispose geometry while the paused mission still owns it.
 const buffers = new Map<string, Promise<ArrayBuffer>>()
 const retired = new WeakSet<T.Object3D>()
-export function model(owner: T.Object3D, file: string, apply: (scene: T.Group) => void) {
+// A playable placeholder must get another chance to download in the
+// next chapter. Never promote a partially loaded rig to persistent gear.
+const incomplete = new WeakSet<T.Object3D>()
+export function hasMissingParts(root: T.Object3D) {
+  return incomplete.has(root)
+}
+
+// Keep each assembly on its existing proxy until the materials for the
+// replacement and all its moving pieces can be shown in one frame.
+export type StageParts = (parts: T.Object3D[], ready: () => void) => void
+
+// A low-bandwidth load can finish with two hands on a moving magazine.
+// Decode immediately, but don't exchange geometry under a planted hand.
+// Each scene owns its own gate, independent of the workbench and the next level.
+type Gate = { ready: Promise<void>; open: () => void }
+const gates = new WeakMap<T.Object3D, Gate>()
+export function holdAppearance(root: T.Object3D, hold: boolean) {
+  const gate = gates.get(root)
+  if (!hold && gate) {
+    gates.delete(root)
+    gate.open()
+  } else if (hold && !gate) {
+    let open!: () => void
+    const ready = new Promise<void>((resolve) => {
+      open = resolve
+    })
+    gates.set(root, { ready, open })
+  }
+}
+function appearance(owner: T.Object3D) {
+  for (let p: T.Object3D | null = owner; p; p = p.parent) {
+    const gate = gates.get(p)
+    if (gate) return gate.ready
+  }
+}
+// Scene construction is synchronous. Keep each opening shot independent
+// of previous worlds and give direct workbench requests precedence.
+const common = ['ar08', 'hands', 'patrol']
+const landmarks: Record<Chapter, string[]> = {
+  1: ['metro'],
+  2: ['dongho-clinic', 'responders'],
+  3: ['interlock', 'responders'],
+  4: ['rescue07'],
+  5: ['warden', 'rescue07'],
+}
+const opening = new Set([...common, ...Object.values(landmarks).flat()])
+const standby = new Set([
+  'knife',
+  'pistol',
+  'pistol-gloves',
+  'rifle-action',
+  'emp',
+  'turnout',
+  'relay',
+  'satchel',
+  'wreckage',
+  'jumpkit',
+  'shift',
+  'dispatch',
+  'signals',
+  'boarding',
+  'triage',
+  'rupture',
+  'salvo',
+  'bridge-span',
+  'aidroom',
+  'promise',
+  'carrier',
+  'coach-damage',
+  'breach',
+  'control',
+  'morning',
+  'receiver',
+  'bridge-jack',
+  'guide-lamp',
+])
+type Batch = { first: Promise<void>[]; background: (() => void)[] }
+let building: Batch | undefined
+const queued = new Map<string, (priority: RequestPriority) => void>()
+
+export function stageModels<T extends object>(build: () => T) {
+  const batch: Batch = { first: [], background: [] }
+  const parent = building
+  building = batch
+  try {
+    const scene = build()
+    const openingReady = Promise.all(batch.first)
+    if (batch.background.length) {
+      const start = () => batch.background.forEach((resume) => resume())
+      const timer = setTimeout(start, 1500)
+      void openingReady.then(() => {
+        clearTimeout(timer)
+        start()
+      })
+    }
+    // Keep live getters (including the wiper motor) attached to the scene.
+    // Spreading here snapshots them before the first GLB has arrived.
+    return Object.assign(scene, { openingReady })
+  } catch (error) {
+    // Never leave an unresolved entry in the shared download cache.
+    batch.background.forEach((resume) => resume())
+    throw error
+  } finally {
+    building = parent
+  }
+}
+
+async function download(path: string, file: string) {
+  const batch = building
+  let priority: RequestPriority = !batch || opening.has(file) ? 'high' : standby.has(file) ? 'low' : 'auto'
+  if (batch && priority === 'low') {
+    priority = await new Promise<RequestPriority>((resolve) => {
+      queued.set(path, resolve)
+      batch.background.push(() => resolve('low'))
+    })
+    queued.delete(path)
+  }
+  const res = await fetch(path, { priority })
+  if (!res.ok) throw Error('HTTP ' + res.status)
+  return res.arrayBuffer()
+}
+
+function request(file: string) {
   const path = '/games/seoul-blackout/models/' + file + '.glb'
   let source = buffers.get(path)
   if (!source) {
-    source = fetch(path).then((res) => {
-      if (!res.ok) throw Error('HTTP ' + res.status)
-      return res.arrayBuffer()
-    })
+    source = download(path, file)
     buffers.set(path, source)
   }
-  return source
+  // A preview may need a pistol that the campaign queued for later.
+  if (!building) queued.get(path)?.('high')
+  return { path, source }
+}
+
+// Start transfers before synchronous geometry work. Selection only stages
+// bytes, never GLTF instances or GPU objects belonging to a different scene.
+export function preloadChapter(chapter: Chapter) {
+  for (const file of [...landmarks[chapter], ...common]) {
+    const { path, source } = request(file)
+    void source.catch(() => {
+      if (buffers.get(path) === source) buffers.delete(path)
+    })
+  }
+}
+
+export function model(owner: T.Object3D, file: string, apply: (scene: T.Group) => void) {
+  const { path, source } = request(file)
+  const loaded = source
     .then(async (buffer) => {
       if (retired.has(owner)) return
       const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buffer, '')
+      const held = appearance(owner)
+      if (held) await held
       if (retired.has(owner)) return releaseModel(scene)
       try {
+        // Dynamic shadow pass. Layer zero remains the visible colour pass.
+        scene.traverse((o) => {
+          if (o instanceof T.Mesh && !o.material.transparent) o.layers.enable(7)
+        })
         apply(scene)
       } catch (error) {
         releaseModel(scene)
@@ -31,8 +175,11 @@ export function model(owner: T.Object3D, file: string, apply: (scene: T.Group) =
     .catch((error) => {
       // Built-in geometry remains fully playable even on a failed download.
       if (buffers.get(path) === source) buffers.delete(path)
+      for (let part: T.Object3D | null = owner; part; part = part.parent) incomplete.add(part)
       console.warn('Could not load ' + file, error)
     })
+  if (building && !standby.has(file)) building.first.push(loaded)
+  return loaded
 }
 
 // Share the weapon's light probe with close-up hardware. Keep the
@@ -47,13 +194,16 @@ export function stationFinish(root: T.Object3D, probe: T.Texture | null) {
   })
 }
 
-export function releaseModel(root: T.Object3D) {
+// A transition can defer just the material disposals. The renderer holds
+// shared shader programs until their last material is released.
+export function releaseModel(root: T.Object3D, carry?: Set<T.Material>) {
   const materials = new Set<T.Material>()
   const maps = new Set<T.Texture>()
   const geometries = new Set<T.BufferGeometry>()
   const skeletons = new Set<T.Skeleton>()
   root.traverse((object) => {
     retired.add(object)
+    holdAppearance(object, false)
     if (object instanceof T.Scene && object.environment) maps.add(object.environment)
     if (
       object instanceof T.Mesh ||
@@ -71,7 +221,8 @@ export function releaseModel(root: T.Object3D) {
   skeletons.forEach((s) => s.dispose())
   materials.forEach((m) => {
     for (const v of Object.values(m)) if (v instanceof T.Texture) maps.add(v)
-    m.dispose()
+    if (carry) carry.add(m)
+    else m.dispose()
   })
   maps.forEach((t) => {
     t.dispose()
@@ -81,7 +232,7 @@ export function releaseModel(root: T.Object3D) {
 
 // A small linear radiance probe. The soft ceiling, strip lights and warm
 // platform edge stay distinct even on weathered metal at high roughness.
-export function weaponProbe() {
+function probePixels() {
   const w = 256,
     h = 128
   const data = new Uint16Array(w * h * 4)
@@ -101,6 +252,13 @@ export function weaponProbe() {
     data[4 * i + 2] = half(sky * 1.16 + strip + key + side * 0.32)
     data[4 * i + 3] = half(1)
   }
+  return { data, w, h }
+}
+
+// Textures have separate GPU lifetimes. The half-float sky pixels are immutable.
+let skyPixels: ReturnType<typeof probePixels> | undefined
+export function weaponProbe() {
+  const { data, w, h } = skyPixels ??= probePixels()
   const probe = new T.DataTexture(data, w, h, T.RGBAFormat, T.HalfFloatType)
   probe.mapping = T.EquirectangularReflectionMapping
   probe.needsUpdate = true

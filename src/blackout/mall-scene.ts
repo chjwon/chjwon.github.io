@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
+import { mainReflection } from './floor-reflection'
 import { Tile } from './mall-art'
 import { mallBank } from './station-irradiance'
 
@@ -152,10 +153,11 @@ function surfaceMap(cover: number[][], random: () => number) {
   return texture
 }
 
-const common = `
-  uniform sampler2D environmentMap;
+export const common = `
+  uniform sampler2D environmentMap,relief;
   uniform sampler2D lightMap;
   uniform float door;
+  uniform float frontage;
 
   uniform vec3 eye;
   uniform vec3 direction;
@@ -164,7 +166,14 @@ const common = `
   uniform vec3 mist;
   varying vec3 world;
   vec2 coordinates(vec2 p){return p/vec2(18.,86.)+.5;}
-  float mains(float z){return mix(bank.y,bank.x,smoothstep(-3.,3.,z));}
+  float mains(float z){
+    float zone=mix(bank.y,bank.x,smoothstep(-3.,3.,z));
+    // Relays wake the tubes in short groups from their respective panels.
+    float travel=.019*abs(z-(z>0.?15.:-14.));
+    float a=smoothstep(travel,travel+.153,zone);
+    float pulse=1.-smoothstep(.094,.235,abs(zone-travel-.265));
+    return a*(1.-.68*pulse);
+  }
   vec3 fixture(vec3 p) {
     vec2 a=vec2(-6.8,15.),b=vec2(6.6,-14.);
     float da=length(p.xz-a),db=length(p.xz-b);
@@ -196,7 +205,29 @@ const common = `
     led+=vec3(1.,.62,.23)*exit*(.29+door*1.27)*exp(-abs(p.x)*.36);
     led+=vec3(.15,.11,.087)*roof*exp(-abs(mod(p.z+6.,12.)-6.)*.94);
     vec3 field=light*(.98-.56*roof);
-    return led+field+vec3(.033,.046,.059)+vec3(.16,.23,.24)*mains(p.z)+fixture(p)*1.86;
+    vec3 medical=p-vec3(-8.43,2.87,-20.);
+    float treatment=exp(-length(medical*vec3(.65,.57,.77)));
+    vec3 adjacent=p-vec3(4.2,2.3,29.67);
+    float notice=exp(-length(adjacent*vec3(1.12,.69,.98)));
+    vec3 ward=vec3(.25,.88,.71)*treatment*(.83+1.35*bank.y);
+    // The battery lamps cast a warm strip over the last notices and tile.
+    if(p.z>22.9 || p.z< -35.){
+      bool books=p.z>0.;
+      vec3 lamp=p-(books?vec3(-2.5,1.73,23.61):vec3(4.13,2.44,-42.88));
+      lamp.x=max(0.,abs(lamp.x)-(books?1.27:1.42));
+      float falloff=exp(-length(lamp*vec3(1.52,.69,1.04)));
+      ward+=vec3(.87,.43,.11)*falloff*(books?.63:1.14);
+    }
+    if(p.z>16.&&p.z<30.){
+      vec3 lamp=p-(p.x< -4.?vec3(-8.95,1.64,21.3):vec3(2.97,2.06,26.35));
+      vec3 lampColor=p.x< -4.?mix(vec3(1.,.36,.07),vec3(.89,.63,.32),bank.x):vec3(.23,.7,.59);
+      lamp.z=max(0.,abs(lamp.z)-(p.x< -4.?1.92:.76));
+      ward+=lampColor*frontage*exp(-length(lamp*vec3(1.19,.81,1.44)))*.97;
+    }
+    ward+=vec3(.42,.74,.72)*(1.-smoothstep(-11.,-9.15,p.x))*smoothstep(-23.,-22.,p.z)*(1.-smoothstep(-18.,-17.,p.z));
+    float pulse=1.+.043*sin(1.91*state.z+p.z);
+    return led*.84+field*(.79+.24*mains(p.z))+vec3(.019,.028,.042)+vec3(.134,.22,.269)*mains(p.z)+fixture(p)*1.37
+      +ward+vec3(.92,.39,.11)*notice*.56*pulse;
   }
   // Short ray test against furniture height prevents the torch from washing
   // through shutters or lighting the far side of a kiosk in reflections.
@@ -228,23 +259,45 @@ const common = `
     float air=state.x*smoothstep(.91,.991,dot(normalize(delta),direction));
     vec3 led=texture2D(lightMap,coordinates(world.xz),1.65).rgb;
     float undulation=sin(world.x*1.8+world.z*.43+state.z*.31+sin(world.y*2.-state.z*.43));
-    return mix(mist+led*.089,value,f)+vec3(.036,.045,.052)*air*(1.-f)*(1.+.13*undulation);
+    float green=exp(-abs(world.z+20.)*.45-abs(world.x+8.44)*.58);
+    vec3 fog=mist+led*.046+vec3(.016,.054,.056)*green;
+    return mix(fog,value,f)+vec3(.024,.042,.062)*air*(1.-f)*(1.+.13*undulation);
   }
 `
 
 export function mallMaterials(art: T.Texture, cover: number[][], random: () => number) {
   const map = surfaceMap(cover, random)
+  const neutral = new T.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1)
+  neutral.needsUpdate = true
   const uniforms = {
     atlas: { value: art },
+    relief: { value: neutral as T.Texture },
     environmentMap: { value: map },
     lightMap: { value: mallBank(cover) },
     door: { value: 0 },
+    frontage: { value: 0 },
+    call: { value: new T.Vector2(-1, 0) },
     eye: { value: new T.Vector3() },
     direction: { value: new T.Vector3() },
     mist: { value: new T.Color(0x10191e) },
     state: { value: new T.Vector4() },
     bank: { value: new T.Vector2() },
   }
+  let disposed = false
+  const ready = new T.TextureLoader()
+    .loadAsync('/games/seoul-blackout/models/surfaces.png')
+    .then((t) => {
+      if (disposed) {
+        t.dispose()
+        return
+      }
+      t.wrapS = t.wrapT = T.RepeatWrapping
+      t.anisotropy = 4
+      uniforms.relief.value = t
+    })
+    .catch(() => {
+      /* Procedural grain remains available when offline. */
+    })
   const surface = new T.ShaderMaterial({
     uniforms,
     vertexShader: `
@@ -260,18 +313,43 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
     fragmentShader: `
       ${common}
       uniform sampler2D atlas;
+      uniform vec2 call;
       varying vec4 ink; varying vec2 coord; varying vec3 n;
       void main(){
         vec3 diffuse=texture2D(atlas,coord).rgb*ink.rgb;
+        vec2 face=vec2(mix(world.x,world.z,abs(n.x)),mix(world.y,world.z,abs(n.y)));
+        vec2 cell=floor(coord*vec2(4.,8.));
+        float id=cell.x+4.*(7.-cell.y);
+        float reliefWeight=(1.-step(8.,id))*(1.-smoothstep(.12,.56,abs(ink.a)));
+        vec3 tooth=texture2D(relief,face*.76).rgb-.5;
+        vec3 drips=texture2D(relief,face*vec2(.344,.049)).rgb;
+        float worn=smoothstep(.27,.64,drips.b+.27*tooth.b);
+        vec3 tangent=vec3(1.-abs(n.x),0.,abs(n.x));
+        vec3 bitangent=vec3(0.,1.-abs(n.y),abs(n.y));
+        float corrugated=float(id==6.);
+        vec2 bump=tooth.rg*.119;
+        bump.y+=corrugated*.19*sin(coord.y*1429.77);
+        vec3 detail=normalize(n+(tangent*bump.x+bitangent*bump.y)*reliefWeight);
+        diffuse*=mix(vec3(1.),mix(vec3(.69,.624,.56),vec3(1.07),worn)*(.99+tooth.b*.75),reliefWeight);
         vec3 light=illumination(world);
         float occlusion=.27+.73*smoothstep(0.,1.,world.y);
-        float facing=dot(n,normalize(vec3(8.86*sign(world.x)-world.x,2.83-world.y,.5)));
+        float facing=dot(detail,normalize(vec3(8.86*sign(world.x)-world.x,2.83-world.y,.5)));
         float shading=.46+.22*n.y+.29*max(0.,facing)+.13*n.z;
         vec3 tint=light*shading*occlusion;
         // Compress hot spots on pale paper without losing the dark ink.
-        vec3 spot=torch(world,n);
+        vec3 spot=torch(world,detail);
         vec3 response=spot/(1.+spot*1.08);
         float lit=ink.a;
+        if(lit>10.){
+          // Three independent call lights in the same surface batch,
+          // visible even before the detailed cabinet has downloaded.
+          float remaining=step(floor(call.x),13.-floor(lit+.5));
+          if(call.x<0.) lit=.17;
+          else if(call.x<3.){
+            diffuse=vec3(1.,.52,.086)*(.048+.952*remaining);
+            lit=.052+remaining*1.89;
+          }else{ diffuse*=.061+.939*call.y;lit=.039+call.y*2.54; }
+        }
         if(lit<0.) lit=-lit*mains(world.z);
         vec3 color=diffuse*(tint+lit*(.79+smoothstep(.38,1.3,lit)*.33))+response*(diffuse+.014);
         float s=smoothstep(7.46,8.89,abs(world.x));
@@ -282,8 +360,8 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
         // Project the reflected viewing ray back onto the light strips.
         // Ribbon highlights follow the eye down the edges of the kiosks.
         vec3 viewDir=normalize(cameraPosition-world);
-        float f=pow(max(0.,1.-dot(n,viewDir)),3.);
-        vec3 reflected=reflect(-viewDir,n);
+        float f=pow(clamp(1.-dot(detail,viewDir),0.,1.),3.);
+        vec3 reflected=reflect(-viewDir,detail);
         vec3 glint=light*.24;
         if(reflected.y>.02){
           vec2 ceiling=world.xz+reflected.xz*(3.34-world.y)/reflected.y;
@@ -294,8 +372,24 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
           vec2 hit=world.yz+reflected.yz*(sign(reflected.x)*8.71-world.x)/reflected.x;
           glint+=shopHue(hit.y)*exp(-abs(hit.x-2.65)*3.26);
         }
-        color+=glint*(.011+.093*f)*occlusion;
+        float varnish=reliefWeight*(.45+.55*worn);
+        color+=glint*(.012+.169*f)*occlusion*(1.+varnish);
+        float joint=exp(-abs(mod(world.z+1.5,3.)-1.5)*4.3);
+        color*=1.-.35*joint*smoothstep(3.37,3.79,world.y);
         color+=fixture(world)*.086+light*.006;
+        if(world.x< -9.18 && abs(world.z+20.)<2.62 && world.y<3.12){
+          vec3 bay=vec3(-20.-world.z,world.y,14.+world.x);
+          // A dim start, a tight pool beneath the examination lamp,
+          // and blue grazing spill from each overhead tube.
+          float tube=exp(-abs(abs(bay.x)-1.06)*1.74-abs(bay.y-2.91)*1.37);
+          vec3 local=vec3(.16,.21,.24)+vec3(.38,.85,.94)*tube;
+          float floorPool=exp(-length((bay.xz-vec2(.28,2.27))*vec2(1.1,.57)));
+          float task=exp(-length((bay-vec3(-.06,1.81,.49))*vec3(2.4,1.33,1.63)));
+          float occluded=exp(-2.4*abs(bay.x-.55)-2.3*abs(bay.z-2.78));
+          local+=vec3(1.28,.62,.23)*(task+.32*floorPool);
+          color*=mix(local,vec3(1.),smoothstep(.15,1.32,lit))*(1.-.86*occluded);
+          color+=vec3(1.,.68,.46)*task*.037;
+        }
         // Cap reflected beam response before the bloom threshold.
         vec3 excess=max(color-.57,vec3(0.));
         color-=excess*excess/(excess+.4);
@@ -332,20 +426,39 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
         void main(){
           vec2 p=world.xz;
           vec4 weather=texture2D(environmentMap,coordinates(p));
-          float wet=smoothstep(.436,.588,weather.b);
+          vec3 stone=texture2D(relief,p*.57).rgb;
+          vec3 mud=texture2D(relief,p.yx*.173).rgb;
+          float pool=.77*weather.b+.17*mud.b+.06*stone.b;
+          float wet=smoothstep(.487,.57,pool);
+          float edge=4.*wet*(1.-wet);
           float ao=weather.r*smoothstep(0.,1.2,9.-abs(p.x));
           float grit=weather.a;
           vec2 tile=p/vec2(.74,1.1);
-          vec2 grout=smoothstep(vec2(.488)-fwidth(tile)*.5,vec2(.5),abs(fract(tile)-.5));
+          vec2 pixel=max(vec2(.0002),fwidth(tile));
+          vec2 local=fract(tile)-.5;
+          vec2 grout=smoothstep(.494-pixel*.5,.499+pixel*.5,abs(local))*min(vec2(1.),.019/pixel);
           float gap=max(grout.x,grout.y);
           float variance=texture2D(environmentMap,coordinates(floor(tile)*.5)).a;
           vec3 light=illumination(world);
           vec3 color=vec3(.102,.119,.136)*(light+torch(world,vec3(0.,1.,0.)))*(.62+.5*grit+.31*variance);
           float rail=abs(abs(p.x)-4.09);
-          if(rail<.044 || abs(rail-.13)<.016)color*=vec3(4.,2.7,1.4);
+          // Ribbed guidance strips with worn brass crests and interrupted
+          // transverse joints. Distance-filter the grooves in the long view.
+          float line=abs(rail-.123);
+          if(rail<.184){
+            float crest=1.-smoothstep(.024,.038,min(abs(rail-.049),line));
+            float crossJoint=1.-smoothstep(.443,.484,abs(fract(p.y*1.33)-.5));
+            float ridge=mix(.53,crest,1.-smoothstep(.02,.09,pixel.x))*crossJoint;
+            color*=mix(vec3(1.55,1.24,.69),vec3(4.1,2.82,1.34),ridge);
+            color*=.72+.5*mud.b;
+            wet*=.51;
+          }
           color+=vec3(.081,.044,.014)*exp(-abs(9.-abs(p.x))*1.7)*(.52+.48*cos(p.y*1.047));
           color+=fixture(world)*.56;
-          vec2 skew=vec2(grit-.5,weather.b-.5)*(.019-.016*wet)+gap*.011;
+          vec2 tooth=(stone.rg-.5)*.85+(mud.rg-.5)*.25;
+          vec2 skew=(tooth*.041+vec2(grit-.5,weather.b-.5)*.012)*(1.-.9*wet)+grout*sign(local)*.017;
+          color*=.76+.41*stone.b+.07*mud.r;
+          color+=vec3(.018,.062,.057)*exp(-distance(p,vec2(-8.55,-20.))*.627);
           vec3 reflection;
           if(live){
             vec2 uv=mirror.xy/mirror.w+skew;
@@ -359,11 +472,13 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
             reflection=illumination(vec3(p.x,3.,p.y))*(bars+.18);
           }
           float grazing=1.-normalize(eye-world).y;
-          float shine=(.088+.32*wet)*(.51+grazing*grazing);
+          float shine=(.105+.5*wet+.11*edge)*(.52+grazing*grazing);
           vec2 strip=p+(p-eye.xz)*3.32/eye.y+skew*11.;
           vec3 spill=tubeLight(strip.y);
           float rim=exp(-abs(abs(strip.x)-2.46)*3.21);
-          reflection+=spill*rim*.25;
+          reflection+=spill*rim*.37;
+          float glimmer=exp(-length((strip-vec2(-8.74,-20.))*vec2(.9,.53)));
+          reflection+=vec3(.18,.83,.69)*glimmer*(.54+bank.y);
           vec3 result=color*ao*(1.-.45*wet)+reflection*shine*mix(.13,1.,ao);
           gl_FragColor=vec4(haze(result*(1.-.69*gap)),1.);
           #include <colorspace_fragment>
@@ -374,8 +489,9 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
   floor.getRenderTarget().texture.type = T.UnsignedByteType
   const floorMaterial = floor.material as T.ShaderMaterial
   Object.assign(floorMaterial.uniforms, uniforms)
-  const draw = floor.onBeforeRender
+  const draw = mainReflection(floor)
   return {
+    ready,
     surface,
     uniforms,
     floor,
@@ -384,6 +500,9 @@ export function mallMaterials(art: T.Texture, cover: number[][], random: () => n
       floor.onBeforeRender = enabled ? draw : () => {}
     },
     dispose() {
+      disposed = true
+      if (uniforms.relief.value !== neutral) uniforms.relief.value.dispose()
+      neutral.dispose()
       floor.dispose()
       floor.geometry.dispose()
       surface.dispose()

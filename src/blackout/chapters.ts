@@ -1,5 +1,6 @@
 import type { Chapter } from './mission'
 
+export const hospital = { title: ['Field Hospital', '북단 야전병원'], hour: '08:14' } as const
 export const order: Chapter[] = [1, 2, 3, 4, 5]
 export const chapters = {
   1: {

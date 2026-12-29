@@ -12,7 +12,10 @@
     "activity": "node scripts/activity.mjs",
     "activity:schedule": "node scripts/activity-schedule.mjs",
     "test:activity": "node --test scripts/*.test.mjs && python3 -B -m unittest discover -s scripts",
-    "test:blackout": "node --test scripts/blackout.test.mjs",
+    "pack:blackout": "node scripts/blackout-art/pack-colors.mjs",
+    "bench:blackout": "node scripts/blackout-bench.mjs",
+    "bench:blackout:entry": "node scripts/blackout-entry.mjs",
+    "test:blackout": "node --test scripts/blackout.test.mjs scripts/blackout-models.test.mjs scripts/blackout-incoming.test.mjs scripts/blackout-breach.test.mjs scripts/blackout-breach-audio.test.mjs scripts/blackout-coach.test.mjs scripts/blackout-patrol-audio.test.mjs scripts/blackout-span.test.mjs scripts/blackout-wave.test.mjs scripts/blackout-relay.test.mjs scripts/blackout-airburst.test.mjs scripts/blackout-landing.test.mjs scripts/blackout-warden-audio.test.mjs scripts/blackout-jump-audio.test.mjs scripts/blackout-warden.test.mjs scripts/blackout-specialist-audio.test.mjs scripts/blackout-specialist-hit.test.mjs scripts/blackout-beacons.test.mjs",
     "test:one-more": "node --test scripts/one-more.test.mjs",
     "test:dreamfall": "node --test scripts/dreamfall.test.mjs scripts/dreamfall-display.test.mjs"
   },
@@ -41,6 +44,8 @@
     "eslint": "^9",
     "eslint-config-next": "15.4.6",
     "gh-pages": "^6.3.0",
+    "meshoptimizer": "0.22.0",
+    "playwright-core": "1.66.1",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.1.11",
     "typescript": "^5"

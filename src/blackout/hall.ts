@@ -1,8 +1,12 @@
+import { loadingBay } from './boarding'
+import { dispatch } from './hall-dispatch'
+import { interlock } from './hall-interlock'
+import { rescueCrew } from './hall-crew'
 import * as T from 'three'
-import { Batch, artwork, canvas, lamps, sequence } from './bridge-mesh'
-import { walker } from './evacuees'
+import { Batch, lamps, sequence } from './bridge-mesh'
 import { hallSigns, skyline } from './hall-art'
 import { hallLighting } from './hall-lighting'
+import { introSeconds } from './story'
 import type { Mission } from './mission'
 
 const iron = 0x29323a,
@@ -88,14 +92,14 @@ function portal(b: Batch, lit: Batch) {
     b.box(0, 7.98, z, 25, 0.16, 0.37, iron)
     for (const side of sides) {
       const x = side * 7.49
-      b.box(x, 1.63, z, 9.95, 3.26, 0.39, steel)
+      b.box(x, 1.63, z, 9.95, 3.26, end < 0 ? 0.18 : 0.39, steel)
       b.box(x, 0.15, z - end * 0.24, 9.95, 0.31, 0.16, black)
       b.box(x, 2.82, z - end * 0.24, 9.95, 0.21, 0.16, brick)
       b.box(side * 2.52, 1.62, z - end * 0.31, 0.55, 3.24, 0.18, iron)
       b.box(side * 8.53, 1.52, z - end * 0.28, 3.74, 2.69, 0.21, black)
       for (let i = 0; i < 19; i++) b.box(side * 8.53, 0.29 + i * 0.124, z - end * 0.41, 3.62, 0.064, 0.09, steel)
-      for (let i = 0; i < 8; i++) b.box(side * (3 + i * 1.26), 1.6, z - end * 0.21, 0.019, 3.2, 0.035, iron)
-      lit.box(side * 2.17, 1.51, z - end * 0.44, 0.051, 2.95, 0.048, end === 1 ? 0xff642e : 0xffdda4)
+      for (let i = 0; i < 8; i++) b.box(side * (3 + i * 1.26), 1.6, z - end * (end < 0 ? 0.098 : 0.21), 0.019, 3.2, 0.035, iron)
+      if (end === 1) lit.box(side * 2.17, 1.51, z - 0.44, 0.051, 2.95, 0.048, 0xff642e)
       lit.box(side * 5.43, 3.03, z - end * 0.37, 4.12, 0.039, 0.1, end === 1 ? 0xd47535 : 0x81eece)
     }
   }
@@ -113,8 +117,6 @@ function boardingBay(b: Batch, lit: Batch) {
   b.box(0, -0.09, -31, 15, 0.18, 12, steel)
   b.box(0, 3.61, -31, 15, 0.31, 12, iron)
   b.box(0, 1.86, -37, 15, 3.72, 0.22, black)
-  b.box(0, 2.76, -33.4, 2.43, 0.17, 6.76, chalk)
-  b.box(0, 0.47, -33.4, 2.49, 0.24, 6.76, iron)
   for (const side of sides) {
     b.box(side * 6.3, 1.72, -31, 0.48, 3.48, 12, iron)
     for (const z of [-26, -29, -32, -35]) {
@@ -122,6 +124,13 @@ function boardingBay(b: Batch, lit: Batch) {
       lit.box(side * 5.89, 2.12, z, 0.13, 1.51, 0.11, 0xbaddec)
     }
     lit.box(side * 1.97, 3.4, -29, 0.15, 0.073, 6, 0xffcd8a)
+  }
+}
+
+function openCoach(b: Batch, lit: Batch) {
+  b.box(0, 2.76, -33.4, 2.43, 0.17, 6.76, chalk)
+  b.box(0, 0.47, -33.405, 2.49, 0.24, 6.75, iron)
+  for (const side of sides) {
     b.box(side * 1.2, 1.58, -33.44, 0.13, 2.18, 6.86, chalk)
     b.box(side * 1.27, 1.08, -33.44, 0.08, 0.37, 6.86, 0xd5222d)
     b.box(side * 1.26, 1.97, -33.44, 0.11, 1.12, 6.38, black)
@@ -154,14 +163,21 @@ function boardingBay(b: Batch, lit: Batch) {
   }
   b.box(0, 2.66, -29.967, 1.95, 0.22, 0.083, black)
   lit.box(0, 2.54, -29.93, 1.86, 0.048, 0.093, 0xffebd1)
-  // The folding boarding ramp meets the floor of the bus at 59 cm.
-  b.part(new T.BoxGeometry(1.71, 0.072, 1.75), iron, 0, 0.262, -29.215, [0.345, 0, 0])
+  // Match the GLB and the foot solver even if the coach fails to load.
+  // Rotate around the contact plane, not the centre of the deck.
+  const length = Math.hypot(1.63, 0.59)
+  const slope = Math.atan2(0.59, 1.63)
+  const deck = new T.BoxGeometry(1.71, 0.072, length).translate(0, -0.037, 0)
+  b.part(deck, iron, 0, 0.295, -29.215, [slope, 0, 0])
   for (const side of sides)
-    b.part(new T.BoxGeometry(0.055, 0.083, 1.75), yellow, 0.81 * side, 0.262, -29.215, [0.345, 0, 0])
-  for (let i = 0; i < 13; i++) b.box(0, 0.039 + i * 0.045, -28.45 - i * 0.124, 1.54, 0.015, 0.025, steel)
+    b.part(new T.BoxGeometry(0.055, 0.083, length), yellow, 0.81 * side, 0.262, -29.215, [slope, 0, 0])
+  for (let i = 0; i < 13; i++) {
+    const rib = new T.BoxGeometry(1.54, 0.014, 0.025).translate(0, -0.007, length * (6 - i) / 13)
+    b.part(rib, steel, 0, 0.295, -29.215, [slope, 0, 0])
+  }
 }
 
-function furniture(b: Batch, lit: Batch, cover: number[][], random: () => number) {
+function furniture(b: Batch, lit: Batch, cover: number[][], random: () => number, scraps = true) {
   for (const [x, z, w, h, d] of cover) {
     if (h > 5) {
       b.box(x, 4, z, w - 0.09, 8, d - 0.09, 0xa29d90)
@@ -213,6 +229,7 @@ function furniture(b: Batch, lit: Batch, cover: number[][], random: () => number
       }
     }
   }
+  if (!scraps) return
   for (let i = 0; i < 72; i++) {
     const x = random() * 21 - 10.5,
       z = random() * 46 - 23
@@ -243,71 +260,13 @@ function security(b: Batch, lit: Batch) {
   b.box(0, 2.56, 0, 3.44, 0.12, 0.35, black)
   for (const side of sides) {
     const x = side * 1.86
-    b.box(x, 7.18, 0, 0.109, 7.64, 0.122, steel)
     b.box(x, 3.37, 0, 0.28, 0.91, 1.03, 0xbb7435)
-    b.box(x, 4.35, 0, 0.19, 1.23, 0.24, black)
-    b.beam([x, 4.18, 0], [x * 2.42, 9.97, 0], 0.044, 0.051, iron)
     for (let i = 0; i < 8; i++) b.box(x, 3.12 + i * 0.066, side * 0.527, 0.169, 0.028, 0.061, black)
     for (let i = 0; i < 5; i++) b.box(-1.35 + i * 0.675, 2.794, side * 0.662, 0.53, 0.056, 0.054, iron)
   }
 }
 
-function crew(scene: T.Scene) {
-  const c = canvas(64, 64)
-  const shade = c.createRadialGradient(32, 32, 0, 32, 32, 32)
-  shade.addColorStop(0, '#000d')
-  shade.addColorStop(1, '#0000')
-  c.fillStyle = shade
-  c.fillRect(0, 0, 64, 64)
-  const mat = new T.MeshBasicMaterial({ map: artwork(c), depthWrite: false, transparent: true })
-  const ground = new T.PlaneGeometry(1.08, 1.21).rotateX(-Math.PI / 2)
-  function walkerGroup(staff: boolean) {
-    return [0, 1, 2].map((i) => {
-      const person = walker(i, staff)
-      const shadow = new T.Mesh(ground, mat)
-      scene.add(person.mesh, shadow)
-      return { ...person, shadow }
-    })
-  }
-  const people = walkerGroup(true)
-  const patients = walkerGroup(false)
-  return (elapsed: number, dt: number, time: number, flinch: number, departure: number) => {
-    for (const [i, { mesh, pose, shadow }] of people.entries()) {
-      const post = [24.18, 23.82, 28.74][i]
-      const go = Math.max(0, elapsed - (2 - i) * 0.27)
-      const travel = Math.min(post, Math.max(0, go - 0.25) * 4.37)
-      // Keep clear of the ticket cabinet on the way to the gate. Two staff
-      // hold the entrance and the third guides people up the boarding ramp.
-      const merge = T.MathUtils.smoothstep(travel, 3, 12)
-      const spread = T.MathUtils.smoothstep(travel, 16, 23)
-      const x = T.MathUtils.lerp(T.MathUtils.lerp(i - 1, 0.37 + 0.64 * i, merge), [-1.72, 1.78, 1.36][i], spread)
-      const z = -travel + (i === 1 ? -0.31 : 0.11)
-      mesh.position.set(x, 0, z)
-      shadow.position.set(x, 0.011, z)
-      const wait = T.MathUtils.smoothstep(travel, post - 1.06, post)
-      const run = T.MathUtils.lerp((1 - i) * 0.19, Math.PI, T.MathUtils.smoothstep(go, 0, 0.39))
-      mesh.rotation.y = T.MathUtils.lerp(run, i === 0 ? 1.08 : 5.11, wait)
-      pose(travel, go > 0.1 && travel < post, dt, time, flinch)
-    }
-    for (const [i, { mesh, pose, shadow }] of patients.entries()) {
-      // Rejoin the medic, father with the folded umbrella, and injured
-      // passenger in the final cut. Their feet follow the ramp into bus 07.
-      const travel = departure * 1.71
-      const z = -21.61 + i * 1.06 - travel
-      mesh.visible = shadow.visible = departure > 0
-      if (!mesh.visible) continue
-      const x = (i - 1) * (0.43 - 0.28 * T.MathUtils.smoothstep(-z, 25, 29))
-      const h = 0.59 * T.MathUtils.clamp((-z - 28.4) / 1.63, 0, 1)
-      mesh.position.set(x, h, z)
-      shadow.position.set(x, h + 0.011, z)
-      shadow.rotation.x = h > 0 && h < 0.59 ? 0.345 : 0
-      mesh.rotation.y = Math.PI
-      pose(travel, true, dt, time)
-    }
-  }
-}
-
-export function createHall(scene: T.Scene, cover: number[][]) {
+export function createHall(scene: T.Scene, cover: number[][], probe: T.Texture | null) {
   const random = sequence(230847)
   const model = hallLighting(cover)
   const { surface, uniforms } = model
@@ -316,37 +275,79 @@ export function createHall(scene: T.Scene, cover: number[][]) {
   canopy(b, lit, random)
   portal(b, lit)
   boardingBay(b, lit)
-  furniture(b, lit, cover, random)
-  security(b, lit)
+  const vehicle = new Batch(), lenses = new Batch()
+  openCoach(vehicle, lenses)
+  const bay = loadingBay(scene, probe, [vehicle.mesh(surface), lenses.mesh(lamps(1.62))])
+  furniture(
+    b,
+    lit,
+    cover.filter(([x]) => x !== 0),
+    random,
+  )
+  const securityBody = new Batch(),
+    securityLit = new Batch()
+  security(securityBody, securityLit)
+  furniture(
+    securityBody,
+    securityLit,
+    cover.filter(([x]) => x === 0),
+    random,
+    false,
+  )
+  const fallback = [securityBody.mesh(surface), securityLit.mesh(lamps(1.54))]
+  scene.add(...fallback)
+  const lock = interlock(scene, probe, fallback, bay.registerTrim)
+  for (const side of sides) {
+    const x = 1.86 * side
+    b.box(x, 7.18, 0, 0.109, 7.64, 0.122, steel)
+    b.box(x, 4.35, 0, 0.19, 1.23, 0.24, black)
+    b.beam([x, 4.18, 0], [x * 2.42, 9.97, 0], 0.044, 0.051, iron)
+    for (const d of [-1, 1]) {
+      b.beam([x, 4.25, d * 0.12], [x, 10.65, d * 3.47], 0.027, 0.027, nickel)
+      b.box(x, 4.71, d * 0.11, 0.31, 0.18, 0.24, steel)
+    }
+  }
   scene.background = uniforms.mist.value
   scene.fog = new T.FogExp2(uniforms.mist.value, 0.023)
   scene.add(model.floor, b.mesh(surface), lit.mesh(lamps(1.62)))
   const signs = hallSigns(scene)
   const weather = skyline(scene, random)
-  const staff = crew(scene)
-  const cabin = new T.HemisphereLight(0xcce3ff, 0x805445, 0.95)
-  const key = new T.DirectionalLight(0xecd6c0, 1.5)
-  key.position.set(4, 6, 2)
+  const staff = rescueCrew(scene, probe)
+  const cabin = new T.HemisphereLight(0xcce3ff, 0x805445, 0.74)
+  const key = new T.DirectionalLight(0xffdab4, 1.94)
+  key.position.set(-4, 4, 3)
+  const rim = new T.DirectionalLight(0xb4e1ff, 2.38)
+  rim.position.set(2.7, 2, -4.6)
+  scene.add(rim)
   const spill = new T.PointLight(0xe45520, 13, 6)
-  spill.position.set(0, 2.27, -0.59)
+  spill.position.set(-0.5, 2.41, -1.03)
   scene.add(cabin, key, spill)
 
   const gate = new Batch()
   gate.box(0, 1.5, 0, 2.19, 3, 0.16, iron)
   gate.box(0, 1.75, 0.08, 2.04, 2.19, 0.088, 0x435c68)
-  gate.box(0, 0.37, 0.077, 2.12, 0.63, 0.13, steel)
-  gate.box(0, 1.33, 0.17, 2.09, 0.077, 0.064, nickel)
-  gate.box(0, 1.76, 0.134, 2.04, 0.132, 0.05, yellow)
-  const left = gate.mesh(surface),
+  // Match the openings, kick plate and warning bands on the two steel
+  // doors while the transfer post streams in. Mirror only the proxy.
+  gate.box(0, 0.58, 0.132, 1.9, 0.83, 0.04, steel)
+  gate.box(0.45, 1.785, 0.132, 0.675, 1.04, 0.024, black)
+  gate.box(-0.452, 1.769, 0.132, 1.04, 1.035, 0.035, iron)
+  for (let i = 0; i < 5; i++) gate.box(-0.452, 1.479 + 0.143 * i, 0.156, 0.72, 0.026, 0.02, steel)
+  for (const y of [1.145, 2.377]) gate.box(0, y, 0.134, 2.02, 0.147, 0.05, yellow)
+  for (const y of [1.402, 1.621, 1.97, 2.162]) gate.box(0.45, y, 0.164, 0.58, 0.017, 0.018, black)
+  gate.box(0.895, 1.785, 0.185, 0.038, 0.52, 0.055, nickel)
+  const left = new T.Group().add(gate.mesh(surface)),
     right = left.clone()
+  right.children[0].scale.x = -1
   scene.add(left, right)
   const alarm = new Batch()
   for (const side of sides) {
+    alarm.box(side * 2.17, 1.51, -24.56, 0.051, 2.95, 0.048, white)
     alarm.box(0, 2.602, side * 0.42, 3.27, 0.08, 0.096, white)
     alarm.box(0, 2.692, side * 0.68, 3.94, 0.034, 0.04, white)
     alarm.box(side * 1.77, 2.58, 0, 0.27, 0.07, 1.03, white)
   }
   const light = lamps()
+  const post = dispatch(scene, probe, left, right, light)
   scene.add(alarm.mesh(light))
   const integrity = new T.Mesh(new T.BoxGeometry(3.27, 0.049, 1.389), new T.MeshBasicMaterial())
   integrity.position.y = 2.795
@@ -369,10 +370,10 @@ export function createHall(scene: T.Scene, cover: number[][]) {
         varying vec2 st;
         void main(){
           float scan=abs(st.y-.52-.44*sin(state.x*2.68));
-          float trace=exp(-scan*120.)*.54+exp(-scan*12.)*.19;
+          float trace=exp(-scan*141.)*.31+exp(-scan*13.)*.071;
           float rim=exp(-st.y*180.)+.18*pow(st.y,3.);
           float ribs=pow(max(0.,sin(st.x*150.796)),16.);
-          gl_FragColor=vec4(beacon,rim+trace+.02+.083*ribs*st.y);
+          gl_FragColor=vec4(beacon,rim+trace+.007+.048*ribs*st.y);
           #include <colorspace_fragment>
         }`,
     }),
@@ -382,16 +383,22 @@ export function createHall(scene: T.Scene, cover: number[][]) {
   let clock = 0,
     release = 0,
     defending = 0,
-    departure = 0,
     previousHealth = 100,
     flinch = 0
   return {
+    get boardingReady() { return bay.detailed && staff.portraits },
+    backstage: [staff.boarding, { group: bay.bus, ready: bay.ready }],
+    ready: Promise.all([staff.ready, lock.ready, model.ready, post, bay.ready]),
+    steps: staff.steps,
+    friendlyNear: staff.friendlyNear,
     setReflections: model.setReflections,
-    update(m: Mission, dt: number, camera: T.PerspectiveCamera) {
+    update(m: Mission, dt: number, camera: T.PerspectiveCamera, cinematicSeconds?: number, reducedFlashes = false) {
       clock += dt
-      release = m.freedom === 2 ? release + dt : 0
-      defending = m.freedom === 1 ? Math.min(defending + dt * 2, 1) : 0
-      departure = m.status === 'won' ? departure + dt : 0
+      // A player waiting at the exit can finish on the last drone kill.
+      // Advance the doors and cast together only after cutting to boarding.
+      const boarding = m.status === 'won' && cinematicSeconds !== undefined
+      release = m.freedom === 2 ? Math.max(release + dt, boarding ? 7.3 : 0) : 0
+      defending = m.freedom === 1 ? Math.min(defending + dt * 2, 1) : Math.max(0, defending - dt * 3)
       flinch = m.hostageHP < previousHealth ? 1 : Math.max(0, flinch - 2.35 * dt)
       previousHealth = m.hostageHP
       const open = T.MathUtils.smoothstep(release, 0, 1.14)
@@ -402,18 +409,38 @@ export function createHall(scene: T.Scene, cover: number[][]) {
       uniforms.state.value.set(clock, m.flashlight ? 1 : 0, m.flash, open)
       left.position.set(-1.104 - 2.29 * open, 0, -25.21)
       right.position.set(-left.position.x, 0, -25.21)
+      // The leaves are completely recessed once the crew reaches the bay.
+      left.visible = right.visible = open < 1
       curtain.visible = m.freedom === 0 || (m.freedom === 1 && defending < 1)
       curtain.scale.y = 1 - 0.99 * defending
       curtain.position.y = 2.56 - 1.28 * curtain.scale.y
       integrity.visible = m.freedom === 1
       integrity.scale.x = m.hostageHP / 100
       integrity.material.color.setHex(m.hostageHP < 35 || flinch > 0.5 ? 0xff3c17 : 0xffec9c)
-      spill.color.copy(beacon)
-      spill.intensity = 12 * pulse
+      bay.update(clock, open, reducedFlashes)
+      uniforms.dock.value = bay.detailed ? open : 0
+      // Once the gate is out of view, use the existing light to follow
+      // the party from the exit to the overhead lamp at the rear doors.
+      if (boarding) {
+        const aisle = T.MathUtils.smoothstep(cinematicSeconds, 0.4, 4.15)
+        // Hand the warm key from the doorway to the cabin strip. Let
+        // the ramp rail and the two faces catch it on opposite sides.
+        const roof = T.MathUtils.smoothstep(cinematicSeconds, 4.78, 7.09)
+        spill.position.set(0.31 - 0.85 * aisle + 0.31 * roof, 2.89 - 0.52 * aisle + 0.34 * roof, -24.66 - 4.96 * aisle - 2.91 * roof)
+        spill.color.setHex(0xffd7a5)
+        spill.intensity = 3.8 - 1.76 * aisle + 0.22 * roof
+      } else {
+        spill.position.set(-0.5, 2.41, -1.03)
+        spill.color.copy(beacon)
+        spill.intensity = (8.7 + flinch * 2) * pulse
+      }
+      const elapsed = boarding ? introSeconds(3) + cinematicSeconds : cinematicSeconds ?? introSeconds(3)
+      lock.advance(m.time + elapsed, camera.position.z)
+      lock.update(clock, beacon, pulse, m.freedom, defending)
       light.color.copy(beacon).multiplyScalar(2.75 * pulse)
       signs(m.freedom)
       weather(clock)
-      staff(departure > 0 ? Math.max(7, release) : release, dt, clock, flinch + 0.75 * defending, departure)
+      staff.update(m, dt, clock, release, defending, cinematicSeconds)
     },
     dispose: model.dispose,
   }

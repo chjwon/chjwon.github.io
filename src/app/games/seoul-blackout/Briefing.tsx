@@ -73,7 +73,7 @@ function Bindings({ ko, brief, jumpStage }: { ko: boolean; brief?: boolean; jump
   const pause = l('Pause', '일시정지')
   const swap = l('Switch weapon', '무기 변경')
   const torch = l('Flashlight · Ch. 2', '손전등 · 2장')
-  const grenade = l('Grenade', '수류탄')
+  const grenade = l('EMP grenade', 'EMP 수류탄')
   const boost = brief ? l('Double jump with boots', '부츠 착용 시 2단 점프') : l('Double jump', '2단 점프')
   const showJump = !brief || jumpStage
   const keyboard = [
@@ -81,6 +81,7 @@ function Bindings({ ko, brief, jumpStage }: { ko: boolean; brief?: boolean; jump
     ['Shift', l('Sprint', '달리기')],
     ['1 2 3', l('Rifle / pistol / knife', '소총 / 권총 / 칼')],
     ['R', reload],
+    ['G', grenade],
     ['E', use],
     ...(showJump ? [['Space × 2', boost]] : []),
     ['Esc / P', pause],
@@ -90,6 +91,7 @@ function Bindings({ ko, brief, jumpStage }: { ko: boolean; brief?: boolean; jump
     [<Focus key="aim" />, aim],
     [<ArrowLeftRight key="swap" />, swap],
     [<RotateCw key="reload" />, reload],
+    ['G', grenade],
     ['◈', use],
     ...(showJump ? [[l('JUMP × 2', '점프 × 2'), boost]] : []),
     [<Pause key="pause" />, pause],
@@ -102,12 +104,11 @@ function Bindings({ ko, brief, jumpStage }: { ko: boolean; brief?: boolean; jump
         ...keyboard,
         [l('Mouse', '마우스'), l('Look around', '시점 이동')],
         [l('Q / wheel', 'Q / 휠'), swap],
-        ['G', grenade],
         ['C', l('Crouch / slide', '앉기 / 슬라이딩')],
         ['Space', l('Jump / skip cutscene', '점프 / 컷신 건너뛰기')],
         ['L', torch],
       ]
-  const mobile = brief ? touch : [...touch, ['G', grenade], [<Flashlight key="torch" />, torch]]
+  const mobile = brief ? touch : [...touch, [<Flashlight key="torch" />, torch]]
   return (
     <>
       <dl className={s.desktop}>

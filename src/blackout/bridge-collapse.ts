@@ -1,34 +1,131 @@
 import * as T from 'three'
+import { model } from './asset'
+import { shockFront } from './bridge-shock'
 import { Batch, finish, sequence, type XYZ } from './bridge-mesh'
-import { clamp, collapseCover, collapseHits, type Mission } from './mission'
+import { bridgeSteps, clamp, collapseCover, collapseHits, type Mission } from './mission'
 
-// The two ends of the overhead lattice that are not part of the static arch.
-// Each is built about its centre of mass, including gussets and bolts.
-function section(width: number) {
-  const b = new Batch()
-  const n = Math.round(width / 1.8)
-  const half = 0.9 * n
+// Brace connections, splice plates and conduits share a single mesh. The
+// cross-section is hollow so that the severed end reveals the two webs.
+function section(index: number) {
+  const width = collapseCover[index][2]
+  const b = new Batch(),
+    rand = sequence(Math.round(513 * width))
+  const steps = Math.round(width / 1.8),
+    half = 0.9 * steps
+  const steel = 0x396474,
+    zinc = 0x9babb1,
+    dark = 0x163243,
+    orange = 0xd98037,
+    rubber = 0x151f25
+  const stud = new T.CylinderGeometry(0.033, 0.041, 0.028, 6).rotateX(Math.PI / 2)
   for (const y of [-0.69, 0.69]) {
-    b.box(0, y, 0, 2 * half, 0.33, 0.56, 0x366470)
-    b.box(0, y - 0.18, 0, 2 * half, 0.054, 0.677, 0x708891)
-    b.box(0, y + 0.16, 0, 2 * half, 0.045, 0.64, 0x5a7475)
-    for (let i = 0; i < n; i++) {
-      const x = -half + (i + 0.5) * 1.8
-      for (const s of [-1, 1]) b.box(x, y, 0.282 * s, 1.54, 0.14, 0.017, 0x15292e)
+    for (const face of [-1, 1]) {
+      b.box(0, y, face * 0.244, half * 2, 0.31, 0.043, steel)
+      b.box(0, y + face * 0.162, 0, half * 2, 0.046, 0.677, face > 0 ? 0x658694 : 0x53727f)
+      b.box(0, y + face * 0.19, 0, half * 2, 0.014, 0.454, face > 0 ? 0x324f5c : dark)
+      for (let j = 1; j < steps; j++) {
+        const x = 1.8 * j - half
+        b.box(x, y, 0.298 * face, 0.321, 0.361, 0.081, dark)
+        b.box(x, y, 0.346 * face, 0.256, 0.312, 0.029, 0x54747a)
+        for (const dx of [-0.079, 0.079])
+          for (const dy of [-0.089, 0.089]) b.part(stud, zinc, x + dx, y + dy, 0.371 * face)
+        b.box(x, y + 0.194, 0, 0.332, 0.031, 0.588, steel)
+        for (const dz of [-0.218, 0.218])
+          for (const dx of [-0.096, 0.096]) b.part(stud, zinc, x + dx, y + 0.219, dz, [Math.PI / 2, 0, 0])
+      }
+      // The rolled lip and torn strips peel back by different amounts.
+      // An oxide band around the cut exposes clean metal at the fracture.
+      for (const s of [-1, 1]) {
+        for (let j = -2; j <= 2; j++) {
+          const z = j * 0.121
+          const end: XYZ = [
+            s * (half + 0.07 + 0.27 * rand()),
+            y + face * (0.117 + rand() * 0.217),
+            z + 0.066 * (rand() - 0.5),
+          ]
+          const elbow: XYZ = [s * (half + 0.043), y + face * 0.164, z]
+          b.beam([s * (half - 0.068), y + face * 0.16, z], elbow, 0.105, 0.034, steel)
+          b.beam(elbow, end, 0.086, 0.033, rand() < 0.4 ? 0x885340 : 0x58636a)
+          b.beam(end, [end[0] + 0.034 * s, end[1] + 0.016 * face, end[2]], 0.061, 0.021, 0xe59954)
+        }
+        b.box(s * (half - 0.22), y, 0.27 * face, 0.07, 0.311, 0.045, zinc)
+      }
+    }
+    for (let j = 0; j < steps; j++) {
+      const x = 1.8 * j - half + 0.9
+      for (const side of [-1, 1]) {
+        b.box(x, y, 0.267 * side, 1.182, 0.177, 0.012, dark)
+        b.box(x, y, 0.275 * side, 1.174, 0.141, 0.009, 0x314e59)
+        if (j % 2 === 0) {
+          b.box(x, y, 0.285 * side, 0.628, 0.152, 0.017, orange)
+          for (let k = -2; k <= 2; k++) b.box(x + k * 0.118, y, 0.297 * side, 0.058, 0.164, 0.015, rubber, -0.48)
+        }
+      }
     }
   }
-  for (let i = 0; i <= n; i++) {
-    const x = -half + i * 1.8
-    const y = i % 2 ? -0.67 : 0.67
-    if (i < n) b.beam([x, y, 0], [x + 1.8, -y, 0], 0.18, 0.271, 0x395965)
-    if (i === 0 || i === n) continue
+  for (let j = 0; j < steps; j++) {
+    const x = 1.8 * j - half,
+      y = j % 2 ? -0.65 : 0.65
+    b.beam([x, y, 0], [x + 1.8, -y, 0], 0.122, 0.221, steel)
     for (const side of [-1, 1]) {
-      b.box(x, y * 0.93, side * 0.287, 0.32, 0.44, 0.039, 0x27434b)
-      for (const u of [-0.085, 0.085])
-        for (const v of [-0.125, 0.125]) b.box(x + u, y * 0.93 + v, side * 0.319, 0.043, 0.044, 0.032, 0xa5b5b7)
+      b.beam([x, y, 0.123 * side], [x + 1.8, -y, 0.123 * side], 0.186, 0.036, 0x5c7885)
+      // Two insulated electrical runs tied below the service flange.
+      const start: XYZ = [x, -0.478, 0.218 * side]
+      const sag: XYZ = [x + 0.84, -0.538 - 0.049 * rand(), 0.306 * side]
+      b.beam(start, sag, 0.034, 0.046, rubber)
+      b.beam(sag, [x + 1.8, -0.478, 0.218 * side], 0.034, 0.046, rubber)
+      b.box(x, -0.502, side * 0.218, 0.091, 0.126, 0.153, zinc)
     }
   }
-  return b.mesh(finish())
+  stud.dispose()
+  const steelwork = b.mesh(finish())
+  fold(steelwork.geometry, index)
+  steelwork.updateMorphTargets()
+  return steelwork
+}
+
+function restWidth(w: number) {
+  return (w - 0.16) / (1.8 * Math.round(w / 1.8) + 0.78)
+}
+
+function fold(geometry: T.BufferGeometry, index: number) {
+  const [, , width, h, depth] = collapseCover[index]
+  const half = 0.9 * Math.round(width / 1.8)
+  const side = index ? -1 : 1
+  // Build the target in the final road frame. The upper tips curl over
+  // inside the cover height so a shot grazing over it stays unobstructed.
+  const rest = new T.Matrix4().compose(
+    new T.Vector3(0, h * 0.52, 0),
+    new T.Quaternion().setFromEuler(new T.Euler(side * 0.29, side * 0.083, side * 0.085)),
+    new T.Vector3(restWidth(width), 1, 1),
+  )
+  const inverse = rest.clone().invert()
+  const tip = new T.Vector3()
+  // Deform the whole weldment at impact rather than scaling individual
+  // beams. Piercing the first flange folds the bottom chords into the deck.
+  const pos = geometry.getAttribute('position')
+  const folded = pos.clone()
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i),
+      y = pos.getY(i),
+      z = pos.getZ(i)
+    const u = x / half
+    const crush = 1 - Math.min(1, Math.abs(u + 0.14) * 1.26)
+    const compression = crush * crush
+    tip.set(
+      x + 0.055 * Math.sin(y * 3 + u),
+      y - compression * (0.33 + 0.22 * y) - 0.043 * Math.cos(9 * u),
+      z + 0.27 * compression + 0.063 * Math.sin(x * 2.7 + y),
+    ).applyMatrix4(rest)
+    const limit = h - 0.4
+    if (tip.y > limit) tip.y = limit + 0.4 * Math.tanh((tip.y - limit) * 2.5)
+    tip.x = clamp(tip.x, -width / 2, width / 2)
+    tip.z = clamp(tip.z, -depth / 2, depth / 2)
+    tip.applyMatrix4(inverse)
+    folded.setXYZ(i, tip.x, tip.y, tip.z)
+  }
+  geometry.morphAttributes.position = [folded]
+  geometry.computeBoundingSphere()
 }
 
 function debris(width: number, height: number, depth: number, rand: () => number) {
@@ -64,14 +161,68 @@ function debris(width: number, height: number, depth: number, rand: () => number
     b.beam([rod, 0.01, z], top, 0.037, 0.036, 0x241b19)
     b.beam(top, [rod + lean * 1.5, h + 0.21 + rand() * 0.3, z + rand() - 0.5], 0.037, 0.036, 0x442f28)
   }
-  const stone = new T.DodecahedronGeometry(1)
+  // Torn cable bundles and hollow storm-drain liners lie under the girders.
+  // Individual bowed rebar follows the fracture line of the top course.
+  for (const s of [-1, 1]) {
+    for (let j = 0; j < 3; j++) {
+      const offset = s * (j + 0.7) * 0.096
+      for (let i = 0; i < 10; i++) {
+        const p = (k: number): XYZ => [
+          (k / 10 - 0.5) * width * 0.93,
+          0.22 + 0.37 * (0.5 + 0.5 * Math.cos(k * 0.93 + s)) + 0.035 * j,
+          s * depth * 0.316 + 0.16 * Math.sin(k * 1.3) + offset,
+        ]
+        b.beam(p(i), p(i + 1), j === 0 ? 0.071 : 0.044, 0.067, j ? 0x24272c : 0x9c4e2f)
+      }
+    }
+  }
+  const pipe = new T.CylinderGeometry(0.04, 0.04, 0.706, 6)
+  for (let j = 0; j < Math.round(width * 0.71); j++) {
+    const s = j % 2 ? -1 : 1
+    const x = (rand() - 0.5) * (width - 1.6),
+      z = depth * 0.27 * s
+    const y = 0.28 + 0.58 * rand()
+    const angle = (rand() - 0.5) * 0.52
+    b.box(x, y, z, 1.26, 0.21, 0.38, 0x6b6660, angle)
+    b.box(x, y + 0.126, z, 1.32, 0.068, 0.394, 0x26282b, angle)
+    for (const side of [-1, 1]) {
+      const q = x + side * 0.44
+      b.part(pipe, 0x9f6042, q, y + 0.11 + side * 0.44 * angle, z + 0.12 * s, [0.07, 0.21, angle * 0.9 + side * 0.22])
+      b.beam(
+        [q, y + 0.19 + side * 0.44 * angle, z + 0.12 * s],
+        [q + 0.163 * side, y + 0.795, z + 0.26 * s],
+        0.027,
+        0.032,
+        0x704133,
+      )
+      b.beam(
+        [q + 0.163 * side, y + 0.795, z + 0.26 * s],
+        [q + 0.331 * side, y + 0.917, z + 0.151 * s],
+        0.027,
+        0.032,
+        0x5c3626,
+      )
+    }
+  }
+  pipe.dispose()
+  const stone = new T.IcosahedronGeometry(1)
+
   const tint = [0x29272a, 0x434242, 0x5c5b59, 0x77716a, 0x39393a]
   for (let j = 0; j < 210; j++) {
     const big = j < 74
     const size = big ? 0.24 + rand() * 0.41 : 0.036 + rand() * 0.11
     const x = (rand() - 0.5) * (width + (big ? -0.66 : 1.65))
     const z = (rand() - 0.5) * depth * (big ? 1.02 : 2.3)
-    const piece = stone.clone().scale(size, size * (big ? 0.88 : 0.49), size * (0.63 + rand() * 0.52))
+    const piece = stone.clone().scale(size, size * (big ? 0.37 + 0.32 * rand() : 0.32), size * (0.64 + rand() * 0.56))
+    const pos = piece.getAttribute('position')
+    for (let k = 0; k < pos.count; k++) {
+      const a = pos.getX(k),
+        b = pos.getY(k),
+        c = pos.getZ(k)
+      const skew = 1 + 0.24 * Math.sin(11 * a + 8 * b + 13 * c + j)
+      pos.setXYZ(k, a * skew, b * skew, c * skew)
+    }
+    piece.computeVertexNormals()
     const y = big ? rand() * 0.42 : 0.01
     b.part(piece, tint[j % tint.length], x, y, z, [rand() * 0.58, rand() * 6.28, rand() * 0.61])
     piece.dispose()
@@ -84,6 +235,7 @@ function debris(width: number, height: number, depth: number, rand: () => number
   for (let i = 0; i < pos.count; i++) {
     if (pos.getY(i) < 0.5) continue
     pos.setX(i, clamp(pos.getX(i), -width / 2, width / 2))
+    pos.setY(i, Math.min(height - 0.036, pos.getY(i)))
     pos.setZ(i, clamp(pos.getZ(i), -depth / 2, depth / 2))
   }
   rubble.material.shininess = 5
@@ -98,9 +250,9 @@ export function plume(weather: T.Texture, width: number) {
   const batch = new Batch()
   const plane = new T.PlaneGeometry(1, 1)
   const rand = sequence(884)
-  for (let i = 0; i < 32; i++) {
+  for (let i = 0; i < 39; i++) {
     const x = (rand() - 0.5) * width * 0.8
-    batch.part(plane, 0xffffff, x, i, i < 22 ? (rand() - 0.5) * 1.7 : i % 2 ? 1.04 : -1.04)
+    batch.part(plane, 0xffffff, x, i, i < 29 ? (rand() - 0.5) * 1.7 : i % 2 ? 1.04 : -1.04)
   }
   plane.dispose()
   const mesh = batch.mesh(
@@ -117,7 +269,9 @@ export function plume(weather: T.Texture, width: number) {
         seed=position.y-uv.y+.5;
         q=uv*2.-1.;
         vec3 origin=vec3(position.x-uv.x+.5,0.,position.z);
-        float rising=step(12.,seed);
+        float rising=step(17.5,seed);
+        float roll=1.-step(10.,seed);
+        float slab=step(28.5,seed);
         if (age>2. && rising==0.) {
           gl_Position=vec4(2.,2.,2.,1.);
           return;
@@ -128,14 +282,21 @@ export function plume(weather: T.Texture, width: number) {
         origin.x+=mix(spread*wind*.84, life*(1.+.34*wind),rising);
         origin.z+=mix(spread*sign(origin.z)*(1.+sin(seed)*.76),life*.71,rising);
         origin.y=mix(.36+age*(.54+.39*cos(seed*4.)),.33+life*5.9,rising);
-        if(seed>21.5){
+        // Gas and water roll out under the flange at the initial strike.
+        if(roll>.5){
+          origin.y=.21+.29*spread+.26*age;
+          origin.z+=sign(origin.z)*spread*(1.16+.61*cos(seed));
+          origin.x+=1.13*spread*sin(seed*2.34);
+        }
+        if(seed>28.5){
           origin=vec3(position.x-uv.x+.5,.49+.16*sin(seed),position.z+.13*wind);
         }
         vec4 eye=modelViewMatrix*vec4(origin,1.);
         float radius=mix(.51+spread*1.73,.78+life*1.86,rising);
-        eye.xy+=seed>21.5?q*vec2(.62,.85):q*radius;
+        eye.xy+=slab>.5?q*vec2(.62,.85):q*radius*mix(vec2(1.),vec2(1.26,.52),roll);
         opacity=mix(.92*(1.-smoothstep(.32,2.,age)),.53*(1.-life)*smoothstep(0.,.18,life)*smoothstep(.0,.68,age),rising);
-        opacity*=smoothstep(.33,2.,-eye.z);
+        opacity*=smoothstep(.73,3.,-eye.z);
+        if(slab>.5)opacity=smoothstep(.48,2.15,-eye.z);
         flash=exp(-age*4.);
         gl_Position=projectionMatrix*eye;
       }`,
@@ -145,16 +306,20 @@ export function plume(weather: T.Texture, width: number) {
       uniform sampler2D noise;
       uniform float age;
       void main(){
-        vec2 p=q*.32+seed+vec2(age*.033,-age*.129);
+        vec2 p=q*.39+seed*.318+vec2(age*.047,-age*.153);
+        p+=.22*(texture2D(noise,p*.72).gb-.5);
         float n=texture2D(noise,p).b*.64+texture2D(noise,p*2.61).b*.25+texture2D(noise,p*4.29).g*.11;
-        float density=opacity*smoothstep(.02,.58,n+.35-dot(q,q)*.93);
+        float edge=1.-smoothstep(.025,.98,dot(q,q));
+        float density=opacity*edge*smoothstep(.21,.64,n+.29-dot(q,q)*.48);
         vec3 ash=mix(vec3(.048,.037,.036),vec3(.47,.393,.32),smoothstep(.31,.82,n+.11*q.y));
-        ash+=vec3(3.3,.76,.08)*flash*(1.-smoothstep(.05,1.,length(q)));
-        if(seed>21.5){
+        float rimLight=smoothstep(.18,.81,length(q))*clamp(.56+q.y,0.,1.);
+        ash+=vec3(.84,.44,.17)*rimLight*(.43+n);
+        ash+=vec3(2.69,.69,.087)*flash*(1.-smoothstep(.05,1.,length(q)));
+        if(seed>28.5){
           float hotNoise=texture2D(noise,p*1.52-vec2(.0,.21)*age).b;
           float heat=.55*n+.52*hotNoise-.44*abs(q.x+.13*sin(q.y*5.-age*5.))-.16*q.y;
           float edge=1.-smoothstep(.38,1.,dot(q,q));
-          density=edge*smoothstep(.354,.54,heat)*smoothstep(.0,.25,age);
+          density=opacity*edge*smoothstep(.354,.54,heat)*smoothstep(.0,.25,age);
           ash=mix(vec3(1.3,.041,.002),vec3(4.7,1.36,.16),smoothstep(.51,.76,heat));
         }
         gl_FragColor=vec4(ash,density);
@@ -191,16 +356,16 @@ export function shrapnel(width: number, rand: () => number) {
       for (const s of seeds) {
         if (age < 0) {
           if (!hot || s.lag > 0.104) continue
-          const t = (age + 2 + s.lag * 2.13) % 0.33
+          const t = (age + 2 + s.lag * 2.13) % 0.4
           dummy.position.set(cut.x + s.vx * t, cut.y + (s.vy - 5) * t - 8 * t * t, cut.z + s.vz * t)
-          dummy.rotation.set(s.vx, t * 4, s.vz)
-          dummy.scale.set(s.scale, s.scale, 0.04 + s.scale * 5)
+          dummy.scale.set(s.scale, s.scale, 0.079 + s.scale * 9)
+          dummy.lookAt(dummy.position.x + s.vx, dummy.position.y + s.vy - 5 - 16 * t, dummy.position.z + s.vz)
           dummy.updateMatrix()
           mesh.setMatrixAt(k++, dummy.matrix)
           continue
         }
         const t = age - s.lag
-        const y = 0.19 + t * (s.vy - 5.9 * t)
+        const y = 0.31 + t * (s.vy - 5.9 * t)
         if (t < 0 || y < 0) continue
         dummy.position.set(s.x + s.vx * t, y, s.vz * t)
         dummy.rotation.set(t * 11, t * 9, s.vz + t)
@@ -253,6 +418,8 @@ function cutter() {
         float r=abs(q.x-.5);
         float radius=1.+1.7*pow(q.y,20.);
         float flare=exp(-r*11./radius);
+        float flareEdge=exp(-46.*abs(r-.077-.022*cos(q.y*51.)))*smoothstep(.83,1.,q.y);
+        flare+=.21*flareEdge;
         float core=1.-smoothstep(.011,.027,r/radius);
         gl_FragColor=vec4(vec3(2.7,.14,.008)*flare+vec3(2.7,1.59,.55)*core,intensity);
         #include <colorspace_fragment>
@@ -271,21 +438,22 @@ function weathering(
   weather: T.Texture,
   age: T.IUniform<number>,
   cut: T.IUniform<T.Vector3>,
+  seam = 0,
 ) {
   material.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { wear: { value: weather }, cut, age })
+    Object.assign(s.uniforms, { wear: { value: weather }, cut, age, seam: { value: seam } })
     s.vertexShader =
       'varying vec3 localPoint,metre;\n' +
       s.vertexShader.replace(
-        '#include <begin_vertex>',
+        '#include <project_vertex>',
         `
-      #include <begin_vertex>
+      #include <project_vertex>
       localPoint=position;
-      metre=(modelMatrix*vec4(position,1.)).xyz;
+      metre=(modelMatrix*vec4(transformed,1.)).xyz;
     `,
       )
     s.fragmentShader =
-      'varying vec3 localPoint,metre;uniform sampler2D wear;uniform float age;uniform vec3 cut;\n' +
+      'varying vec3 localPoint,metre;uniform sampler2D wear;uniform float age,seam;uniform vec3 cut;\n' +
       s.fragmentShader
         .replace(
           '#include <color_fragment>',
@@ -296,7 +464,10 @@ function weathering(
         vec3 fine=texture2D(wear,grain*1.58).rgb;
         float grit=dot(rough,vec3(.21,.36,.43));
         float chips=smoothstep(.39,.78,.63*fine.r+.37*rough.g);
-        diffuseColor.rgb*=(.37+grit)*(.42+chips*.84);
+        float mineral=texture2D(wear,grain*.091).b;
+        float pit=smoothstep(.72,.93,rough.r*.5+fine.b*.5);
+        diffuseColor.rgb*=(.44+grit)*(.62+chips*.67)*(.74+.5*mineral);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16,.079,.038),pit*.64);
       `,
         )
         .replace(
@@ -305,11 +476,25 @@ function weathering(
         float warm=age<-.84?0.:exp(-max(0.,age)*.92);
         vec3 heat=vec3(1.,.129,.007);
         outgoingLight*=.34+.66*smoothstep(-.11,.71,metre.y);
-        outgoingLight+=heat*warm*9.*exp(-4.1*length(metre-cut))*(.57+grit);
+        float distanceToCut=length(metre-cut);
+        outgoingLight+=heat*warm*10.*exp(-2.91*distanceToCut)*(.57+grit);
+        outgoingLight+=vec3(2.5,1.3,.48)*warm*pow(max(0.,1.-distanceToCut*.94),4.);
+        if(seam>0.){
+          // The freshly cleaved lip cools in local space, including while
+          // the rest of the beam is tumbling and folding into the deck.
+          float rim=smoothstep(seam-.17,seam+.11,abs(localPoint.x));
+          float firing=smoothstep(-.84,-.62,age)*exp(-max(0.,age)*.72);
+          float edge=step(.025,diffuseColor.r)*smoothstep(.08,.46,diffuseColor.r);
+          float bevel=smoothstep(.39,.69,abs(localPoint.y));
+          outgoingLight+=rim*firing*bevel*(heat*(.24+grit)+edge*vec3(3.4,1.07,.13));
+          outgoingLight+=vec3(.020,.027,.036)*bevel;
+        }
         if(age>=0.){
           float glow=pow(max(.0,texture2D(wear,metre.xz*.164+metre.y*.03).b),4.);
           float flicker=1.+.19*sin(16.*age+7.*metre.x)+.11*sin(24.*age);
           outgoingLight+=heat*glow*flicker*(.41+grit*chips)*exp(-metre.y*1.3);
+          float ash=texture2D(wear,metre.xz*.25).b;
+          outgoingLight+=heat*(.092+.234*ash)*flicker*exp(-metre.y*1.64);
           outgoingLight+=vec3(1.,.31,.055)*exp(-age*5.2)*(.12+.63*grit)*exp(-.69*metre.y);
         }
         #include <opaque_fragment>
@@ -318,15 +503,62 @@ function weathering(
   }
 }
 
-export function createCollapse(scene: T.Scene, weather: T.Texture) {
+// The proxy and Blender mesh have one draw each. Swap geometry only so
+// mounted lights, folded pose, weathering and collision all survive a late
+// load. Validate the five sockets before replacing any of the assemblies.
+function spans(scene: T.Object3D, trusses: T.Mesh[], decks: T.Mesh[]) {
+  return model(scene, 'bridge-span', (asset) => {
+    const names = ['Truss_A', 'Truss_B', 'Cage_01', 'Cage_02', 'Cage_03']
+    const parts = names.map((name) => {
+      const piece = asset.getObjectByName(name)
+      if (!(piece instanceof T.Mesh) || !piece.geometry.hasAttribute('color')) throw Error('Missing ' + name)
+      return piece
+    })
+    trusses.forEach((_, i) => fold(parts[i].geometry, i))
+    // Restore the exact tread dimensions lost to meshopt's millimetre
+    // rounding. Otherwise the 4.65 m landing is slightly below the boot.
+    decks.forEach((_, i) => {
+      const [, , w, h, d] = bridgeSteps[i]
+      const geometry = parts[i + trusses.length].geometry
+      geometry.computeBoundingBox()
+      const { min, max } = geometry.boundingBox!
+      const sx = w / (max.x - min.x)
+      const sy = h / (max.y - min.y)
+      const sz = d / (max.z - min.z)
+      const p = geometry.getAttribute('position')
+      for (let k = 0; k < p.count; k++) {
+        p.setXYZ(k, sx * (p.getX(k) - min.x) - w / 2, sy * (p.getY(k) - min.y), sz * (p.getZ(k) - min.z) - d / 2)
+      }
+      geometry.computeBoundingBox()
+      geometry.computeBoundingSphere()
+    })
+    const mounts = [...trusses, ...decks]
+    mounts.forEach((mount, i) => {
+      const previous = mount.geometry
+      mount.geometry = parts[i].geometry
+      mount.name = names[i]
+      previous.dispose()
+    })
+    // All five use a single untextured enamel for Blender inspection.
+    parts[0].material.dispose()
+  })
+}
+
+export function createCollapse(scene: T.Object3D, weather: T.Texture, decks: T.Mesh[]) {
+  const trusses: T.Mesh[] = []
   const rand = sequence(871)
+  const spray = shockFront(scene, collapseHits.length, true)
   const sections = collapseCover.map(([x, z, w, h, d], index) => {
-    const steel = section(w)
+    const steel = section(index)
     const ray = cutter()
     const fallen = debris(w, h, d, rand)
     const dust = plume(weather, w)
     const ageUniform = dust.material.uniforms.age
-    for (const mat of [fallen.material, steel.material]) weathering(mat, weather, ageUniform, ray.material.uniforms.end)
+    fallen.layers.enable(7)
+    steel.layers.enable(7)
+    trusses.push(steel)
+    weathering(fallen.material, weather, ageUniform, ray.material.uniforms.end)
+    weathering(steel.material, weather, ageUniform, ray.material.uniforms.end, 0.9 * Math.round(w / 1.8))
     const cloud = shrapnel(w, rand)
     const base = new T.Group()
     const cut = new T.Vector3()
@@ -341,6 +573,7 @@ export function createCollapse(scene: T.Scene, weather: T.Texture) {
     const duration = 0.8
     return (m: Mission) => {
       const age = m.collapseAge - impact
+      spray.add(x, 0.028, z, age, w * 0.39)
       const t = clamp(1 + age / duration)
       ageUniform.value = age
       const recoil = age >= 0 ? Math.abs(Math.sin(17 * age)) * Math.exp(-6.9 * age) : 0
@@ -349,7 +582,8 @@ export function createCollapse(scene: T.Scene, weather: T.Texture) {
       // Driven down by the Warden's beam, then ballistic under gravity.
       const y = height + (h * 0.52 - height) * t + 0.5 * 9.81 * duration * duration * t * (1 - t)
       steel.position.set(startX + (x - startX) * t, y + recoil * 0.48, lat + (z - lat) * t)
-      steel.scale.x = 1 - t * 0.082
+      steel.scale.x = T.MathUtils.lerp(1, restWidth(w), t)
+      steel.morphTargetInfluences![0] = T.MathUtils.smoothstep(age, -0.014, 0.164)
       steel.rotation.set(
         side * (t * 0.29 + 0.67 * roll + 0.34 * recoil),
         t * 0.083 * side,
@@ -370,7 +604,9 @@ export function createCollapse(scene: T.Scene, weather: T.Texture) {
       fallen.scale.y = Math.min(1, 0.04 + age * 6.3) + 0.43 * recoil
     }
   })
-  return (m: Mission) => {
+  const advance = (m: Mission) => {
+    spray.reset()
     for (const update of sections) update(m)
   }
+  return Object.assign(advance, { ready: spans(scene, trusses, decks) })
 }

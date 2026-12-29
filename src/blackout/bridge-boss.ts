@@ -1,5 +1,8 @@
 import * as T from 'three'
-import type { Mission } from './mission'
+import { turbineFailures } from './bridge-rupture'
+import { warden, type Fit } from './bridge-warden'
+import { carrierPose, fieldRadii, launcherPose, type Mission } from './mission'
+import { magazine } from './bridge-magazine'
 import { Batch, finish, lamps } from './bridge-mesh'
 
 const steel = 0x525d68,
@@ -69,7 +72,7 @@ function armor(hull: Batch, lit: Batch) {
 
 // A mirrored pair of articulated pods, each built around one shoulder pivot.
 // The launcher clears its hatch before the arm and the lift fan separate.
-function hardpoint(frame: T.Group, metal: T.MeshPhongMaterial, hot: T.MeshBasicMaterial, side: number) {
+function hardpoint(frame: T.Group, metal: T.MeshPhongMaterial, hot: T.MeshBasicMaterial, side: number, fit: Fit) {
   const mount = new T.Group()
   mount.scale.x = side
   frame.add(mount)
@@ -81,8 +84,7 @@ function hardpoint(frame: T.Group, metal: T.MeshPhongMaterial, hot: T.MeshBasicM
     return pivot
   }
 
-  const rack = new Batch(),
-    status = new Batch()
+  const rack = new Batch()
   rack.box(0, 0, 0, 1.05, 1.62, 1.21, graphite, 0, true)
   rack.box(0, 0, 0.51, 1.15, 1.74, 0.29, bone, 0, true)
   rack.box(0, 0, 0.63, 1.065, 1.66, 0.14, black, 0, true)
@@ -90,15 +92,13 @@ function hardpoint(frame: T.Group, metal: T.MeshPhongMaterial, hot: T.MeshBasicM
     rack.box(s * 0.513, 0, 0.025, 0.094, 1.32, 0.66, steel)
     rack.box(0, s * 0.771, 0.051, 0.95, 0.13, 0.916, vermilion)
     for (let j = -1; j <= 1; j++) {
-      const x = 0.252 * s,
-        y = j * 0.51
-      rack.part(new T.RingGeometry(0.197, 0.236, 10), steel, x, y, 0.71)
+      const x = 0.266 * s,
+        y = j * 0.534
+      rack.part(new T.RingGeometry(0.197, 0.236, 10), steel, x, y, 0.814)
       rack.part(new T.CircleGeometry(0.162, 10), 0x421d11, x, y, 0.713)
-      status.part(new T.RingGeometry(0.103, 0.133, 10), caution, x, y, 0.716)
-      rack.part(new T.ConeGeometry(0.091, 0.19, 10), silver, x, y, 0.804, [Math.PI / 2, 0, 0])
     }
   }
-  const launch = moving(rack, status)
+  const launch = moving(rack)
 
   const piston = new Batch()
   for (const z of [-0.54, 0.41]) {
@@ -162,10 +162,22 @@ function hardpoint(frame: T.Group, metal: T.MeshPhongMaterial, hot: T.MeshBasicM
   for (let i = 0; i < 3; i++) blade.box(-0.111, -0.634 - 0.087 * i, 0.469, 0.119, 0.043, 0.048, black)
   const claw = moving(blade, edge, gun)
   claw.position.set(0.33, -0.46, -0.06)
-  const { joint, fan } = turbine()
+  const visor = new T.Group()
+  const barrel = new T.Group()
+  mount.add(visor)
+  gun.add(barrel)
+  fit('Visor', visor)
+  fit('Launcher', launch, ...launch.children)
+  const feed = magazine(launch, side, fit)
+  fit('Carriage', carriage, ...carriage.children)
+  fit('Boom', boom, ...boom.children)
+  fit('Cannon', gun, gun.children[0], gun.children[1])
+  fit('Barrel', barrel)
+  fit('Claw', claw, ...claw.children)
+  const { joint, fan } = turbine(fit)
   mount.add(joint)
   const tip = new T.Vector3(1.69, 0, 0)
-  return (m: Mission, opening: number, spin: number, turn: number, charge: number) => {
+  return (m: Mission, opening: number, spin: number, turn: number, charge: number, reduced: boolean) => {
     const { time: t, collapseAge: age, waveCharge: wave } = m
     const smooth = T.MathUtils.smoothstep
     const unlock = smooth(age, 0.06, 0.53)
@@ -173,18 +185,20 @@ function hardpoint(frame: T.Group, metal: T.MeshPhongMaterial, hot: T.MeshBasicM
     const down = smooth(age, 0.88, 1.42)
     const brace = smooth(age, 1.06, 1.54)
     const slam = smooth(age, 1.65, 1.87) - smooth(age, 2, 2.8)
-    const leaving = m.missiles.find((r) => r.side === side && r.progress >= 0 && r.progress < 0.13)
-    const recoil = leaving ? Math.sin((Math.PI * leaving.progress) / 0.13) : 0
     launch.visible = opening > 0
-    launch.position.set(
-      1.78 + 0.3 * unlock,
-      0.19 + opening * 1.23 + unlock * 0.55,
-      -0.76 + opening * 0.68 - recoil * 0.18,
-    )
-    launch.rotation.set(-1.52 + opening * 0.95 + 0.37 * unlock, 0, -0.24 * opening - 0.21 * unlock)
-
-    const motion = Math.sin(t * 3.23 + side) * 0.048 * brace
-    const sweep = 0.22 + 0.51 * unlock + motion
+    if (launch.visible) {
+      const recoil = feed(m, reduced)
+      const rack = launcherPose(opening, unlock, recoil)
+      launch.position.set(rack.x, rack.y, rack.z)
+      launch.rotation.set(rack.pitch, 0, rack.bank)
+    }
+    // The port engine fails first. The hinge drops with the blast and
+    // rebounds against the limit stop as the rotor coasts to a halt.
+    const failed = (m.wreck?.age ?? 0) - (side < 0 ? 0.18 : 0.53)
+    const drag = smooth(failed, 0, 0.48)
+    const sag = smooth(failed, 0, 0.25) - 0.24 * smooth(failed, 0.25, 0.48)
+    const motion = Math.sin(t * 3.23 + side) * 0.048 * brace * (1 - drag)
+    const sweep = 0.22 + 0.51 * unlock + motion - 0.42 * sag
     carriage.rotation.z = sweep
     carriage.scale.x = 0.842 + 0.463 * unlock
     joint.position.copy(carriage.position)
@@ -195,7 +209,16 @@ function hardpoint(frame: T.Group, metal: T.MeshPhongMaterial, hot: T.MeshBasicM
       -turn * 0.092,
       0.315 - turn * 0.32,
     )
-    fan.rotation.y = spin
+    // Integrate a cubic fall in angular speed. Frame rate does not
+    // change the distance travelled after the motor loses power.
+    const u = T.MathUtils.clamp(failed / 0.48, 0, 1)
+    const angle = spin - 26 * (Math.max(0, failed) - 0.48 * (u - u ** 3 + u ** 4 * 0.5))
+    fan.rotation.y = angle
+    barrel.rotation.z = angle * 0.76 + charge * 1.62
+    // The brow hinges lift to vent the overheated induction coils.
+    const lift = 0.16 * opening + 0.43 * swing + 0.13 * wave
+    visor.position.set(lift * 0.54, lift * 0.2, -lift * 0.43)
+    visor.rotation.z = lift * 0.3
 
     // Fold the lowest tips back as the carrier dives to skim the road.
     const tuck = m.boss ? (1 - smooth(m.boss.y, 3.2, 3.95)) * brace : 0
@@ -208,7 +231,7 @@ function hardpoint(frame: T.Group, metal: T.MeshPhongMaterial, hot: T.MeshBasicM
     gun.position.copy(tip).applyQuaternion(boom.quaternion).add(boom.position)
     gun.position.z += 1.63 - 1.36 * swing
     gun.rotation.set(
-      0.12 * down + 0.38 * slam + wave * 0.284 - motion,
+      0.12 * down + 0.38 * slam + wave * 0.284 - motion + drag * 0.42,
       -0.137 * down - 0.072 * charge,
       -0.57 * brace - 0.23 * wave,
     )
@@ -216,7 +239,7 @@ function hardpoint(frame: T.Group, metal: T.MeshPhongMaterial, hot: T.MeshBasicM
   }
 }
 
-function turbine() {
+function turbine(fit: Fit) {
   const cowl = new Batch(),
     vents = new Batch(),
     blades = new Batch()
@@ -260,14 +283,18 @@ function turbine() {
   const joint = new T.Group()
   const shell = cowl.mesh(finish())
   shell.material.side = T.DoubleSide
-  const fan = blades.mesh(finish())
-  joint.add(shell, vents.mesh(lamps(2.4)), fan)
+  const fan = new T.Group()
+  fan.add(blades.mesh(finish()))
+  joint.add(shell, vents.mesh(lamps(2.4)))
+  fit('Turbine', joint, ...joint.children)
+  fit('Rotor', fan, ...fan.children)
+  joint.add(fan)
   return { joint, fan }
 }
 
 // The last armour layer deploys after the bridge cuts. Both doors share
 // geometry, including the two halves of the illuminated climb markings.
-function shutters(frame: T.Group, metal: T.MeshPhongMaterial) {
+function shutters(frame: T.Group, metal: T.MeshPhongMaterial, fit: Fit) {
   const door = new Batch(),
     marks = new Batch()
   door.box(0.49, 0, 0, 0.978, 1.94, 0.227, graphite, 0, true)
@@ -277,7 +304,7 @@ function shutters(frame: T.Group, metal: T.MeshPhongMaterial) {
     door.box(0.379, 0.758 * side, 0.147, 0.723, 0.239, 0.138, bone, -side * 0.201, true)
     door.box(0.84, 0.46 * side, 0.205, 0.194, 0.195, 0.041, vermilion)
     door.part(new T.CircleGeometry(0.049, 6), black, 0.84, 0.68 * side, 0.211)
-    marks.box(0.324, 0.206 * side, 0.19, 0.722, 0.128, 0.023, caution, -0.52)
+    marks.box(0.324, 0.206 * side, 0.206, 0.722, 0.128, 0.023, caution, -0.52)
   }
   const right = new T.Group()
   const signal = marks.mesh(lamps())
@@ -285,6 +312,8 @@ function shutters(frame: T.Group, metal: T.MeshPhongMaterial) {
   const left = right.clone()
   left.scale.x = -1
   frame.add(right, left)
+  fit('Shutter', left, left.children[0])
+  fit('Shutter', right, right.children[0])
   let slide = 1
   return (m: Mission, dt: number, exposed: boolean) => {
     const t = m.collapseAge
@@ -299,6 +328,45 @@ function shutters(frame: T.Group, metal: T.MeshPhongMaterial) {
   }
 }
 
+// Twelve leaves protect the optic during the short blackout. Rotate
+// about the outer drive pins and withdraw behind the existing bezel.
+function diaphragm(frame: T.Group, fit: Fit) {
+  const shape = new T.Shape()
+  shape.moveTo(-0.84, 0)
+  shape.lineTo(0.03, -0.24)
+  shape.lineTo(0.03, 0.24)
+  shape.closePath()
+  const blades = new T.InstancedMesh(
+    new T.ShapeGeometry(shape),
+    new T.MeshPhongMaterial({ color: 0x455265, specular: 0x9fa6a3 }),
+    12,
+  )
+  blades.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  blades.frustumCulled = false
+  blades.name = 'Warden diaphragm'
+  frame.add(blades)
+  fit('Iris', frame, blades)
+  const matrix = new T.Matrix4()
+  return (age: number, fall: number) => {
+    const smooth = T.MathUtils.smoothstep
+    // On power loss the leaves jam part way across the cooling core.
+    const closure = fall > 0
+      ? 0.72 * smooth(fall, 0.08, 0.48)
+      : smooth(age, 0.154, 0.514) * (1 - smooth(age, 0.67, 1.025))
+    blades.visible = closure > 0
+    if (!blades.visible) return
+    const rotate = (1 - closure) * 1.39
+    const seat = 1.437 - 0.19 * (1 - smooth(closure, 0, 0.29))
+    for (let i = 0; i < 12; i++) {
+      const a = (i * tau) / 12
+      matrix.makeRotationZ(a + rotate)
+      matrix.setPosition(0.886 * Math.cos(a), 0.886 * Math.sin(a), seat)
+      blades.setMatrixAt(i, matrix)
+    }
+    blades.instanceMatrix.needsUpdate = true
+  }
+}
+
 function energy() {
   // Concentric plasma channels accelerate as the emitter charges.
   const shift = { value: 0 }
@@ -306,21 +374,35 @@ function energy() {
   const pulse = { value: 0 }
   const charge = { value: 0 }
   const breach = { value: false }
+  const relays = { value: new T.Vector2() }
+  const sear = { value: new T.Vector4(0, 0, 0, 0) }
+  const contacts = { value: Array.from({ length: 4 }, () => new T.Vector4(0, 0, 0, -1)) }
+  const extent = { value: new T.Vector3() }
+  const gain = { value: 1 }
   const eye = new T.Mesh(
     new T.CircleGeometry(0.85, 56),
     new T.ShaderMaterial({
-      uniforms: { t: { value: 0 }, shift, reset, wave: pulse, charge, breach },
+      uniforms: { t: { value: 0 }, shift, reset, wave: pulse, charge, breach, relays, sear },
       vertexShader: `varying vec2 v;
     void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader: `
       varying vec2 v;uniform float t,charge,wave,shift,reset;uniform bool breach;
+      uniform vec4 sear;
+      uniform vec2 relays;
       void main(){
         float r=length(v),a=atan(v.y,v.x);
         float shutter=sin(a*34.+t*3.+r*2.5)*.5+.5;
         float iris=exp(-abs(r-.819)*39.)*shutter+exp(-abs(r-.583)*72.);
         float core=exp(-r*r*(18.-charge*9.));
         float volts=pow(.5+.5*cos(a*11.+t*4.-r*23.),4.);
-        vec3 c=vec3(.32,.006,.002)+vec3(1.,.076,.009)*(iris+.7*volts+1.69*core);
+        // Concentric vanes bracket the hot spot, leaving a dark glass
+        // shoulder so the charge reads in silhouette against sunrise.
+        float blade=fract(a*1.91+sin(t*.83)*.08+r*.52);
+        float aperture=.5+.38*blade-.39*smoothstep(.92,1.,blade);
+        float track=step(.52,fract(a*7.64+t*.067)) * exp(-abs(r-.92)*91.);
+        vec3 c=vec3(.13,.003,.001)+vec3(1.,.062,.009)*(iris+.73*volts+1.69*core);
+        c*=mix(1.,aperture,smoothstep(.21,.51,r));
+        c+=vec3(1.,.146,.022)*(track+exp(-abs(r-.347)*71.)*.86);
         c+=vec3(1.,.37,.058)*(2.4*core+charge*volts);
         c+=vec3(1.,.95,.784)*pow(core,2.35)*4.;
         // The hot turbine winds down to a slit, then re-ignites as a segmented aperture.
@@ -337,6 +419,46 @@ function energy() {
           c=vec3(.23,.022,.003)*volts+vec3(1.,.38,.04)*(heat+2.6*arc+.45*iris);
           c+=vec3(1.,.96,.82)*smoothstep(1.2,3.,heat)*3.2;
         }
+        // A ceramic iris closes over the hot optic while either relay
+        // powers the shield. Each half-circuit lights independently.
+        if(max(relays.x,relays.y)>.5){
+          float live=v.x<0.?relays.x:relays.y;
+          float width=max(.003,fwidth(r));
+          float sector=fract(1.9098593*a+.196*r+.072*r*r);
+          float lip=exp(-sector*11.);
+          float seam=1.-smoothstep(.018,.057,min(sector,1.-sector));
+          float facet=.46+.31*cos(a+1.14)+.23*cos(a*3.-2.);
+          vec3 metal=vec3(.028,.054,.079)*(1.08+facet-.82*sector);
+          metal*=1.-.87*seam;
+          metal+=vec3(.11,.16,.22)*lip*(.1+facet);
+          float stop=1.-smoothstep(.13,.16+width,r);
+          metal*=1.-.91*stop;
+          float border=exp(-abs(r-.18)*82.)+.58*exp(-abs(r-.94)*84.);
+          float led=1.-smoothstep(.04,.05+width,abs(r-.754));
+          led*=smoothstep(.047,.094,abs(v.x));
+          float latch=(1.-smoothstep(.02,.03+width,abs(v.y)))*(1.-smoothstep(.34,.4,abs(v.x)));
+          vec3 coolant=vec3(.025,.69,1.23);
+          c=metal+vec3(.11,.2,.29)*border;
+          c+=coolant*(led*(.013+live*(1.46+charge*.83))+.77*latch);
+          c+=coolant*live*exp(-abs(r-.754)*12.)*.18;
+          c+=coolant*wave*wave*(.26+1.46*exp(-abs(r-fract(t*1.6))*18.));
+        }else if(!breach && shift<.01){
+          // Keep a shadowed annulus around the incandescent pupil. The
+          // gap stays readable even against the bridge's sodium light.
+          float socket=smoothstep(.34,.47,r)*(1.-smoothstep(.69,.72,r));
+          c*=1.-socket*.77;
+          float ticks=smoothstep(.08,.18,abs(sin(a*4.)));
+          c+=mix(vec3(2.12,.42,.043),vec3(.05,.79,1.32),wave)*ticks*
+            (1.-smoothstep(.023,.043+fwidth(r),abs(r-.724)));
+        }
+        float edge=pow(r,9.);
+        float gloss=pow(max(0.,dot(normalize(vec3(v,1.1-r)),normalize(vec3(-.52,.69,.55)))),31.);
+        c+=vec3(.65,.76,.88)*gloss*.52+vec3(.29,.08,.024)*edge;
+        vec2 scar=v-sear.xy;
+        float radial=length(scar);
+        float shock=exp(-abs(radial-sear.z)*16.)*sear.w;
+        c*=1.-.83*sear.w*(1.-smoothstep(.05,.54,radial));
+        c+=vec3(1.,.74,.38)*(2.6*shock+.82*sear.w*exp(-radial*11.));
         c *= 1.-.967*reset;
         gl_FragColor=vec4(c,1.);
         #include <colorspace_fragment>
@@ -347,7 +469,7 @@ function energy() {
   const field = new T.Mesh(
     new T.SphereGeometry(1, 64, 40),
     new T.ShaderMaterial({
-      uniforms: { t: { value: 0 }, impact: { value: 0 }, intensity: { value: 1 } },
+      uniforms: { t: { value: 0 }, contacts, extent, gain, intensity: { value: 1 } },
       transparent: true,
       blending: T.AdditiveBlending,
       depthWrite: false,
@@ -359,9 +481,11 @@ function energy() {
         gl_Position=projectionMatrix*p;
       }`,
       fragmentShader: `
-      varying vec3 localPos;varying float fresnel;uniform float t,impact,intensity;
+      varying vec3 localPos;varying float fresnel;uniform float t,intensity,gain;
+      uniform vec3 extent;
+      uniform vec4 contacts[4];
       void main(){
-        vec2 coord=vec2(atan(localPos.x,localPos.z),asin(localPos.y)*.77)*8.;
+        vec2 coord=vec2(atan(localPos.x,localPos.z),asin(clamp(localPos.y,-1.,1.))*.77)*8.;
         vec2 cell=vec2(1.,1.73205);
         vec2 a=mod(coord,cell)-cell*.5,b=mod(coord-cell*.5,cell)-cell*.5;
         vec2 id=abs(dot(a,a)<dot(b,b)?a:b);
@@ -369,7 +493,22 @@ function energy() {
         float sweep=pow(max(.0,cos(localPos.y*5.-t*2.1)),14.);
         float rim=pow(fresnel,2.1);
         float factor=.019+rim*.54+(.079+.38*rim+.24*sweep)*edge+.23*sweep*rim;
-        gl_FragColor=vec4(vec3(.094,.704,1.),intensity*factor+impact*.26);
+        vec3 tint=vec3(.094,.704,1.)*intensity*factor;
+        // Wavefronts spread in metres, even on the longer post-collapse shell.
+        vec3 at=extent*localPos;
+        for(int i=0;i<4;++i){
+          float age=contacts[i].w;
+          if(age<0.) continue;
+          float d=distance(at,contacts[i].xyz);
+          float wave=age*(8.7-4.7*age);
+          float front=exp(-abs(d-wave)*10.);
+          float echo=exp(-abs(d-wave*.63)*15.);
+          float cells=edge*(1.-smoothstep(.0,1.55,abs(d-wave)));
+          float core=exp(-d*d*6.5-14.*age);
+          tint+=gain*(1.-smoothstep(.0,.58,age))*
+            (vec3(.21,.81,1.32)*(1.16*front+.51*echo+.76*cells)+vec3(2.4,3.,3.2)*core);
+        }
+        gl_FragColor=vec4(tint,1.);
       }`,
     }),
   )
@@ -379,24 +518,46 @@ function energy() {
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
-      uniforms: { shift, reset, wave: pulse, charge },
+      uniforms: { shift, reset, wave: pulse, charge, relays },
       vertexShader: `varying vec2 uvLight;
       void main(){uvLight=uv*2.-1.;vec4 p=modelViewMatrix*vec4(0.,0.,0.,1.);p.xy+=position.xy;gl_Position=projectionMatrix*p;}`,
       fragmentShader: `
-      varying vec2 uvLight;uniform float charge,wave,shift,reset;
+      varying vec2 uvLight;uniform float charge,wave,shift,reset;uniform vec2 relays;
       void main(){
         float spike=exp(-abs(uvLight.y)*128.-abs(uvLight.x)*3.);
-        float halo=exp(-length(uvLight)*5.4);
+        float halo=exp(-length(uvLight)*6.9);
         vec3 color = mix(vec3(1.,.097+charge*.31,.014),vec3(.049,.78,1.),wave);
-        gl_FragColor=vec4(color,(halo+.77*spike)*(1.29-.62*shift+charge*2.76)*(1.-reset));
+        float locked=max(relays.x,relays.y);
+        color=mix(color,vec3(.035,.56,1.),locked);
+        float strength=mix(1.09-.47*shift+charge*2.15,.075+charge*.42+wave*.57,locked);
+        float glare=(.67*halo+.64*spike)*strength;
+        gl_FragColor=vec4(color,glare*(1.-reset));
       }`,
     }),
   )
   glow.position.z = 1.942
-  return { eye, field, glow, shift, reset, pulse, charge, breach }
+  function damage(m: Mission, reduced: boolean) {
+    field.scale.copy(fieldRadii(m.bossPhase))
+    extent.value.copy(field.scale)
+    gain.value = reduced ? 0.29 : 1
+    sear.value.w = 0
+    let i = 0
+    for (let j = m.wardenHits.length - 1; j >= 0; j--) {
+      const { time, local, kind } = m.wardenHits[j]
+      const age = m.time - time
+      if (age > 0.58) break
+      if (kind === 'shield' && i < contacts.value.length) {
+        contacts.value[i++].set(local.x, local.y, local.z, age)
+      } else if (kind === 'core' && age < 0.25 && sear.value.w === 0) {
+        sear.value.set(local.x / 0.85, local.y / 0.85, age * 6, (1 - 4 * age) * gain.value)
+      }
+    }
+    while (i < contacts.value.length) contacts.value[i++].w = -1
+  }
+  return { eye, field, glow, shift, reset, pulse, charge, breach, relays, damage }
 }
 
-export function createCarrier(scene: T.Scene) {
+export function createCarrier(scene: T.Scene, probe: T.Texture | null) {
   const body = new Batch(),
     lights = new Batch()
   armor(body, lights)
@@ -404,62 +565,89 @@ export function createCarrier(scene: T.Scene) {
   const lampsMesh = lights.mesh(lamps(2.3))
   const rig = new T.Group(),
     frame = new T.Group()
-  const { field, eye, glow, shift, reset, pulse, charge, breach } = energy()
+  const { field, eye, glow, shift, reset, pulse, charge, breach, relays, damage } = energy()
   frame.add(shell, lampsMesh, eye, glow)
-  const doors = shutters(frame, shell.material)
+  const { fit, ready, update: heatArmor } = warden(scene, probe, lampsMesh.material)
+  fit('Hull', frame, shell, lampsMesh)
+  const iris = diaphragm(frame, fit)
+  const doors = shutters(frame, shell.material, fit)
   rig.add(frame, field)
   scene.add(rig)
-  const arms = [-1, 1].map((side) => hardpoint(frame, shell.material, lampsMesh.material, side))
-  let opening = 0
+  const rupture = turbineFailures(scene, probe, fit)
+  const arms = [-1, 1].map((side) => hardpoint(frame, shell.material, lampsMesh.material, side, rupture.mount))
   const emitter = new T.PointLight(0xff5228, 1, 8)
   emitter.position.set(0, 0, 2.08)
   frame.add(emitter)
   const cyan = new T.Color(0x34dbff)
   let spin = 0
-  return (m: Mission, dt: number, camera: T.PerspectiveCamera) => {
+  function update(m: Mission, dt: number, camera: T.PerspectiveCamera, reducedFlashes = false) {
     const foe = m.boss ?? m.wreck?.body
     rig.visible = !!foe
-    if (!foe) return
+    if (!foe) {
+      rupture.hide()
+      return
+    }
     rig.position.copy(foe)
     rig.rotation.y = foe.yaw
     const fall = m.wreck?.age ?? 0
-    frame.rotation.z = 0.044 * Math.sin(1.76 * m.time) + 0.035 * foe.damage - 0.52 * fall
-    frame.position.z = -foe.flash * 0.146
+    const pose = carrierPose(m.time, m.bossPhase, foe.damage)
+    frame.rotation.z = pose.bank - 0.52 * fall
+    // Missiles kick only the rail they left. Reserve the full-body
+    // recoil for the forward cannons and the short bridge cuts.
+    frame.position.z = m.missiles.length ? 0 : -foe.flash * 0.146
     // Damaged engines overspeed, and the cooling fins glow between shots.
     const phase = m.bossPhase / 2
-    const unstable = phase * (0.42 + 0.58 * Math.sin(m.time * 9) ** 2)
-    spin = (spin + dt * (19 + phase * 7)) % tau
+    const unstable = phase * (reducedFlashes ? 0.46 : 0.42 + 0.58 * Math.sin(m.time * 9) ** 2)
+    // Wrap at the common period of the fan and 19:25 barrel gear.
+    spin = (spin + dt * (19 + phase * 7)) % (tau * 25)
     const age = m.collapseAge
     const wave = m.waveCharge
     const fold = T.MathUtils.smoothstep
     // Gate the light directly from the hit test, even while the doors move.
     breach.value = m.bossPhase === 2 && !!m.boss && m.coreExposed
+    // During the transformation the exposed turbine must stay visible
+    // for the scripted beam cuts, even as the second relay comes back.
+    const locked = !!m.boss && m.power < 2 && (age < 0 || age > 3.4)
+    relays.value.set(Number(locked && m.pylonOnline(0)), Number(locked && m.pylonOnline(1)))
+    iris(age, fall)
     doors(m, dt, breach.value)
-    glow.visible = eye.visible = age < 3.4 || breach.value
+    glow.visible = eye.visible = age < 3.4 || breach.value || !!m.wreck
     shift.value = fold(age, 0.43, 1.15)
     reset.value = fold(age, 0.11, 0.55) - fold(age, 0.71, 1.03) + (breach.value ? 0 : fold(age, 3.14, 3.4))
+    const blackout = fold(fall, 0.03, 0.74)
+    if (m.wreck) reset.value = blackout
     pulse.value = breach.value ? 0 : fold(wave, 0, 0.48)
     const turn = fold(age, 0.24, 1.08)
-    opening = !m.bossPhase ? 0 : m.bossPhase === 2 ? 1 : Math.min(1, opening + dt * 3.3)
-    const progress = fold(opening, 0, 1)
-    for (const arm of arms) arm(m, progress, spin, turn, foe.charge)
-    const heat = m.wreck ? 1.4 * Math.cos(fall * 23) ** 2 : foe.charge ** 2 + foe.flash * 0.8 + 0.17 * unstable
-    lampsMesh.material.color.setRGB(2.3 + unstable * 5, 2.3 + heat * 8, 2.3)
-    frame.rotation.x = 0.021 * Math.sin(m.time * 2.7) + unstable * 0.038 + 0.62 * fall
+    // Deployment is tied to the threshold crossing, even on skipped frames.
+    const progress = !m.bossPhase ? 0 : m.bossPhase === 2 ? 1 : fold(m.time - m.breachAt, 0, 0.303)
+    for (const arm of arms) arm(m, progress, spin, turn, foe.charge, reducedFlashes)
+    // Damage stops ticking when the simulation hands the wreck off to
+    // gravity. Decay the hit flash separately so details do not wash out.
+    const heat = reducedFlashes
+      ? 0.5 * foe.charge ** 2 + 0.18 * unstable
+      : m.wreck
+        ? 0.74 * (1 - blackout)
+        : foe.charge ** 2 + foe.flash * 0.8 + 0.17 * unstable
+    const hit = foe.damage ** 2 * (reducedFlashes ? 0.08 : 0.36) * (1 - fold(fall, 0, 0.114))
+    heatArmor(phase, (heat + unstable) * (1 - blackout), hit)
+    lampsMesh.material.color.setRGB(2.3 + unstable * 5, 2.3 + heat * 8, 2.3).multiplyScalar(1 - 0.97 * blackout)
+    frame.rotation.x = pose.pitch + 0.62 * fall
+    rupture.update(m, reducedFlashes)
     emitter.intensity = glow.visible ? (1.27 + heat * 6.34 + wave * 8) * (1 - reset.value) : 0
-    emitter.color.setHex(0xff5228).lerp(cyan, wave)
+    if (locked) emitter.intensity *= 0.49
+    emitter.color.setHex(0xff5228).lerp(cyan, locked ? 1 : wave)
     shell.material.emissive.setRGB(
-      0.009 + foe.damage * 0.76 + unstable * 0.082,
-      0.012 + foe.damage * 0.173,
-      0.019 + 0.04 * foe.damage,
+      0.009 + hit * 0.76 + unstable * 0.082,
+      0.012 + hit * 0.173,
+      0.019 + 0.04 * hit,
     )
     eye.material.uniforms.t.value = m.time
-    charge.value = Math.max(heat, wave * 0.95, 1.48 * Math.max(0, 1 - Math.abs(age - 1.023) * 6))
-    field.scale.set(4.87 + turn, 2.91 + progress * 0.32 + turn * 1.32, 3.18 + turn * 0.88)
-    field.visible = (age < 0 || age > 3.4) && m.power < 2 && camera.position.distanceTo(rig.position) > 2.81
+    charge.value = Math.max(heat, wave * 0.95, (reducedFlashes ? 0.2 : 1.48) * Math.max(0, 1 - Math.abs(age - 1.023) * 6))
+    damage(m, reducedFlashes)
+    field.visible = locked && camera.position.distanceTo(rig.position) > 2.81
     field.material.uniforms.t.value = m.time
-    field.material.uniforms.impact.value = foe.damage
     const strength = m.rebootPylon >= 0 ? 0.69 + Math.sin(m.time * 5) * 0.16 : m.power === 0 ? 0.8 : 0.54
     field.material.uniforms.intensity.value = age < 0 ? strength : strength * fold(age, 3.4, 4.16)
   }
+  return { ready: Promise.all([ready, rupture.ready]), update }
 }
